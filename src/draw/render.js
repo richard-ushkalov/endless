@@ -144,7 +144,7 @@ void main(){
   float hw=0.;
   for(int i=0;i<4;i++){
     vec2 q2=vec2(i&1,i>>1),u2=(b+q2+.5)/hr;
-    float zi=texture(tDepth,u2).r;
+    float zi=textureLod(tDepth,u2,0.).r; // в цикле без производных: иначе Direct3D предупреждает и может дать мусор
     vec4 hh=uInvP*vec4(u2*2.-1.,zi*2.-1.,1.);
     float dl=abs(min(length(hh.xyz/hh.w),600.)-min(zl,600.));
     float k=(q2.x>.5?f.x:1.-f.x)*(q2.y>.5?f.y:1.-f.y)+.02;
