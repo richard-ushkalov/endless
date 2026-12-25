@@ -117,7 +117,31 @@ for (const kmh of [80, 140, 200]) {
     t => ({ steer: t < 0.7 ? 1 : 0, hb: t > 0.15 && t < 0.75 ? 1 : 0 }),
     () => (nose = Math.max(nose, Math.abs(c.psi * DEG))) >= 0,
   );
-  between('ручник на 140 разворачивает нос на', nose, 25, 200, '°');
+  between('ручник на 140 разворачивает нос на', nose, 25, 80, '°');
+}
+{
+  // занос: под газом с зажатой клавишей держится, без клавиши выравнивается, на перекладке не закручивает
+  const slip = c => Math.atan2(c.vy, Math.max(0.5, c.vx)) * DEG;
+  const slide = (steer, sec) => {
+    const c = mine(65 / 3.6);
+    let held = 0,
+      top = 0;
+    drive(
+      c,
+      sec,
+      t => ({ steer: steer(t), hb: t > 0.12 && t < 0.45 ? 1 : 0, thr: t > 0.45 ? 1 : 0 }),
+      () => {
+        const b = Math.abs(slip(c));
+        top = Math.max(top, b);
+        if (b > 15 && b < 60) held += STEP;
+        return true;
+      },
+    );
+    return { held, top, end: Math.abs(slip(c)) };
+  };
+  between('под газом занос держится', slide(() => 1, 5).held, 3, 5, 'с');
+  between('отпустил клавишу — остаточный занос', slide(t => (t < 0.5 ? 1 : 0), 3).end, 0, 5, '°');
+  between('перекладка: самый большой угол', slide(t => (t < 1.6 ? 1 : t < 3.4 ? -1 : 0), 5.5).top, 25, 68, '°');
 }
 {
   const c = mine(0);

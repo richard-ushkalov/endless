@@ -2,7 +2,7 @@
 // становится настоящим телом с подвеской и шинами; если водитель её поймал — возвращается в поток.
 import { CarView, TYPES } from './fleet.js';
 import { Flow, KM } from './flow.js';
-import { Rng, clamp, hash } from '../rng.js';
+import { Rng, clamp, hash, lerp, smooth } from '../rng.js';
 import { Vehicle } from '../sim/vehicle.js';
 import { Fittings } from '../sim/fittings.js';
 import { Ride } from '../sim/ride.js';
@@ -20,7 +20,7 @@ const MIX = {
 };
 MIX.bridge = MIX.hw;
 /** Насколько гуще или реже поток на участке: рядов меньше — машин меньше */
-const DENSE = { hw: 1, bridge: 1, avenue: 0.85, touge: 0.24, field: 0.07 };
+const DENSE = { hw: 1, bridge: 1, avenue: 0.85, touge: 0.2, field: 0.07 };
 const still = {
   v: 0,
   a: 0,
@@ -185,16 +185,20 @@ export class Traffic {
   density(d) {
     return clamp(17 + d / 800, 17, WAY);
   }
-  /** Есть ли на участке вокруг s место ещё для одной машины */
-  scarce(p, s, N, dir) {
-    const road = this.road,
-      i = road.section(s),
-      q = road.sections[i],
-      len = Math.min(q.s1, p.s + 620) - Math.max(q.s0, p.s - 110);
+  /** Сколько метров дороги приходится в месте s на одну машину. Перед узким участком поток редеет заранее */
+  space(s, N) {
+    const q = this.road.on(s),
+      next = DENSE[this.road.on(q.s1 + 1).type],
+      own = DENSE[q.type];
+    return 730 / (N * (next < own ? lerp(own, next, smooth(1000, 200, q.s1 - s)) : own));
+  }
+  /** Есть ли вокруг s место ещё для одной машины */
+  scarce(s, N, dir) {
+    const near = 1.5 * this.space(s, N);
     let have = 0;
     for (const c of this.cars)
-      if (c.state !== 'off' && c.state !== 'onc' && c.dir === dir && c.s >= q.s0 && c.s < q.s1) have++;
-    return have < Math.round((N * DENSE[q.type] * len) / 730);
+      if (c.state !== 'off' && c.state !== 'onc' && c.dir === dir && Math.abs(c.s - s) < near) have++;
+    return have < 3;
   }
   /** Держим нужное число машин впереди и немного сзади */
   fill(p, first) {
@@ -217,12 +221,7 @@ export class Traffic {
       const s = first ? p.s + 42 + r.next() * 440 : p.vS < 24 && r.next() < 0.5 ? p.s - 95 : p.s + 430 + r.next() * 130,
         lanes = road.lanes(s),
         lane = lanes[r.int(lanes.length)];
-      if (
-        !shut(lane, s) &&
-        this.free(s, lane, first ? 20 : 17) &&
-        Math.abs(s - p.s) >= 30 &&
-        (road.plain(s, s) || this.scarce(p, s, N, 1))
-      ) {
+      if (!shut(lane, s) && this.free(s, lane, first ? 20 : 17) && Math.abs(s - p.s) >= 30 && this.scarce(s, N, 1)) {
         this.spawn(c, s, lane);
         live++;
       }
@@ -235,7 +234,11 @@ export class Traffic {
     const r = this.r,
       road = this.road;
     let n = 0;
-    for (const c of this.cars) if (c.state !== 'off' && c.dir < 0) n++;
+    for (const c of this.cars) {
+      if (c.state === 'off' || c.dir > 0) continue;
+      n++;
+      if (c.state === 'drive' && c.v > -1) n = this.side; // уже ждут, пока освободится узкое место
+    }
     for (const c of this.cars) {
       if (n >= this.side) break;
       if (c.state !== 'off') continue;
@@ -245,7 +248,7 @@ export class Traffic {
       const L = [0, 1, 2, 3].find(i => road.lane(i, s) < 0);
       if (L !== undefined) {
         // встреча должна случиться уже на серпантине, а не на въезде
-        if (road.on(s).s0 + 130 < p.s + 0.6 * far && this.free(s, L, 34) && this.scarce(p, s, WAY, -1))
+        if (road.on(s).s0 + 130 < p.s + 0.6 * far && this.free(s, L, 34) && this.scarce(s, WAY, -1))
           this.spawn(c, s, L, -1);
         continue;
       }
@@ -354,7 +357,8 @@ export class Traffic {
       const b = c.body;
       if (b.asleep) {
         c.brk = 0;
-        continue;
+        if (!c.mind.rested(dt) || c.was !== 'drive') continue;
+        b.still = 0;
       }
       const s = b.s,
         x = this.road.laneX(c.lane, s) + clamp(c.off || 0, -0.3, 0.3),

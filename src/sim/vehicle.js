@@ -72,6 +72,7 @@ export class Vehicle extends Rigid {
     this.tow = 0;
     this.power = 1;
     this.grip = 1;
+    this.ground = 1; // сцепление покрытия под колёсами: водитель чувствует, что едет по грунту
     for (const w of this.wheels)
       Object.assign(w, {
         y: this.c.R + this.surface.height(x + w.x, s - w.z),
@@ -212,6 +213,9 @@ export class Vehicle extends Rigid {
       this.ax += (A.x * fx + A.z * fz - this.ax) * q;
       this.ay += (-A.x * fz + A.z * fx - this.ay) * q;
       this.fz += (A.y / GRAVITY - this.fz) * q;
+      let g = 0;
+      for (const w of this.wheels) g += w.lost ? 1 : (w.ground ?? 1);
+      this.ground += (g / 4 - this.ground) * q;
     }
   }
 
@@ -336,7 +340,7 @@ export class Vehicle extends Rigid {
           mu *= 1 - 0.5 * d * sat((a - 14) / 26);
         }
       }
-      mu *= this.surface.grip(x, -z);
+      mu *= w.ground = this.surface.grip(x, -z);
       const slide = Math.hypot(sx, sy);
       force(out, kx, ky, N, mu, c.peakX, c.peakY, slide);
       if (a < 4 && N > 0) {
@@ -357,7 +361,7 @@ export class Vehicle extends Rigid {
         spot.set(w.rx, ry, w.rz),
         push.set((out.fx + drag) * hx - out.fy * hz, 0, (out.fx + drag) * hz + out.fy * hx),
       );
-      w.torque = -c.R * out.fx - Math.sign(w.om) * 0.011 * N * c.R * sat(Math.abs(w.om) * 0.3);
+      w.torque = -c.R * out.fx - Math.sign(w.om) * this.surface.soft(x, -z) * N * c.R * sat(Math.abs(w.om) * 0.3);
     }
     if (this.engine) this.drive(h);
     for (const w of W) {

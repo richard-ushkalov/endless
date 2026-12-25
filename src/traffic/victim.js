@@ -23,6 +23,8 @@ export class Victim {
     this.nerve = nerve;
     this.steer = 0;
     this.worst = 0;
+    this.rest = 0;
+    this.slow = false; // постоял после удара и потихоньку поехал
   }
   /** Скорость машины скакнула на dv, м/с */
   hit(dv) {
@@ -30,6 +32,14 @@ export class Victim {
     this.calm = 0;
     if (dv > 7) this.mode = OUT;
     else if (dv > 2.6 - 1.2 * this.nerve && this.mode === HOLD && !this.brave) this.mode = PANIC;
+  }
+
+  /** Остановился, отдышался и едет дальше: на узкой дороге разбитая машина иначе заперла бы всех */
+  rested(dt) {
+    this.rest += dt;
+    if (this.mode !== PANIC || this.rest < 2.5 + 3 * this.nerve || this.worst > 5) return false;
+    this.mode = HOLD;
+    return (this.slow = true);
   }
 
   /**
@@ -64,6 +74,7 @@ export class Victim {
     u.steer = this.steer;
     if (this.mode === PANIC) {
       u.brake = 0.85;
+      this.rested(Math.abs(b.vx) < 0.5 ? dt : -this.rest);
       return false;
     }
     u.brake = b.vx > v0 + 4 ? 0.2 : 0;
@@ -75,6 +86,6 @@ export class Victim {
       Math.abs(b.x - x) < 0.45 &&
       b.touchT > 0.5;
     this.calm = ok ? this.calm + dt : 0;
-    return this.calm > 0.45 && b.vx > 4 && sat(b.crush.depth * 4) < 1;
+    return this.calm > 0.45 && b.vx > (this.slow ? 2 : 4) && (this.slow || sat(b.crush.depth * 4) < 1);
   }
 }

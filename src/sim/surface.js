@@ -51,6 +51,13 @@ export class Surface {
     return out > 0.55 ? g * 0.72 : g;
   }
 
+  /** Сопротивление качению: асфальт, укатанный грунт, рыхлое поле */
+  soft(x, s) {
+    const T = this.road;
+    if (T.int('KIND', s) === KIND.DIRT) return T.laneX(2, s) - x > 2.4 || x - T.laneX(2, s) > 2.4 ? 0.105 : 0.026;
+    return Math.max(T.val('EL', s) - x, x - T.val('ER', s)) > 1 ? 0.022 : 0.011;
+  }
+
   /** Поперечный шов номер k: место, высота валика и глубина просадки */
   crack(k) {
     const seed = this.road.seed;
@@ -174,4 +181,5 @@ export const FLAT = {
   slope: () => 0,
   bend: () => 0,
   grip: () => 1,
+  soft: () => 0.011,
 };

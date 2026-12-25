@@ -10,7 +10,10 @@ window.__mkbot = (skill = 0.7, vmax = 58, raw = false) => {
       v = c.vS,
       at = c.s + Math.max(0, v) * 0.35,
       X = [0, 1, 2, 3].map(i => T.laneX(i, at)),
-      open = i => T.lane(i, at) === 1;
+      one = T.lanes(at).length < 2, // ряд один: объезжаем по встречной или по полю
+      wild = T.on(at).type === 'field',
+      open = i => T.lane(i, at) === 1 || (one && (wild ? i === 1 || i === 3 : T.lane(i, at) === -1));
+    if (wild) ((X[1] = X[2] - 5.5), (X[3] = X[2] + 5.5));
     if (c.wreck) return;
     const cur = T.nearest(c.x, c.s);
     if (L === null || !open(L)) L = T.nearest(c.x, at);
@@ -29,7 +32,7 @@ window.__mkbot = (skill = 0.7, vmax = 58, raw = false) => {
         if (d < 2) return -1;
         stop(d);
       }
-      for (let d = 0; d < 260; d += 20)
+      for (let d = 0; d < 260 && !(one && i !== 2); d += 20)
         if (T.lane(i, c.s + d) !== 1) {
           if (d < 20) return -1;
           stop(d);
@@ -37,6 +40,8 @@ window.__mkbot = (skill = 0.7, vmax = 58, raw = false) => {
         }
       for (const o of all) {
         const ov = o.state === 'loose' ? -o.body.v.z : o.v;
+        if (one && i !== 2 && ov < -1 && o.s > c.s - 5 && o.s - c.s < (v - ov) * 4.5 && Math.abs(o.x - X[i]) < 2)
+          return -1;
         const inl =
           Math.abs(o.x - X[i]) < (o.W + c.W) / 2 + 0.25 ||
           (o.k < 1 && X[o.tl] !== undefined && Math.abs(X[o.tl] - X[i]) < 1);
@@ -57,7 +62,7 @@ window.__mkbot = (skill = 0.7, vmax = 58, raw = false) => {
         bs = score(L) + 0.55;
       for (const i of [cur - 1, cur + 1, cur])
         if (open(i)) {
-          const s = score(i) - Math.abs(i - cur) * 0.15;
+          const s = score(i) - Math.abs(i - cur) * 0.15 - (one && i !== 2 ? 2.5 : 0);
           if (s > bs) {
             bs = s;
             b = i;
@@ -72,10 +77,11 @@ window.__mkbot = (skill = 0.7, vmax = 58, raw = false) => {
     let top = vmax;
     for (const d of [0, 6, 14, 26, 42, 64, 90])
       top = Math.min(top, Math.sqrt((3.4 + 2.2 * skill) / Math.max(1e-4, Math.abs(T.curv(c.s + d))) + 9 * d));
-    if (T.on(at).type === 'field') top = Math.min(top, 24);
+    if (wild) top = Math.min(top, 24);
     const s = score(L),
       e = X[L] - c.x;
-    inp.steer = Math.max(-1, Math.min(1, e * 0.42 - c.psi * v * 0.085));
+    const nose = Math.max(-0.45, Math.min(0.45, (e * 4.94) / Math.max(v, 4))); // круче к ряду не встаём
+    inp.steer = Math.max(-1, Math.min(1, (nose - c.psi) * Math.max(v, 12) * 0.085));
     const need = 2.6 - skill * 1.3;
     inp.thr = v < top && s > need ? 1 : 0;
     inp.brk = s < need * 0.78 || v > top + 1.5 ? 1 : 0;

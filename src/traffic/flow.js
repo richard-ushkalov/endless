@@ -114,7 +114,8 @@ export class Flow {
     const T = c.big ? 1.5 : lerp(0.75, 1.25, 1 - c.bold),
       am = c.big ? 0.7 : 1.6,
       b = 2.6,
-      ss = 2.4 + Math.max(0, f * T + (f * (f - vL)) / (2 * Math.sqrt(am * b)));
+      crash = who?.state === 'loose' && Math.abs(who.v) < 1 ? 9 : 0, // у аварии останавливаются поодаль: есть куда объехать
+      ss = 2.4 + crash + Math.max(0, f * T + (f * (f - vL)) / (2 * Math.sqrt(am * b)));
     const a = clamp(am * (1 - (f / v0) ** 4 - (gap < 1e3 ? (ss / Math.max(gap, 0.4)) ** 2 : 0)), -8.2, am);
     c.a += (a - c.a) * Math.min(1, dt * 6);
     c.v = Math.max(0, f + c.a * dt) * c.dir;

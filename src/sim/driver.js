@@ -19,6 +19,13 @@ export const GATE = {
 
 /** Настройки руля. help — насколько водитель сам выравнивает машину, когда клавиша отпущена */
 export const FEEL = { hands: 1.05, back: 1.25, slip: 0.8, caster: 0.92, align: 0.52, help: 1 };
+/**
+ * Занос. angle — угол, о котором просит клавиша на малой и на большой скорости, рад; catch — как резко водитель
+ * к нему идёт, 1/с; turn, brake — предел вращения и как быстро его можно погасить, рад/с и рад/с²; nerve — как
+ * быстро гасит лишнее вращение; spin — скорость передних колёс, когда руль крутит сама машина
+ */
+export const DRIFT = { angle: [0.62, 0.4], catch: 2.4, turn: 1.4, brake: 2.4, nerve: 7, spin: 2.3, lock: 0.86 };
+const LOCK = 0.62; // обычный предел поворота колёс; в заносе — DRIFT.lock
 
 const HAND = 0.24; // секунд от руля до рычага
 const SHIFT = { out: 0.09, move: 0.13, in: 0.11 }; // выжал, перевёл, отпустил
@@ -50,6 +57,8 @@ export class Driver {
     this.pull = 0;
     this.save = 0;
     this.free = 0;
+    this.slide = 0; // 0 — едем ровно, 1 — машина идёт боком
+    this.lift = 0; // угол растёт слишком быстро — водитель сбросил газ
     Object.assign(this.car.ctl, { steer: 0, throttle: 0, brake: 0, hand: 0, clutch: 1, gear });
   }
   /** Положение руля в радианах, вправо — плюс */
@@ -72,15 +81,20 @@ export class Driver {
       B = c.wheels[3],
       spin = Math.max(A.om, B.om) * c.c.R * Math.sign(this.gear || 1) - Math.abs(v),
       slip = spin / Math.max(4, Math.abs(v));
-    const ease = this.help ? clamp(1 - (slip - 0.13) * 5, 0.18, 1) : 1;
+    const grip = lerp(0.13, 0.42, this.slide), // боком едут с пробуксовкой: без неё занос гаснет
+      ease = this.help ? clamp(1 - (slip - grip) * 5, 0.18, 1) : 1;
     this.nib = damp(this.nib, 1 - ease, ease < 1 - this.nib ? 30 : 7, dt);
     this.throttle = damp(this.throttle, gas, gas > this.throttle ? 9 : 16, dt);
     this.brake = damp(this.brake, stop, stop > this.brake ? 11 : 18, dt);
     this.handbrake = damp(this.handbrake, inp.hb, 22, dt);
     this.esc(dt, v, kappa);
-    u.throttle = this.shift ? this.blip : this.throttle * (1 - this.nib) * (1 - 0.8 * this.save);
+    u.throttle = this.shift
+      ? this.blip
+      : this.throttle * (1 - this.nib) * (1 - 0.8 * this.save) * (1 - 0.9 * this.lift);
     u.brake = this.brake;
-    u.hand = this.handbrake;
+    // машина уже встала боком — рука чуть отпускает ручник, иначе её развернёт
+    const beta = Math.abs(Math.atan2(c.vy, Math.max(Math.abs(v), 3)));
+    u.hand = this.handbrake * (this.help ? 1 - 0.8 * smooth(0.22, 0.5, beta) * sat((v - 6) / 4) : 1);
     u.steer = this.steer;
   }
 
@@ -88,17 +102,19 @@ export class Driver {
   esc(dt, v, kappa) {
     const c = this.car,
       E = c.ctl.esc;
-    this.free = this.handbrake > 0.1 ? 0.9 : Math.max(0, this.free - dt);
+    // намеренный занос: дёрнул ручник или держит машину боком под газом. Тогда стабилизация не мешает
+    const held = this.slide > 0.4 && this.throttle > 0.35;
+    this.free = this.handbrake > 0.1 ? 0.9 : Math.max(held ? 0.3 : 0, this.free - dt);
     let k = 0;
     if (this.help && v > 9 && !this.free) {
-      const top = (c.c.mu * c.grip * G) / v,
+      const top = (c.c.mu * c.grip * c.ground * G) / v,
         ref = clamp((v * (this.steer - Math.atan2(c.vy, v) * 0.5)) / (c.c.base * (1 + (v / 27) ** 2)), -top, top),
         over = c.r - ref - kappa * v * 0.3,
         beta = Math.atan2(c.vy, v);
       const wild = Math.sign(c.r) * over - 0.07 - 1.1 / v,
         slide = -Math.sign(c.r) * beta - 0.085;
       k = clamp(Math.max(wild * 3.2, 0) + Math.max(slide * 6, 0), 0, 1) * Math.sign(c.r);
-    }
+    } else if (this.help && v > 6) k = this.lift * smooth(0.55, 0.85, Math.abs(Math.atan2(c.vy, v))) * Math.sign(c.r);
     this.save = damp(this.save, Math.abs(k), 24, dt);
     const T = c.c.load0 * c.c.R * 1.25;
     E[0] = k > 0 ? k * T : 0;
@@ -127,7 +143,7 @@ export class Driver {
       v = c.vx,
       a = c.c.a,
       sp = Math.abs(v),
-      mu = c.c.mu * c.grip,
+      mu = c.c.mu * c.grip * c.ground,
       F = FEEL;
     let goal;
     if (v < 0)
@@ -137,7 +153,8 @@ export class Driver {
       const calm = 1 - smooth(0.1, 0.26, Math.abs(Math.atan2(c.vy, Math.max(v, 3)))),
         help = this.help * F.help * calm * sat((sp - 6) / 10);
       // отпустил клавишу — водитель плавно ставит машину вдоль дороги
-      const turn = kappa * c.sdot,
+      // пологую дугу шоссе ведёт сам, крутой поворот — дело игрока: водитель только чуть подруливает
+      const turn = kappa * c.sdot * lerp(1, 0.3, smooth(0.004, 0.014, Math.abs(kappa))),
         rd = clamp(
           turn - (c.psi + 0.25 * Math.atan2(c.vy, Math.max(v, 5))) / F.align,
           turn - (0.42 * G) / Math.max(v, 8),
@@ -150,15 +167,46 @@ export class Driver {
         slow = key * 0.6;
       goal = lerp(slow, fast, sat((sp - 3.5) / 8.5));
     }
-    goal = clamp(goal + this.pull * 0.012, -0.62, 0.62);
+    const beta = Math.atan2(c.vy, Math.max(v, 3)),
+      side = v > 0 ? smooth(0.12, 0.27, Math.abs(beta)) * sat((sp - 4.5) / 4) : 0;
+    this.slide = damp(this.slide, side, side > this.slide ? 16 : 5, dt);
+    const grow = Math.sign(beta) * (clamp(c.ay / Math.max(v, 5), -1.4, 1.4) - c.r),
+      lift = grow > 0 ? sat((Math.abs(beta) - 0.52) / 0.3 + (grow - 1) / 1.4) * this.slide : 0;
+    this.lift = damp(this.lift, this.help ? lift : 0, lift > this.lift ? 18 : 6, dt);
+    if (this.slide > 0.01 && this.help) goal = lerp(goal, this.drift(key, beta, sp, mu), this.slide * this.help);
+    const lock = lerp(LOCK, DRIFT.lock, this.slide);
+    goal = clamp(goal + this.pull * 0.012, -lock, lock);
     // руки: сначала разгоняют руль, потом ведут; на возврате руль крутится сам
     const lim =
       (Math.abs(goal) < Math.abs(this.steer) ? F.back : F.hands) *
       lerp(1.15, 0.85, sat(sp / 60)) *
-      (this.hand > 0.5 ? 0.72 : 1);
+      (this.hand > 0.5 ? lerp(0.72, 1, this.slide) : 1) *
+      lerp(1, DRIFT.spin / F.hands, this.slide);
     const want = clamp((goal - this.steer) * 26, -lim, lim);
     this.rate += clamp(want - this.rate, -28 * dt, 28 * dt);
     this.steer += this.rate * dt;
+  }
+
+  /**
+   * Машина идёт боком. Клавиша просит угол заноса, водитель держит его рулём: считает, с какой скоростью машине надо
+   * вращаться, и какая для этого нужна сила на передних колёсах. Отпустил клавишу — выравнивает
+   */
+  drift(key, beta, v, mu) {
+    const c = this.car,
+      s = c.c,
+      W = c.wheels,
+      want = -key * lerp(DRIFT.angle[0], DRIFT.angle[1], sat((v - 12) / 28)),
+      course = clamp(c.ay / Math.max(v, 5), -1.4, 1.4),
+      loose = clamp(mu / 0.86, 0.35, 1), // на грунте машина отзывается вяло: и крутим её осторожнее
+      e = Math.abs(beta - want), // чем ближе к цели, тем медленнее крутимся: иначе на перекладке машину не остановить
+      rate =
+        course +
+        Math.sign(beta - want) * Math.min(e * DRIFT.catch, Math.sqrt(2 * DRIFT.brake * loose * e), DRIFT.turn * loose),
+      rear = (W[2].fy + W[3].fy) * s.b,
+      load = Math.max(2000, W[0].load + W[1].load),
+      need = (s.I[1] * (rate - c.r) * DRIFT.nerve + rear) / (s.a * mu * load),
+      flow = Math.atan2(c.vy + s.a * c.r, Math.max(v, 3));
+    return flow + inverse(clamp(need, -0.97, 0.97)) * s.peakY;
   }
 
   // ---------- коробка
@@ -189,6 +237,7 @@ export class Driver {
       u = c.ctl,
       rpm = this.speedRpm(this.gear);
     this.wait -= dt;
+    if (this.slide > 0.35 && rpm < ENGINE.limit - 250 && rpm > 1900) this.wait = Math.max(this.wait, 0.25); // боком не переключаются
     if (!this.manual && !this.shift && this.next === null && this.gear > 0 && this.wait <= 0) {
       const spin = Math.max(c.wheels[2].rho, c.wheels[3].rho) > 1.6,
         top = lerp(3000, 6650, sat(gas * 1.1));

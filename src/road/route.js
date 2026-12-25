@@ -32,14 +32,14 @@ function corners(seed) {
     course += dir * angle;
   };
   const first = r.next() < 0.5 ? -1 : 1;
-  add(r.range(42, 60), r.range(58, 72) * deg, first);
-  const n = 5 + r.int(4);
+  add(r.range(50, 70), r.range(56, 70) * deg, first);
+  const n = 4 + r.int(3);
   for (let i = 0; i < n; i++) {
     s += r.range(46, 90);
     if (r.next() < 0.62) {
       // связка по пути к шпильке
       const a = r.range(22, 40) * deg,
-        R = r.range(40, 74),
+        R = r.range(52, 95),
         d = course > 0 ? -1 : 1;
       add(R, a, d);
       s += r.range(6, 26);
@@ -47,10 +47,10 @@ function corners(seed) {
       s += r.range(24, 70);
     }
     const next = -Math.sign(course) * r.range(62, 80) * deg;
-    add(r.range(15.5, 20), Math.abs(next - course), Math.sign(next), true);
+    add(r.range(19, 26), Math.abs(next - course), Math.sign(next), true);
   }
   s += r.range(50, 90);
-  add(r.range(44, 70), Math.abs(course), -Math.sign(course));
+  add(r.range(55, 85), Math.abs(course), -Math.sign(course));
   return { list, len: Math.ceil(s + 130) };
 }
 
