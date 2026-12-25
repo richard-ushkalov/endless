@@ -1,0 +1,226 @@
+// Шейдер придорожных предметов: отбойники, фонари, знаки, порталы, заправка. Вид поверхности задаёт номер в цвете вершины.
+import { VERT, FRAG } from '../../draw/glsl.js';
+
+export const propVS =
+  VERT +
+  /* glsl */ `
+in vec4 col;
+#ifdef INST
+in vec4 iA,iB;
+#endif
+uniform float uBase,uTime;
+uniform vec2 uTun;
+uniform float uClipTun;
+out vec3 vP,vN;
+out vec4 vC,vA,fA,vB,vI;
+out vec2 vUv;
+void main(){
+  vec3 p=position;
+  vC=col;
+  vUv=uv;
+  vN=normal;
+  vI=vec4(0.);
+#ifdef OBJ
+  p=(modelMatrix*vec4(position,1.)).xyz;
+  vN=mat3(modelMatrix)*normal;
+#endif
+#ifdef INST
+  if(iB.w<-.5){
+    p.z=-p.z;
+    vN.z=-vN.z;
+  }
+  p=p*vec3(iB.x,iB.y,1.)+vec3(iA.x,iA.y,-(iA.z-uBase));
+  vI=vec4(iA.w,iB.z,iB.w,iA.z);
+  if(iB.w>.5&&iB.w<1.5)vUv=vec2(iB.z,0.)+uv;
+  if(iB.w>2.5)p.x+=(iB.w>3.5?-1.:1.)*(mod(uTime*(12.+4.*iB.z)+iB.z*190.,190.)-95.);
+
+#endif
+  if(uClipTun>.5)p.z=clamp(p.z,-uTun.y,-uTun.x);
+  vP=p;
+  vA=bendRow(-p.z,0);
+  fA=vA;
+  vB=bendRow(-p.z,1);
+  gl_Position=toClip(p);
+}`;
+export const propFS =
+  FRAG +
+  /* glsl */ `
+in vec3 vP,vN;
+in vec4 vC,fA,vB,vI;
+in vec2 vUv;
+uniform sampler2D tSign;
+uniform float uHud;
+void main(){
+  vec4 vA=fA;
+  vec3 glow=vec3(0.);
+  vec3 n=normalize(vN),v=uCam-vP;
+  float dist=length(v);
+  v/=dist;
+  float s=uS-vP.z;
+  int k=int(vC.a+.5);
+  vec3 alb=vC.rgb,em=vec3(0.);
+  float rough=.8,metal=0.,retro=0.;
+  vec3 rc=vec3(1.);
+  float on=vA.z,led=vB.x,tunK=1.;
+  if(k>=10){
+    vA.w=0.;
+    float df=max(vP.z+uTun.x,-uTun.y-vP.z);
+    vec2 q1=vec2(max(abs(vP.x-.95)-9.4,0.),max(vP.y-5.7,0.)),q2=vec2(max(abs(vP.x+18.85)-9.3,0.),max(vP.y-5.7,0.));
+    float w1=min(length(q1),length(q2));
+    glow=vec3(.62,.44,.235)*(abs(n.x)*.62*exp(-max(df,0.)/8.)*smoothstep(8.5,2.,vP.y)*step(-31.,vP.x)*step(vP.x,13.)
+      +.16*exp(-w1/1.6)*step(abs(df),1.5));
+  }
+  if(k==10){
+    vec2 q=vec2(vP.x,s);
+    vec4 g1=texture(tNoise,q/4.),g2=texture(tNoise,q/32.),g3=texture(tNoise,q/1.3);
+    alb=mix(vec3(.030,.034,.017),vec3(.060,.047,.029),g2.g)*(.40+.7*g1.g+.45*g3.r);
+    n=normalize(n+vec3(g1.r-.5,0.,g3.g-.5)*.8);
+    rough=.95;
+  } else if(k==11){
+    vec2 q=abs(n.x)>.7?vec2(s,vP.y):vec2(vP.x,vP.y);
+    vec4 a=texture(tNoise,q/9.),b=texture(tNoise,q/2.3+.3);
+    alb*=.62+.5*a.g+.16*(b.r-.5);
+    alb*=1.-.16*step(.5,fract(q.y*2.6+.03*a.r));
+    float pj=min(abs(fract(q.x/2.4)-.5),abs(fract(q.y/1.45)-.5)*.6);
+    alb*=1.-.55*smoothstep(.016,.004,pj)*step(dist,110.);
+    float drip=smoothstep(.42,.9,texture(tNoise,vec2(q.x*.45,q.y*.05)).r);
+    alb*=1.-.55*drip;
+    alb=mix(alb,vec3(.030,.030,.022),smoothstep(1.1,.1,vP.y+a.r)*.7);
+    rough=.75;
+  } else if(k==12){
+    vec2 u=vUv;
+    float red=step(.5,vC.r),x=abs(u.x-.5);
+    float ar=max(step(x,.085)*step(.32,u.y)*step(u.y,.88),step(abs(u.y-.12-x),.12)*step(x,.33)*step(u.y,.52)),
+      cr=step(abs(x-abs(u.y-.5)),.085)*step(x,.36);
+    float dots=mix(smoothstep(.46,.30,length(fract(u*18.)-.5))*1.5,.62,sat(dist/26.));
+    em=mix(vec3(.02,1.,.42)*ar*7.,vec3(1.,.03,.02)*cr*9.,red)*dots;
+    alb=vec3(.012);
+    rough=.5;
+    if(vC.r>1.5){
+      float t=(1.-u.x)*2.7+abs(u.y-.5)*1.25,id=floor(t);
+      em=vec3(1.,.50,.05)*11.*step(fract(t),.44)*step(id/3.,
+        fract(uTime*1.25)*1.34)*mix(smoothstep(.46,.28,length(fract(u*vec2(24.,14.))-.5))*1.6,.66,sat(dist/22.));
+    }
+  } else if(k==14){ em=vC.rgb*(26.+10.*n.y*n.y); } // световой шар дорожников
+  else if(k==15){
+    em=vC.rgb*mix(.10,34.,step(fract(uTime*1.25-vI.y),.17));
+    alb=vec3(.3,.12,.02);
+  } // бегущие огни на конусах
+  else if(k==18){
+    float p=fract(uTime*1.9),q=fract(p*2.),on1=step(q,.20)+step(.34,q)*step(q,.54);
+    em=vC.rgb*(on1*(vC.b>vC.r?step(p,.5):step(.5,p))*70.+.06);
+    alb=vC.rgb*.35;
+    rough=.25;
+  } // проблесковые маячки
+  else if(k==19){
+    vec3 t=texture(tSign,vUv).rgb;
+    em=t*t*3.4;
+    alb=t*.3;
+    rough=.3;
+  } // светящийся короб такси
+  else if(k==16){
+    vec2 q=vec2(vP.x/3.1,s/3.4),f=abs(fract(q)-.5);
+    float pn=smoothstep(.30,.27,f.x)*smoothstep(.17,.14,f.y);
+    em=vC.rgb*mix(.55,17.,mix(pn,.17,sat(dist/160.-.5)));
+    alb=vec3(.6);
+  } // подшивка навеса: световые панели
+  else if(k==17){
+    vec3 t=texture(tSign,vUv).rgb;
+    em=t*t*mix(1.5,3.2,step(vUv.y,.985)*step(.49,vUv.x));
+    alb=t*.1;
+    rough=.2;
+  } // светящиеся витрина и фриз
+  else if(k==20){
+    vec3 t=texture(tSign,vUv).rgb;
+    alb=t*t*.62*(.86+.14*sin(vP.x*3.1+vP.y*2.));
+    n=normalize(n+vec3(.16*cos(vP.x*2.3+vP.y),.05,0.));
+    rough=.7;
+  } // баннер
+  else if(k==0){
+    float up=step(.6,n.y);
+    vec4 a=texture(tNoise,vec2(s*mix(1.,.45,up),vP.y*4.+vP.x*mix(1.,9.,up))/16.),
+      b=texture(tNoise,vec2(s*.25,vP.y)/2.+.3);
+    alb*=.62+.55*a.g;
+    float strk=smoothstep(.35,.9,texture(tNoise,vec2(s*.5,vP.y*.06)).r);
+    alb*=1.-.45*strk*step(.1,1.-n.y);
+    float j=abs(fract(s/4.)-.5);
+    alb*=1.-.75*smoothstep(.497-.02,.4995,j)*step(dist,120.);
+    rough=mix(.8,.35,uWet*step(.6,n.y));
+    if(up<.5&&vP.y<1.3){
+      float lo=smoothstep(.62,.02,vP.y+(b.g-.5)*.35);
+      alb=mix(alb,vec3(.040,.037,.032),lo*.72);
+      vec4 r1=texture(tNoise,vec2(s*.021,vP.y*.85+.13)),r2=texture(tNoise,vec2(s*.11+.4,vP.y*2.3));
+      float rb=smoothstep(.60,.80,r1.b*.75+r2.g*.35)*smoothstep(.10,.22,vP.y)*smoothstep(.80,.50,vP.y);
+      alb*=1.-.72*rb;
+      alb*=1.-.30*uWet;
+    }
+  } else if(k==1){
+    alb*=.7+.5*texture(tNoise,vec2(s,vP.y*2.)/8.).g;
+    rough=.42;
+    metal=.7;
+  } else if(k==2){
+    float kk=floor(s/LP-vI.x*.5+.5);
+    em=lampCol(led)*on*lampOn(kk*2.+vI.x)*mix(26.,60.,step(n.y,-.5))*step(0.,uMirror);
+    alb=vec3(.05);
+  } else if(k==3){
+    vec3 t=texture(tSign,vUv).rgb;
+    alb=t*.55;
+    retro=4.;
+    rc=t;
+    em=t*.05;
+    rough=.4;
+  } else if(k==4){
+    vec3 t=texture(tSign,vUv).rgb;
+    em=t*t*2.3*(.9+.2*hash1(vI.y));
+    alb=vec3(.03);
+  } else if(k==5){
+    rc=alb;
+    retro=26.;
+    alb*=.3;
+  } else if(k==6){
+    float y=vP.y;
+    float tl=smoothstep(.0,.02,abs(fract(s*.5)-.5)-.485)+smoothstep(.0,.02,abs(fract(y*1.)-.5)-.485);
+    vec4 a=texture(tNoise,vec2(s,y*3.)/32.);
+    alb*=(.75+.4*a.g)*(1.-.4*sat(tl)*step(dist,90.));
+    alb=mix(alb,vec3(.045,.04,.034),smoothstep(1.7,.2,y+a.r*.9));
+    float str2=smoothstep(.45,.95,texture(tNoise,vec2(s*.35,y*.05)).r);
+    alb*=1.-.40*str2;
+    rough=.42;
+    float cab=smoothstep(.05,.03,abs(abs(y-4.35)-.10));
+    alb*=1.-.75*cab;
+    tunK=mix(.42,1.75,smoothstep(0.,5.1,y))*(1.+.30*cos(s*1.0472)*smoothstep(1.,4.8,y));
+    float ds=abs(fract(s/112.)-.5)*112.;
+    float dr=step(ds,.62)*step(y,2.25);
+    alb=mix(alb,vec3(.10,.20,.12),dr);
+    alb*=1.-.6*dr*(smoothstep(.05,.02,abs(ds-.57))+smoothstep(.05,.02,abs(y-2.2)));
+    em=vec3(.04,1.,.36)*1.5*step(ds,.42)*step(abs(y-2.62),.15)*(1.-.7*step(abs(abs(ds-.12)-.05),.02));
+    em+=vec3(1.,.72,.4)*.0;
+  } else if(k==7){
+    float w=smoothstep(.12,.18,abs(fract(s/6.)-.5));
+    em=vec3(1.,.72,.40)*14.*(1.-w)+vec3(.1,.07,.04);
+  } else if(k==8){ em=vec3(1.,.04,.02)*22.*step(.5,fract(uTime*.55+vI.y)); } else if(k==9){
+    vec3 t=texture(tSign,vUv).rgb;
+    em=t*3.2;
+    alb=vec3(.01);
+  } else if(k==13){
+    float d=mix(smoothstep(.46,.20,length(fract(vUv*vec2(6.,5.))-.5)),.42,sat(dist/16.));
+    em=vec3(1.,.045,.012)*1.5*d+vec3(.86,.93,1.)*uShot.w*d*step(abs(vP.x-uShot.x),1.7)*3.;
+    alb=vec3(.02);
+    rough=.3;
+  }
+  Lit L;
+  L.d=vec3(0.);
+  L.s=vec3(0.);
+  lamps(vP,n,v,rough,on,led,L);
+  vec3 E=L.d+ambient(n,vA,vB)*1.7*tunK*(1.-.6*und(vP))+glow;
+  vec3 bd=normalize(uBeam.xyz-vP),hb=beamE(vP);
+  E+=hb*max(dot(n,bd),0.)+shotE(vP,n);
+  vec3 c=alb*(1.-metal*.6)*E/PI+L.s*mix(vec3(.04),alb,metal);
+  if(metal>.4||rough<.45)c+=env(vP,reflect(-v,n),rough,vA,vB)*mix(vec3(.04+.3*pow(1.-sat(dot(n,v)),5.)),alb,metal);
+  if(retro>0.){
+    vec3 sq=normalize(uShot.xyz-vP);
+    c+=rc*retro*.4*(hb*step(0.,dot(n,bd))+shotA(vP)*pow(max(dot(sq,v),0.),40.)*step(0.,dot(n,sq)));
+  }
+  c+=em;
+  outC=vec4(safe(fog(c,vP,vA,vB)),.5);
+}`;
