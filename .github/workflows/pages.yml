@@ -1,0 +1,42 @@
+# Выкладывает игру на GitHub Pages после каждого пуша в main: физика прошла — собираем и публикуем.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Физика
+        run: node test/physics.mjs
+      - name: Сборка
+        run: |
+          npm run build
+          mkdir site
+          cp dist/shashki.html site/index.html
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - name: Публикация
+        id: publish
+        uses: actions/deploy-pages@v5

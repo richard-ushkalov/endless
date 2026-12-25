@@ -1,9 +1,10 @@
 // Готовый файл глазами игрока: никаких отладочных входов, только клавиши и то, что видно на экране.
-// node test/final.cjs [папка для снимков]
+// node test/final.cjs [папка для снимков]. GAME=https://… — проверить выложенную игру, а не файл на диске.
 const launch = require('./browser.cjs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const out = process.argv[2];
+const game = process.env.GAME || pathToFileURL(path.resolve(__dirname, '../dist/shashki.html')).href;
 let bad = 0;
 const ok = (name, good, note = '') => {
   if (!good) bad++;
@@ -18,14 +19,14 @@ const ok = (name, good, note = '') => {
   p.on('console', m => /error|warning/.test(m.type()) && !launch.noise(m.text()) && errs.push(m.text().slice(0, 300)));
   p.on('pageerror', e => errs.push(e.message));
   p.on('request', r => {
-    if (!/^(file|blob|data):/.test(r.url())) net.push(r.url());
+    if (!/^(file|blob|data):/.test(r.url()) && r.url().split('#')[0] !== game) net.push(r.url());
   });
   const text = () => p.evaluate(() => document.querySelector('#ui')?.innerText.replace(/\s+/g, ' ') || '');
   const shot = n => out && p.screenshot({ path: `${out}/final_${n}.jpg`, type: 'jpeg', quality: 85 });
   const wait = ms => p.waitForTimeout(ms);
 
   const t0 = Date.now();
-  await p.goto(pathToFileURL(path.resolve(__dirname, '../dist/shashki.html')).href);
+  await p.goto(game);
   await p.waitForSelector('#ui h1', { timeout: 20000 });
   ok('меню открылось', true, `за ${Date.now() - t0} мс`);
   ok(
