@@ -27,7 +27,7 @@ const ok = (name, good, note = '') => {
 
   const t0 = Date.now();
   await p.goto(game);
-  await p.waitForSelector('#ui h1', { timeout: 20000 });
+  await p.waitForSelector('#ui h1', { timeout: launch.boot });
   ok('меню открылось', true, `за ${Date.now() - t0} мс`);
   ok(
     'отладочных входов нет',
@@ -79,7 +79,7 @@ const ok = (name, good, note = '') => {
   await wait(900);
   ok('«Ещё раз» начинает новый заезд', (await text()) === '');
   await p.reload();
-  await p.waitForSelector('#ui h1', { timeout: 20000 });
+  await p.waitForSelector('#ui h1', { timeout: launch.boot });
   ok('рекорд пережил перезагрузку', /рекорд/.test(await text()));
   ok('в сеть игра не ходит', !net.length, net.slice(0, 3).join(' '));
   ok('ошибок в консоли нет', !errs.length, errs.slice(0, 4).join(' | '));

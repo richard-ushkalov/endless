@@ -45,7 +45,7 @@ module.exports = async function (fn, o = {}) {
     await p.goto(pathToFileURL(file).href + (o.hash || ''), { waitUntil: 'load' });
     await Promise.race([
       p.waitForFunction(() => window.__ready || (window.__blackbox && document.querySelector('#ui section')), null, {
-        timeout: launch.soft ? 90000 : 25000,
+        timeout: launch.boot,
       }),
       dead,
     ]);

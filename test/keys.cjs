@@ -152,7 +152,7 @@ run(
     a = await st();
     ok('R — сразу заново', a.state === 'run' && a.s < 60, a.s + ' м');
     await p.reload({ waitUntil: 'load' });
-    await p.waitForFunction(() => window.__ready);
+    await p.waitForFunction(() => window.__ready, null, { timeout: require('./browser.cjs').boot });
     a = await st();
     ok('настройки пережили перезагрузку', a.sway < 0.5 && !a.help);
     // финиш: в отбойник на полном ходу
