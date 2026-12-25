@@ -16,7 +16,29 @@ export class Input {
       ArrowRight: 'r',
       KeyD: 'r',
       Space: 'hb',
+      KeyZ: 'll',
+      KeyX: 'lr',
+      KeyB: 'lb',
     };
+    // взгляд мышью: держишь правую кнопку — камера поворачивается, отпустил — вернулась
+    const mouse = (this.mouse = { x: 0, y: 0, hold: false });
+    el.addEventListener('contextmenu', e => e.preventDefault());
+    el.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'mouse' || e.button !== 2) return;
+      mouse.hold = true;
+      el.setPointerCapture?.(e.pointerId);
+    });
+    addEventListener('pointermove', e => {
+      if (!mouse.hold) return;
+      mouse.x = Math.max(-2.6, Math.min(2.6, mouse.x + e.movementX * 0.0045));
+      mouse.y = Math.max(-0.55, Math.min(0.42, mouse.y - e.movementY * 0.0035));
+    });
+    const drop = () => {
+      mouse.hold = false;
+      mouse.x = mouse.y = 0;
+    };
+    addEventListener('pointerup', e => e.button === 2 && drop());
+    addEventListener('pointercancel', drop);
     addEventListener('keydown', e => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const a = map[e.code];
@@ -36,6 +58,7 @@ export class Input {
     });
     addEventListener('blur', () => {
       this.k.clear();
+      drop();
       this.on.blur?.();
     });
     const t = (e, d) => {
@@ -82,6 +105,26 @@ export class Input {
     } catch {
       /* нет мотора — нет и отдачи */
     }
+  }
+  /** Куда игрок повернул камеру: углы в радианах, вправо и вверх, и взгляд назад */
+  look() {
+    const k = this.k,
+      m = this.mouse,
+      p = navigator.getGamepads ? [...navigator.getGamepads()].find(Boolean) : null,
+      dead = x => (Math.abs(x) < 0.14 ? 0 : ((Math.abs(x) - 0.14) / 0.86) * Math.sign(x));
+    let yaw = ((k.has('lr') ? 1 : 0) - (k.has('ll') ? 1 : 0)) * 1.3 + m.x,
+      pitch = m.y,
+      back = k.has('lb') ? 1 : 0;
+    if (p) {
+      yaw += dead(p.axes[2] || 0) * 2.3;
+      pitch -= dead(p.axes[3] || 0) * 0.45;
+      if (p.buttons[11]?.pressed) back = 1;
+    }
+    return {
+      yaw: Math.max(-2.6, Math.min(2.6, yaw)),
+      pitch: Math.max(-0.55, Math.min(0.42, pitch)),
+      back,
+    };
   }
   read() {
     const k = this.k,

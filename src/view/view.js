@@ -117,12 +117,13 @@ export function present(G, dt) {
     G.extOnce = true;
   }
   u.uDead.value = G.dead;
-  u.uLens.value = cabin ? 0.035 : 0.075;
+  u.uLens.value = cabin ? 0.035 : mode === CHASE ? 0.028 : 0.075; // сзади снимает длинный объектив: бочка сплющила бы машину
   G.lensW = damp(G.lensW ?? 0.6, rain, rain > (G.lensW || 0) ? 1.2 : 0.35, ds);
   u.uDrops.value = cabin ? 0 : G.lensW * (ext ? 0.75 : 1);
   u.uCA.value = 0.0022 + 0.004 * Math.min(1, S);
   u.uA.value = cabin ? (G.lens ?? 0.95) : 0.84;
   const hid = G.hidden;
+  for (const m of G.mods) m.draw?.(G, ds, cam);
   P.render({
     eye: G.eye,
     quat: G.q,

@@ -3,6 +3,7 @@ import { makeKit } from './kit.js';
 import { Game } from './game/game.js';
 import { present } from './view/view.js';
 import { Store, SEEDS, HOME_SEED } from './game/store.js';
+import { Settings } from './game/settings.js';
 import { Input } from './ui/input.js';
 import { Ui, FRAMED } from './ui/ui.js';
 import { Audio } from './sound/audio.js';
@@ -23,10 +24,20 @@ const tick = () => new Promise(r => setTimeout(r, 30));
     return;
   }
   const store = new Store(),
+    set = new Settings(store),
     kit = await makeKit(canvas, store.seed),
     G = new Game(kit, store),
     inp = new Input(canvas),
     snd = new Audio(store);
+  /** Клавиши подсистем: код клавиши → что сделать при нажатии и при отпускании. Основные живут ниже, в inp.on.key */
+  const keys = {
+    down: {},
+    up: {},
+    on(code, down, up) {
+      this.down[code] = down;
+      if (up) this.up[code] = up;
+    },
+  };
   // разрешение сцены подстраивается под видеокарту
   let rec = null;
   const Q = { k: 1, max: 1.4, min: 0.5, a: [], good: 0, avg: 16.7, hold: 2 };
@@ -68,7 +79,12 @@ const tick = () => new Promise(r => setTimeout(r, 30));
       size();
     }
   };
-  const hud = () => ({
+  const hud = () => {
+    const h = hud0();
+    for (const m of G.mods) m.hud?.(h, G);
+    return h;
+  };
+  const hud0 = () => ({
     score: G.score,
     best: store.best?.score || 0,
     kmh: Math.abs(G.car.wreck ? G.car.wreck.v.z : G.car.vS) * 3.6,
@@ -92,6 +108,7 @@ const tick = () => new Promise(r => setTimeout(r, 30));
     if (window.__manual || document.hidden) return;
     const dt = Math.min(0.05, raw / 1000 || 0.016);
     if (raw < 200) adapt(raw, dt);
+    G.look = inp.look();
     G.update(dt, inp.read());
     present(G, dt);
     G.osd.draw(dt, hud());
@@ -223,7 +240,9 @@ const tick = () => new Promise(r => setTimeout(r, 30));
       G.car.driver.manual = false;
       ui.toast('коробка переключается сама');
     } else if (c === 'KeyV') clip();
+    else keys.down[c]?.();
   };
+  inp.on.up = c => keys.up[c]?.();
   inp.on.blur = pause;
   inp.on.tap = () => {
     if (G.state === 'menu') go();
@@ -344,8 +363,9 @@ const tick = () => new Promise(r => setTimeout(r, 30));
       ui.toast('запись не началась: ' + (e.message || e));
     }
   };
+  set.bind({ G, kit, snd, inp, store, ui, keys, set });
   if (DEV) {
-    Object.assign(window, { __clip: clip, __rec: () => rec });
+    Object.assign(window, { __clip: clip, __rec: () => rec, __set: set, __inp: inp });
     Object.assign(window, {
       __G: G,
       __kit: kit,
