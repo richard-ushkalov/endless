@@ -1,0 +1,107 @@
+// Общий набор: модели, текстуры, uniforms и мир. Всё, что нужно и игре, и рендеру.
+import * as THREE from 'three';
+import { loadModels } from './draw/assets.js';
+import { makeNoise } from './draw/glsl.js';
+import { makePuddles } from './draw/water.js';
+import { Works } from './road/works.js';
+import { Cop } from './traffic/cop.js';
+import { Flares } from './draw/flare.js';
+import { Taxi } from './traffic/taxi.js';
+import { decalAtlas, signAtlas, treeAtlas, treeLine } from './draw/textures.js';
+import { World } from './road/world.js';
+import { Cockpit } from './cabin/cockpit.js';
+import { Pipeline } from './draw/render.js';
+import { Track } from './road/track.js';
+import { Surface } from './sim/surface.js';
+import { chassis } from './sim/specs.js';
+import { shapeOf } from './sim/shape.js';
+import { Fx } from './draw/fx.js';
+import { addBags } from './cabin/bag.js';
+import { lampTable } from './draw/lamps.js';
+
+export async function makeKit(canvas, seed) {
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: false,
+    alpha: false,
+    depth: false,
+    stencil: false,
+    powerPreference: 'high-performance',
+  });
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.sortObjects = true;
+  if (DEV)
+    renderer.debug.onShaderError = (gl, p, v, f) => {
+      const log = s => {
+        const src = gl.getShaderSource(s).split('\n'),
+          l = gl.getShaderInfoLog(s) || '';
+        return l
+          .split('\n')
+          .slice(0, 6)
+          .map(x => {
+            const m = x.match(/0:(\d+)/);
+            return (
+              x +
+              (m
+                ? '\n   >> ' +
+                  src
+                    .slice(m[1] - 1, +m[1])
+                    .join('\n')
+                    .slice(0, 400)
+                : '')
+            );
+          })
+          .join('\n');
+      };
+      console.error('SHADER', gl.getProgramInfoLog(p), '\nVS', log(v), '\nFS', log(f));
+    };
+  const models = await loadModels();
+  addBags(models.hero.geo, 18);
+  for (const t of ['hero', 'sedan', 'hatch', 'suv', 'old', 'van', 'truck', 'bus']) shapeOf(chassis(t, models[t].meta)); // формы кузовов считаем заранее, чтобы первый удар не дёрнул кадр
+  const track = new Track(seed),
+    F = v => ({ value: v });
+  const shared = {
+    tBend: F(track.tex),
+    tNoise: F(makeNoise(THREE)),
+    tLamp: F(lampTable()),
+    uCam: F(new THREE.Vector3()),
+    uS: F(0),
+    uTime: F(0),
+    uMirror: F(1),
+    uWet: F(1),
+    uRes: F(new THREE.Vector2(1, 1)),
+    uTun: F(new THREE.Vector2(1e6, 1e6)),
+    uBeam: F(new THREE.Vector4(0, 0.65, -2.2, 0)),
+    uBeamI: F(new THREE.Vector3(1, 0, 0)),
+    uFlash: F(0),
+    uShot: F(new THREE.Vector4(0, 6, 0, 0)),
+    uShotC: F(new THREE.Vector4(1, 1, 1, 9)),
+    uGas: F(new THREE.Vector4(0, 0, 0, 0)),
+    uOver: F(new THREE.Vector2(1e6, 0)),
+    uFill: F(0),
+  };
+  const scene = new THREE.Scene(),
+    kit = {
+      renderer,
+      models,
+      track,
+      shared,
+      scene,
+      views: [],
+      decal: decalAtlas(),
+      surface: new Surface(track),
+      pud: makePuddles(shared.tNoise.value),
+    };
+  const sign = signAtlas(),
+    tree = treeAtlas();
+  kit.world = new World(scene, shared, { sign, tree, line: treeLine(tree.canvasSrc) });
+  kit.fx = new Fx(scene, shared);
+  kit.works = new Works(kit);
+  kit.cop = new Cop(kit);
+  kit.flare = new Flares(scene, shared);
+  kit.taxi = new Taxi(kit);
+  kit.pipe = new Pipeline(renderer, kit);
+  kit.cockpit = new Cockpit(models, shared, kit.pipe.cabScene, scene);
+  return kit;
+}

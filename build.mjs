@@ -1,0 +1,65 @@
+// Сборка в один HTML: модели (gzip+base64) и код внутри файла, сеть не нужна.
+import { build } from 'esbuild';
+import { readFileSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
+
+// --dev: хуки для тестов и читаемый код; --dev --min: те же хуки, но код сжат, как в готовой игре; --out=имя. Без --out: dist/dev.html для --dev, dist/shashki.html для готовой игры
+const dev = process.argv.includes('--dev'),
+  min = !dev || process.argv.includes('--min'),
+  out = (process.argv.find(a => a.startsWith('--out=')) || (dev ? '--out=dev' : '--out=shashki')).slice(6);
+const root = fileURLToPath(new URL('.', import.meta.url));
+const names = readdirSync(root + 'assets')
+  .filter(f => f.endsWith('.json'))
+  .map(f => f.slice(0, -5))
+  .sort();
+const manifest = {};
+const parts = [];
+let base = 0;
+for (const n of names) {
+  const j = JSON.parse(readFileSync(`${root}assets/${n}.json`));
+  const b = readFileSync(`${root}assets/${n}.bin`);
+  for (const m of j.meshes) m.base += base;
+  manifest[n] = j;
+  parts.push(b);
+  base += b.length;
+}
+const blob = gzipSync(Buffer.concat(parts), { level: 9 }).toString('base64');
+const w = await build({
+  entryPoints: [root + 'src/sound/synthw.js'],
+  bundle: true,
+  write: false,
+  format: 'iife',
+  target: 'es2022',
+  minify: min,
+  legalComments: 'none',
+  charset: 'utf8',
+});
+const r = await build({
+  entryPoints: [root + 'src/main.js'],
+  bundle: true,
+  write: false,
+  format: 'iife',
+  target: 'es2022',
+  minify: min,
+  legalComments: 'none',
+  charset: 'utf8',
+  define: { DEV: String(dev), SYNTH: JSON.stringify(w.outputFiles[0].text) },
+});
+const js = r.outputFiles[0].text.replaceAll('</script', '<\\/script');
+// MIT просит, чтобы текст лицензии ехал вместе с кодом
+const licenses = [
+  ['three.js', 'node_modules/three/LICENSE'],
+  ['Кисть руки: @webxr-input-profiles/assets', 'blender/hand/LICENSE.md'],
+].map(([name, file]) => `${name}\n${readFileSync(root + file, 'utf8').trim()}`);
+const html = readFileSync(root + 'src/ui/index.html', 'utf8')
+  .replace('/*LICENSES*/', () => licenses.join('\n\n'))
+  .replace('/*CSS*/', () => readFileSync(root + 'src/ui/style.css', 'utf8'))
+  .replace('/*MANIFEST*/', () => JSON.stringify(manifest))
+  .replace('/*MODELS*/', () => blob)
+  .replace('/*JS*/', () => js);
+mkdirSync(root + 'dist', { recursive: true });
+writeFileSync(`${root}dist/${out}.html`, html);
+console.log(
+  `dist/${out}.html ${(html.length / 1e6).toFixed(2)} МБ, модели ${(blob.length / 1e6).toFixed(2)} МБ, код ${(js.length / 1e3) | 0} КБ`,
+);

@@ -1,0 +1,133 @@
+// Вода из-под колёс и пар из-под капота.
+import * as THREE from 'three';
+import { sat } from '../rng.js';
+
+const a = new THREE.Vector3(),
+  R = Math.random;
+
+export function spray(G, ds, all, dry, near) {
+  const k = G.kit,
+    F = k.fx,
+    c = G.car,
+    sc = c.s,
+    rate = ds * 34 * (0.4 + 0.6 * G.rain) * dry;
+  if (ds <= 0) return;
+  for (const o of all) {
+    const d = o.s - sc;
+    if ((o.state !== 'drive' && o.state !== 'loose') || d < -26 || d > 95) continue;
+    wheels(
+      k,
+      o,
+      o.x,
+      o.s,
+      o.state === 'loose' ? Math.abs(o.body.vS) * 0.6 : o.v,
+      o.L,
+      o.big,
+      d < 45 ? 1 : 0.55,
+      rate,
+      ds,
+      dry,
+      Math.abs(d),
+    );
+  }
+  if (!c.wreck) wheels(k, c, c.x, c.s, c.vS, c.L, false, near, rate, ds, dry, 0);
+  if (c.dmg > 55 || c.wreck) steam(G, F, ds);
+}
+function wheels(k, o, X, S, v, L, big, near, rate, ds, dry, ad) {
+  const F = k.fx,
+    zf = S + L * 0.3,
+    wet = x => (v > 9 ? k.pud(x, zf) * dry : 0),
+    pL = wet(X - 0.8),
+    pR = wet(X + 0.8),
+    pm = Math.max(pL, pR),
+    h = big ? 1.35 : 1,
+    far = ad < 28 ? 1 : 1.4;
+  if (pm > 0.4 && near > 0.5)
+    for (let j = ds * (ad < 28 ? 260 : 65) * pm * sat((v - 12) / 26) * h + R(); j >= 1; j--) {
+      // колесо въехало в лужу: струи и облако
+      const sd = R() * (pL + pR) < pL ? -1 : 1,
+        u = R(),
+        w = R(),
+        z = -(zf - R() * v * ds * 0.5);
+      F.add(
+        w < 0.72
+          ? {
+              kind: 5,
+              x: X + sd * (big ? 1.24 : 0.95),
+              y: 0.05 + 0.08 * u,
+              z,
+              vx: sd * (1.6 + 6.2 * u * u) * h,
+              vy: (1.0 + 4.2 * w * (1 - 0.45 * u)) * h,
+              vz: -v * (0.72 + 0.22 * R()),
+              size: 0.06 + 0.1 * u,
+              grow: 1.1 + 1.5 * u,
+              life: 0.28 + 0.4 * R(),
+              a: (0.25 + 0.2 * pm) * far,
+              drag: 1.3,
+              grav: 8.5,
+            }
+          : {
+              kind: 4,
+              x: X + sd * (big ? 1.4 : 1.1),
+              y: 0.15 + 0.2 * u,
+              z,
+              vx: sd * (1.2 + 3.2 * u) * h,
+              vy: (0.8 + 1.6 * R()) * h,
+              vz: -v * (0.62 + 0.2 * R()),
+              size: 0.25,
+              grow: 2.3,
+              life: 0.5 + 0.6 * R(),
+              a: 0.1 * far,
+              drag: 1.5,
+              grav: 2.4,
+            },
+      );
+    }
+  const lit = ((o.brk || 0) > 0.1 ? 0.75 : 0.16) * (big ? 0.8 : 1);
+  for (let q = sat((v - 11) / 26) * rate * (big ? 1.5 : 0.85) * near * (0.8 + 1.3 * pm) + R(); q >= 1; q--) {
+    // обычная водяная пыль за машиной
+    const sd = R() < 0.5 ? -1 : 1,
+      low = R() < 0.42;
+    F.add({
+      kind: 4,
+      x: X + sd * (big ? 1.05 : 0.72) + (R() - 0.5) * (low ? 0.3 : 0.8),
+      y: low ? 0.14 + R() * 0.16 : 0.35 + R() * 0.4,
+      z: -(S - L / 2 - 0.2 - R() * (low ? 0.9 : 1.6)),
+      vx: sd * 0.5 + (R() - 0.5) * 1.3,
+      vy: low ? 0.5 + R() * 1.2 : 0.6 + R() * 0.9,
+      vz: -v * (0.5 + 0.25 * R()),
+      size: low ? (big ? 0.34 : 0.22) : big ? 0.75 : 0.48,
+      grow: low ? 1.3 : big ? 2.5 : 1.7,
+      life: low ? 0.35 + 0.35 * R() : 0.8 + R() * 0.9,
+      a: (low ? 0.13 : 0.07) * (big ? 1.45 : 1) * (0.6 + 0.4 * R()),
+      r: lit,
+      g: lit * 0.05,
+      b: lit * 0.03,
+      vr: (R() - 0.5) * 0.8,
+      drag: 1.15,
+      grav: low ? 1.2 : 0.35,
+    });
+  }
+}
+function steam(G, F, ds) {
+  const c = G.car,
+    sc = c.s;
+  for (let q = ds * (c.wreck ? 9 + 37 * sat(c.v.length() / 14) : (c.dmg - 50) * 0.8) + R(); q >= 1; q--) {
+    a.set((R() - 0.5) * 0.9, 0.92, -1.75).applyMatrix4(G.hero.mesh.matrix);
+    F.add({
+      x: a.x,
+      y: a.y,
+      z: a.z - sc,
+      vx: c.v.x * 0.5 + (R() - 0.5) * 0.9 - 0.35,
+      vy: 1.0 + R() * 1.3,
+      vz: c.v.z * 0.45,
+      size: 0.1 + R() * 0.1,
+      grow: 0.62 + R() * 0.5,
+      life: 1.2 + R() * 1.6,
+      a: 0.085 + 0.06 * R(),
+      vr: R() - 0.5,
+      drag: 1.1,
+      grav: -0.4,
+    });
+  }
+}

@@ -1,0 +1,348 @@
+// Общие куски GLSL: изгиб дороги, фонари, фары, небо, туман.
+export const VERT = /* glsl */ `
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+uniform sampler2D tBend;
+uniform float uMirror;
+vec4 bendRow(float d, int r){
+  float t=clamp((d+160.)*.25,0.,254.99);
+  int i=int(t);
+  return mix(texelFetch(tBend,ivec2(i,r),0),texelFetch(tBend,ivec2(i+1,r),0),fract(t));
+}
+// прямой мир -> изогнутый -> экран. uMirror=-1 рисует отражение в плоскости дороги
+vec4 toClip(vec3 w){
+  vec2 b=bendRow(-w.z,0).xy;
+  vec4 c=projectionMatrix*viewMatrix*vec4(w.x+b.x,w.y*uMirror+b.y,w.z,1.);
+  c.y*=uMirror;
+  return c;
+}
+`;
+
+/** Свет, небо и туман — без выходов, чтобы годилось и вершинным шейдерам */
+export const LIGHT = /* glsl */ `
+uniform sampler2D tNoise, tLamp;
+uniform vec3 uCam;
+uniform float uS, uTime, uWet;
+uniform vec2 uRes, uTun;
+uniform vec4 uBeam;
+uniform vec3 uBeamI;
+uniform float uFlash,uFill;
+uniform vec4 uShot;
+uniform vec4 uShotC,uGas;
+uniform vec2 uOver;
+const float LP=32., PI=3.14159265;
+#define sq(x) ((x)*(x))
+float sat(float x){ return clamp(x,0.,1.); }
+float hash1(float n){ return fract(sin(n*12.9898)*43758.5453); }
+float hash2(vec2 p){
+  vec3 q=fract(vec3(p.xyx)*.1031);
+  q+=dot(q,q.yzx+33.33);
+  return fract((q.x+q.y)*q.z);
+}
+vec4 secA(float d){
+  float t=clamp((d+160.)*.25,0.,254.99);
+  int i=int(t);
+  return mix(texelFetch(tBend,ivec2(i,0),0),texelFetch(tBend,ivec2(i+1,0),0),fract(t));
+}
+vec4 secB(float d){
+  float t=clamp((d+160.)*.25,0.,254.99);
+  int i=int(t);
+  return mix(texelFetch(tBend,ivec2(i,1),0),texelFetch(tBend,ivec2(i+1,1),0),fract(t));
+}
+vec4 secC(float d){
+  float t=clamp((d+160.)*.25,0.,254.99);
+  int i=int(t);
+  return mix(texelFetch(tBend,ivec2(i,2),0),texelFetch(tBend,ivec2(i+1,2),0),fract(t));
+} // цвет и плотность дымки, накопленные от камеры до места
+vec3 lampCol(float led){ return mix(vec3(1.,.55,.205),vec3(.74,.90,1.)*.92,led); }
+// каждый фонарь живёт своей жизнью: часть не горит, часть мигает
+float lampOn(float k){ return texelFetch(tLamp,ivec2(int(mod(k+.5,256.)),0),0).r; }
+
+// путепровод: uOver — где его середина и есть ли он рядом. und — точка под плитой, brg — доходит ли до точки свет фонаря
+float und(vec3 p){ return uOver.y<.5?0.:smoothstep(6.4,3.8,abs(p.z-uOver.x))*step(p.y,6.3)*step(abs(p.x+9.),35.); }
+float brg(vec3 p,float lz){
+  if(uOver.y<.5||p.y>6.1||abs(p.x+9.)>35.)return 1.;
+  float i=1./(10.4-p.y),a=mix(p.z,lz,(6.3-p.y)*i)-uOver.x,b=mix(p.z,lz,(8.5-p.y)*i)-uOver.x;
+  return smoothstep(-.18,.30,max(min(a,b)-5.5,-max(a,b)-5.5));
+}
+
+vec3 sky(vec3 d,float town){
+  float h=max(d.y,0.);
+  vec3 hor=mix(vec3(.0030,.0034,.0042),vec3(.0215,.0145,.0095),town),
+    zen=mix(vec3(.0011,.0013,.0017),vec3(.0056,.0047,.0045),town);
+  vec3 c=mix(zen,hor,exp(-h*4.2));
+  vec2 q=d.xz/(d.y+.16);
+  float n=texture(tNoise,q*.035+uTime*.0004).g*.65+texture(tNoise,q*.11-uTime*.0006).g*.35;
+  return c*(.45+1.15*n);
+}
+
+float smithV(float nl,float nv,float a2){ return .5/(nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2)+1e-4); }
+vec3 lampStreaks(vec3 p,vec3 v,vec3 n,float al,float on,float led){
+  if(on<.01)return vec3(0.);
+  float s=uS-p.z,a2=al*al,nv=max(dot(n,v),.004),k0=floor(s/LP),dir=v.z>=0.?1.:-1.,side=smoothstep(.88,.45,abs(v.z));
+  vec3 c=vec3(0.); // при взгляде поперёк дороги нужен и фонарь за точкой, иначе блик обрезан посередине кадра
+  for(int j=-1;j<7;j++)for(int f=0;f<3;f++){
+    if(j<0&&side<.01)continue;
+    float off=f==1?.5:0.,k=k0+(dir>0.?float(j)+(f==1?0.:1.):-float(j));
+    if(f==1&&j==0&&(s-(k+.5)*LP)*dir>LP*.5)continue;
+    vec3 l=vec3(f==0?-5.5:f==1?8.7:-12.3,10.4,uS-(k+off)*LP)-p;
+    float r2=dot(l,l);
+    l*=inversesqrt(r2);
+    float nl=max(dot(n,l),0.);
+    vec3 h=normalize(l+v);
+    float nh=dot(n,h),lh=max(dot(l,h),0.),q=nh*nh*(a2-1.)+1.,dn=max(l.y,0.);
+    float F=.02+.98*pow(1.-lh,5.);
+    c+=vec3(dn*(.45+1.1*(1.-dn))/r2*nl*a2/(PI*q*q)*smithV(nl,nv,a2)*F*lampOn(k*2.
+      +(f==1?1.:0.))*exp(-sqrt(r2)*.0045)*(j<0?side:1.))*brg(p,uS-(k+off)*LP);
+  }
+  return c*lampCol(led)*on*330.;
+}
+
+struct Lit{
+  vec3 d;
+  vec3 s;
+};
+void light(vec3 L,vec3 col,vec3 p,vec3 n,vec3 v,float a2,inout Lit o){
+  vec3 l=L-p;
+  float r2=dot(l,l);
+  l*=inversesqrt(r2);
+  float nl=max(dot(n,l),0.);
+  if(nl<=0.)return;
+  float dn=max(l.y,0.);
+  vec3 E=col*(nl*dn*(.45+1.1*(1.-dn))/r2);
+  o.d+=E;
+  vec3 h=normalize(l+v);
+  float nh=max(dot(n,h),0.),lh=max(dot(l,h),.05),q=nh*nh*(a2-1.)+1.;
+  o.s+=E*(a2/(PI*q*q))*.25/(lh*lh);
+}
+// ближайшие фонари двух рядов
+void lamps(vec3 p,vec3 n,vec3 v,float rough,float on,float led,inout Lit o){
+  if(on<.01)return;
+  float s=uS-p.z,a2=sq(rough*rough)+1e-5;
+  vec3 col=lampCol(led)*on*330.;
+  for(int f=0;f<2;f++){
+    float off=f==0?0.:.5,g=s/LP-off,k=floor(g+.5),sd=g>k?1.:-1.;
+    for(int j=0;j<2;j++){
+      float kk=k+float(j)*sd;
+      {
+        float lz=uS-(kk+off)*LP;
+        light(vec3(f==0?-5.5:8.7,10.4,lz),col*lampOn(kk*2.+float(f))*brg(p,lz),p,n,v,a2,o);
+      }
+    }
+  }
+}
+// отражение ряда фонарей в глянце: пересечение луча с плоскостью светильников
+vec3 envLamps(vec3 p,vec3 r,float rough,float on,float led){
+  if(r.y<.03||on<.01)return vec3(0.);
+  float t=(10.4-p.y)/r.y;
+  if(t>220.)return vec3(0.);
+  vec3 h=p+r*t;
+  float s=uS-h.z,w=rough*rough*t*1.15+.02;
+  float ka=floor(s/LP+.5),kb=floor(s/LP);
+  float za=s-ka*LP,zb=s-(kb+.5)*LP,sx=w+.16,sz=w+.42;
+  float a=exp(-sq((h.x+5.5)/sx)-sq(za/sz))*lampOn(ka*2.),b=exp(-sq((h.x-8.7)/sx)-sq(zb/sz))*lampOn(kb*2.+1.),
+    c=exp(-sq((h.x+12.3)/sx)-sq(za/sz));
+  return lampCol(led)*on*(a+b+c)*30.*(.16*.42)/(sx*sz)*exp(-t*.006);
+}
+// окружение для отражений: небо, фонари, тёмный край с огнями, мокрая дорога снизу, потолок туннеля
+vec3 env(vec3 p,vec3 r,float rough,vec4 A,vec4 B){
+  vec3 c;
+  float on=A.z,tn=A.w;
+  if(r.y>0.){
+    c=sky(r,B.z)*1.3;
+    float az=atan(r.x,-r.z);
+    float ridge=.035+.10*texture(tNoise,vec2(az*.7,.13)).g+.03*texture(tNoise,vec2(az*4.,.4)).r;
+    float blk=smoothstep(ridge+.03+rough*.4,ridge-.02-rough*.4,r.y);
+    vec3 w=mix(vec3(.002),vec3(.045,.028,.014)*step(.62,texture(tNoise,vec2(az*9.,r.y*22.)).r),B.z*(1.-rough));
+    c=mix(c,w,blk);
+  } else{
+    float k=1.-exp(r.y*7.);
+    c=mix(vec3(.010,.009,.008),lampCol(B.x)*.050,k)*mix(.18,1.,max(on,tn));
+  }
+  c+=envLamps(p,r,rough,on,B.x);
+  if(uOver.y>.5&&r.y>0.){
+    float zz=p.z+r.z*(6.3-p.y)/max(r.y,.02)-uOver.x;
+    c=mix(c,vec3(.010,.009,.008)*(1.+on),smoothstep(6.2,5.0,abs(zz))*step(p.y,6.2));
+  }
+  if(tn>.01){
+    float tx=(r.x>0.?10.4-p.x:-8.5-p.x)/(abs(r.x)<1e-3?1e-3:r.x),ty=r.y>1e-3?(5.7-p.y)/r.y:1e3;
+    vec3 w;
+    if(ty<tx){
+      float x=p.x+r.x*ty,z=uS-(p.z+r.z*ty);
+      float ws=rough*rough*max(ty,0.)+.10;
+      w=vec3(.05,.036,.02)+vec3(1.,.72,.40)*4.2*(exp(-sq((x+3.6)/ws))
+        +exp(-sq((x-5.2)/ws)))*(.10/ws)*mix(smoothstep(.12,.18,abs(fract(z/6.)-.5)),.7,sat(rough*2.));
+    } else{
+      float y=p.y+r.y*tx;
+      w=vec3(.16,.115,.062)*smoothstep(-.2,2.8,y);
+    }
+    c=mix(c,w,tn*step(-.02,r.y));
+  }
+  return c;
+}
+// ближний свет своих фар: асимметричная граница, вправо выше
+// сглаживание тянет данные за край грани: режем минус и NaN. Проверка по битам: от isnan() Metal отключает быструю математику во всём шейдере, кадр дорожает вдвое
+vec3 safe(vec3 c){
+  uvec3 b=floatBitsToUint(c)&0x7fffffffu;
+  return clamp(mix(c,vec3(0.),greaterThan(b,uvec3(0x7f800000u))),vec3(0.),vec3(80.));
+}
+float beamPattern(vec3 p,out float reach){
+  vec3 d=p-uBeam.xyz;
+  float c=cos(uBeam.w),s=sin(uBeam.w),f=d.x*s-d.z*c;
+  reach=0.;
+  if(f<.15)return 0.;
+  float a=(d.x*c+d.z*s)/f,e=d.y/f-uBeamI.z;
+  reach=dot(d,d);
+  float ec=-.011+.085*smoothstep(.0,.30,a)*smoothstep(.75,.35,a);
+  float v=smoothstep(ec+.020,ec-.018,e)*(exp(-sq((e-ec)/.055))+.42*exp(-sq((e-ec)/.20)));
+  float lo=v*(exp(-sq((a-.02)/.15))+.50*exp(-sq(a/.52)))+.014*exp(-sq(a/.7)-sq(e/.4));
+  float hi=exp(-sq(a/.17)-sq((e-.004)/.055))*2.6+exp(-sq(a/.4)-sq(e/.14))*.35;
+  return (lo+hi*uBeamI.y)*uBeamI.x;
+}
+vec3 beamE(vec3 p){
+  float r2;
+  float b=beamPattern(p,r2);
+  return vec3(1.,.90,.74)*(b*780./(r2+24.));
+}
+// один яркий местный источник: вспышка камеры, фары свидетеля, шар дорожников или навес заправки
+vec3 shotE(vec3 p,vec3 n){
+  if(uShot.w<.001)return vec3(0.);
+  vec3 q=uShot.xyz-p;
+  float r2=dot(q,q);
+  return uShotC.rgb*(uShot.w*46./(r2+uShotC.w)*max(dot(n,q)*inversesqrt(r2)*.92+.08,0.));
+}
+vec3 shotA(vec3 p){
+  if(uShot.w<.001)return vec3(0.);
+  vec3 q=uShot.xyz-p;
+  return uShotC.rgb*(uShot.w*46./(dot(q,q)+uShotC.w));
+}
+vec3 ambient(vec3 n,vec4 A,vec4 B){
+  vec3 up=mix(vec3(.0046,.0051,.0062),vec3(.019,.0137,.0098),B.z),dn=lampCol(B.x)*.105*A.z+vec3(.004);
+  vec3 a=mix(dn,up,n.y*.5+.5);
+  return a+vec3(.62,.44,.235)*A.w*(.75+.35*n.y);
+}
+vec3 fogCol(vec4 A,vec4 B){
+  return mix(vec3(.0030,.0034,.0042),vec3(.0135,.0096,.0066),B.z)+lampCol(B.x)*.0070*A.z*(1.+B.y*60.);
+}
+vec3 fog(vec3 c,vec3 p,vec4 A,vec4 B){
+  vec4 C=secC(-p.z);
+  float d=length(p-uCam),t=exp(-d*C.a*(1.-A.w*.6));
+  vec3 f=C.rgb;
+  f=mix(f,vec3(.11,.080,.044),A.w*.8);
+  return mix(f,c,t)+uFlash*vec3(.7,.8,1.)*(1.-t);
+}
+`;
+export const FRAG = `
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+layout(location=0) out vec4 outC;
+uniform sampler2D tBend;
+uniform float uMirror;
+${LIGHT}`;
+
+// шум, который без шва повторяется: R — ценностный, G — fbm, B — гребни, A — белый
+export function makeNoise(THREE) {
+  const N = 256,
+    d = new Uint8Array(N * N * 4);
+  let s = 1337;
+  const rnd = () => (
+    (s = Math.imul(s ^ (s >>> 15), s | 1)),
+    (s ^= s + Math.imul(s ^ (s >>> 7), s | 61)),
+    ((s ^ (s >>> 14)) >>> 0) / 4294967296
+  );
+  const grid = n => {
+    const g = new Float32Array(n * n);
+    for (let i = 0; i < n * n; i++) g[i] = rnd();
+    return (x, y) => {
+      const X = (x * n) / N,
+        Y = (y * n) / N,
+        i = Math.floor(X),
+        j = Math.floor(Y);
+      let u = X - i,
+        v = Y - j;
+      u = u * u * (3 - 2 * u);
+      v = v * v * (3 - 2 * v);
+      const a = g[(j % n) * n + (i % n)],
+        b = g[(j % n) * n + ((i + 1) % n)],
+        c = g[((j + 1) % n) * n + (i % n)],
+        e = g[((j + 1) % n) * n + ((i + 1) % n)];
+      return a + (b - a) * u + (c - a) * v + (a - b - c + e) * u * v;
+    };
+  };
+  const o = [4, 8, 16, 32, 64, 128].map(grid),
+    r = [6, 12, 24, 48].map(grid),
+    v = grid(64),
+    v2 = grid(128);
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      let f = 0,
+        a = 0.5,
+        t = 0;
+      for (const g of o) {
+        f += g(x, y) * a;
+        t += a;
+        a *= 0.55;
+      }
+      f /= t;
+      let b = 0;
+      a = 0.5;
+      t = 0;
+      for (const g of r) {
+        b += (1 - Math.abs(g(x, y) * 2 - 1)) * a;
+        t += a;
+        a *= 0.5;
+      }
+      b /= t;
+      const i = (y * N + x) * 4;
+      d[i] = (v(x, y) * 0.6 + v2(x, y) * 0.4) * 255;
+      d[i + 1] = Math.min(255, Math.max(0, (f - 0.5) * 1.9 + 0.5) * 255);
+      d[i + 2] = b * b * 255;
+      d[i + 3] = rnd() * 255;
+    }
+  const tx = new THREE.DataTexture(d, N, N, THREE.RGBAFormat);
+  tx.wrapS = tx.wrapT = THREE.RepeatWrapping;
+  tx.minFilter = THREE.LinearMipmapLinearFilter;
+  tx.magFilter = THREE.LinearFilter;
+  tx.generateMipmaps = true;
+  tx.anisotropy = 8;
+  tx.needsUpdate = true;
+  return tx;
+}
+
+// паутина трещин на триплексе: одна и та же из салона и снаружи. k — центр, номер узора, размер; aa — размер пикселя в метрах
+export const CRACK = /* glsl */ `float seg(vec2 p,vec2 a,vec2 b){
+  vec2 q=p-a,d=b-a;
+  return length(q-d*clamp(dot(q,d)/dot(d,d),0.,1.));
+}
+// вернёт: яркость трещины, сдвиг картинки в осколке, белизну смятого центра
+vec4 crack(vec2 p,vec4 k,float aa){
+  vec2 d=p-k.xy;
+  float r=length(d),S=k.w;
+  if(r>S*1.5)return vec4(0.);
+  float sd=k.z,n=13.+floor(hash1(sd)*7.),a=atan(d.y,d.x)+3.14159265,fi=a/6.2831853*n,i=floor(fi);
+#define AN(q) (((q)+.62*(hash1(mod((q),n)*3.7+sd)-.5))/n*6.2831853)
+  if(a<AN(i))i-=1.;
+  else if(a>AN(i+1.))i+=1.;
+  float a0=AN(i),a1=AN(i+1.);
+  float h0=hash1(mod(i,n)*5.1+sd*1.3),h1=hash1(mod(i+1.,n)*5.1+sd*1.3);
+  float L0=S*(.35+1.05*h0*h0),L1=S*(.35+1.05*h1*h1);
+  float bend0=.0011*sin(r*47.+h0*40.)+.03*(h0-.5)*r,bend1=.0011*sin(r*47.+h1*40.)+.03*(h1-.5)*r;
+  float d0=abs(r*sin(a-a0)-bend0),d1=abs(r*sin(a1-a)+bend1);
+  float w=max(smoothstep(.0007+aa*1.1,0.,d0)*step(r,L0),smoothstep(.0007+aa*1.1,0.,d1)*step(r,L1));
+  vec2 e0=-vec2(cos(a0),sin(a0)),e1=-vec2(cos(a1),sin(a1));
+  float ring=0.;
+  for(int j=0;j<6;j++){
+    float fj=float(j),R=S*(.055+.075*fj+.022*fj*fj);
+    float r0=R*(1.+.30*(hash1(mod(i,n)*1.9+fj*7.3+sd)-.5)),r1=R*(1.+.30*(hash1(mod(i+1.,n)*1.9+fj*7.3+sd)-.5));
+    float rm=mix(r0,r1,clamp((a-a0)/(a1-a0),0.,1.));
+    if(r>rm)ring=fj+1.;
+    if(hash1(mod(i,n)*2.3+fj*3.1+sd)<(.46+.10*fj)*(S>.45?.62:1.)||R>max(L0,L1))continue;
+    w=max(w,smoothstep(.0006+aa,0.,seg(d,e0*r0,e1*r1))*.85);
+  }
+  vec2 of=(vec2(hash2(vec2(mod(i,n)+sd,ring)),hash2(vec2(ring*3.1,mod(i,n)-sd)))-.5)*smoothstep(S*1.05,0.,r);
+  float cr=smoothstep(S*.16,0.,r);
+  return vec4(w,of,cr);
+}
+`;

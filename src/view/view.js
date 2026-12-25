@@ -1,0 +1,268 @@
+// Подача кадра: из состояния игры собираются матрицы, свет, частицы и настройки «камеры на груди».
+import { flicker } from '../draw/lamps.js';
+import * as THREE from 'three';
+import { clamp, damp, sat, noise1 } from '../rng.js';
+import { BAG } from '../cabin/bag.js';
+import { PART } from '../draw/assets.js';
+import { aim, CHASE, WITNESS } from './camera.js';
+import { lamps, behind, glints } from './light.js';
+import { spray } from './spray.js';
+
+const dq = new THREE.Quaternion(),
+  iq = new THREE.Quaternion(),
+  INNER = (1 << PART.CABIN) | (1 << PART.ARMS),
+  MIRRORS = (1 << PART.MIRL) | (1 << PART.MIRR);
+const two = n => String(n).padStart(2, '0');
+
+export function present(G, dt) {
+  const k = G.kit,
+    c = G.car,
+    tr = G.tr,
+    sh = k.shared,
+    T = k.track,
+    W = k.world,
+    P = k.pipe,
+    cp = k.cockpit,
+    sc = c.s,
+    ds = G.state === 'pause' ? 0 : (G.dtS ?? dt),
+    t = G.t,
+    wreck = !!c.wreck,
+    vs = c.vS;
+  T.update(sc);
+  sh.uS.value = ((sc % 4096) + 4096) % 4096;
+  sh.uTime.value = t % 3600;
+  flicker(sh.tLamp.value, sh.uTime.value);
+  sh.uTun.value.set(T.tun[0], T.tun[1]);
+  W.update(T, sc);
+  W.wear(k.surface, sc);
+  const lit = T.sample(0, 0, 2),
+    tn = T.sample(0, 0, 3),
+    led = T.sample(0, 1, 0),
+    fog = T.sample(0, 1, 1);
+  G.rain = clamp(0.72 + 0.42 * noise1(sc / 1500, G.seed + 9), 0.25, 1);
+  bridge(G, ds, sc);
+  const rain = G.rain * (1 - tn) * (1 - G.und);
+  hero(G, sc, t, wreck);
+  tr.draw(sc, ds, T.curv(sc));
+  G.parts.draw(sc);
+  if (ds > 0) G.sc = Math.max(0, G.sc - ds);
+  const all = tr.all.filter(o => o.state !== 'off').sort((p, q) => Math.abs(p.s - sc) - Math.abs(q.s - sc));
+  shadows(G, all, sc);
+  k.taxi.draw(all, sc);
+
+  const cut = G.cut;
+  cp.car.copy(G.hero.mesh.matrix);
+  G.hw = wreck ? 0 : sat((c.dmg - 22) / 60) * sat((c.vx - 7) / 24);
+  const cam = aim(G, dt, ds, all),
+    { mode, cabin } = cam;
+  {
+    const l = Math.min(1, lit + tn);
+    sh.uFill.value = G.dbg ? G.dbg.fill || 0 : mode === WITNESS ? 0.55 + 0.45 * l : 0;
+    G.wit = mode === WITNESS ? sat(1 - l * 1.4) : 0;
+  } // в темноте место аварии светит фарами остановившийся свидетель
+  const om = spin(G, ds, cam.still ? 0 : T.curv(sc) * vs);
+  G.vel.set(cam.still ? 0 : c.v.x, 0, cam.still ? 0 : c.v.z);
+  const po = lamps(G, ds, rain, all);
+  spray(G, ds, all, 1 - tn, mode === CHASE ? 1.1 : 0.5);
+  k.fx.update(ds, sc, null, G.vel, rain);
+  const rear = behind(G, ds, all, po, Math.min(1, lit + tn));
+  glints(G, all, po, cabin);
+
+  // салон
+  G.lampA.set(0, 0, lit, tn);
+  G.lampB.set(led, fog, 0, 0);
+  cp.update(Math.min(ds, 0.05), {
+    car: c,
+    wreck,
+    head: G.head,
+    jolt: G.jolt,
+    rpm: wreck ? 0 : c.rpm,
+    kmh: Math.abs(vs) * 3.6,
+    rain: rain + (wreck ? 0 : G.spray) * 0.8,
+    v: Math.abs(vs),
+    bag: G.bag,
+    lampA: G.lampA,
+    lampB: G.lampB,
+    rear: rear.k ? { ...rear, w: 1 } : rear,
+  });
+  G.jolt.set(0, 0, 0);
+  if ((G.scrT = (G.scrT || 0) - dt) <= 0) {
+    G.scrT = 0.1;
+    const d = new Date(),
+      g = c.driver.gear;
+    cp.screens({
+      gear: wreck ? '—' : g < 0 ? 'R' : g === 0 ? 'N' : String(g),
+      km: (Math.max(0, sc) / 1000).toFixed(1).replace('.', ','),
+      time: two(d.getHours()) + ':' + two(d.getMinutes()),
+      track: G.radio || 'НОЧНОЙ ЭФИР',
+      hi: G.flashT > 0,
+      check: c.dmg > 40,
+    });
+  }
+
+  // объектив и сам кадр
+  const u = P.fin.u,
+    S = G.quake,
+    ext = mode === WITNESS;
+  G.imp = Math.max(0, G.imp - ds * 1.7);
+  u.uShake.value.set(
+    clamp(-om.y * 0.01, -0.05, 0.05),
+    clamp(om.x * 0.01, -0.04, 0.04),
+    Math.min(1, S * 0.5 + G.imp * 0.6),
+    0,
+  );
+  G.dead = Math.max(0, (G.dead || 0) - dt * 1.6);
+  if (ext && G.cut && !G.extOnce) {
+    G.dead = 0.55;
+    G.extOnce = true;
+  }
+  u.uDead.value = G.dead;
+  u.uLens.value = cabin ? 0.035 : 0.075;
+  G.lensW = damp(G.lensW ?? 0.6, rain, rain > (G.lensW || 0) ? 1.2 : 0.35, ds);
+  u.uDrops.value = cabin ? 0 : G.lensW * (ext ? 0.75 : 1);
+  u.uCA.value = 0.0022 + 0.004 * Math.min(1, S);
+  u.uA.value = cabin ? (G.lens ?? 0.95) : 0.84;
+  const hid = G.hidden;
+  P.render({
+    eye: G.eye,
+    quat: G.q,
+    fov: cam.fov,
+    cabin,
+    car: cp.car,
+    vel: G.vel,
+    omega: om,
+    tau: (1 / 92) * (G.ts || 1) * (ds > 0 ? 1 : 0),
+    dt: Math.max(dt, 0.001),
+    hero: G.hero,
+    hideMain: cabin ? hid | INNER | (1 << BAG) : hid,
+    hideMir: hid | INNER | MIRRORS,
+    sigma: fog * (1 + 0.5 * rain),
+    cut: G.cut || cut,
+    time: t,
+  });
+  G.cut = false;
+}
+
+/** Под плитой путепровода дождь смолкает, на каждой кромке машину обдаёт капелью */
+function bridge(G, ds, sc) {
+  const b = G.kit.track.nearBridge(sc, 700),
+    d = b ? b - sc : 1e6,
+    d0 = G.brD ?? d;
+  G.kit.shared.uOver.value.set(-d, b ? 1 : 0);
+  G.und = b ? sat((6.2 - Math.abs(d)) / 1.3) : 0;
+  if (ds > 0 && !G.cut && Math.abs(d - d0) < 4)
+    for (const e of [5.6, -5.6])
+      if ((d0 - e) * (d - e) <= 0 && d !== d0) {
+        G.spray = 1;
+        G.emit('drip', Math.min(1, G.rain * 1.1));
+      }
+  G.brD = d;
+}
+
+/** Своя машина: кузов, колёса, вмятины, огни и ближний свет */
+function hero(G, sc, t, wreck) {
+  const c = G.car,
+    H = G.hero,
+    u = H.u,
+    sh = G.kit.shared,
+    e = c.R.elements,
+    d = c.driver;
+  H.pose(c, sc);
+  H.wheels(c);
+  H.damage(c, G.fit);
+  u.uSpeed.value = c.vS;
+  {
+    const g = G.kit.cockpit.g.uGone.value,
+      p = G.fit.panes,
+      gone = id => p.some(q => q.part === id && q.st === 2) || G.fit.doors[id - 17]?.st === 2;
+    g.set(gone(17) ? 1 : 0, gone(18) ? 1 : 0);
+    G.kit.cockpit.glass[0].visible = !p.some(q => q.kind === 'front' && q.st === 2);
+  }
+  const bl = (wreck || c.dmg > 85) && Math.sin(t * 9.4) > 0 ? 1 : 0;
+  u.uLights.value.set(1, d.brake > 0.08 || (wreck && c.ctl.brake > 0.3) ? 1 : 0, bl, bl);
+  u.uRev.value = !wreck && d.gear < 0 ? 1 : 0;
+  const hi = G.flashT > 0 && Math.sin(t * 30) > -0.35 ? 1 : 0,
+    br = u.uBroken.value,
+    fx = u.uFwdX.value,
+    fz = u.uFwdZ.value,
+    M = H.mesh.matrix.elements;
+  sh.uBeam.value.set(M[12] + fx * 2.25, 0.64 + c.p.y - c.cy, M[14] + fz * 2.25, Math.atan2(fx, -fz));
+  sh.uBeamI.value.set(
+    Math.max(0.05, 1 - 0.48 * (br.x + br.y)) * (e[4] < 0.5 ? 0.1 : 1),
+    hi,
+    -0.004 - Math.asin(clamp(e[7], -1, 1)) * 0.8,
+  );
+  G.eyeY = damp(G.eyeY, hoodTop(G), 6, 1 / 60);
+}
+/** Камера на капоте едет поверх смятого металла, а не под ним */
+const o3 = new Float32Array(3);
+function hoodTop(G) {
+  const c = G.car.crush,
+    h = G.fit.hood;
+  if (h.st === 2 || !c.depth) return 1;
+  let m = 0;
+  for (const x of [-0.4, 0, 0.4]) for (const z of [-1.1, -1.45, -1.8]) m = Math.max(m, c.at(x, 0.85, z, o3)[1]);
+  return Math.min(1.36, 1 + m + 0.22 * h.buckle + Math.sin(Math.min(h.a, 0.3)) * 0.5);
+}
+
+/** Прямоугольники машин для теней, отсветов и фар на асфальте */
+function shadows(G, all, sc) {
+  const {
+      uCarA: { value: A },
+      uCarB: { value: B },
+      uCarN,
+    } = G.kit.world.road,
+    tr = G.tr,
+    H = G.hero,
+    M = H.mesh.matrix.elements;
+  let n = 0;
+  const put = (x, z, hw, hl, yaw, brk, head, h) => {
+    A[n].set(x, z, hw, hl);
+    B[n].set(yaw, brk, head, h);
+    n++;
+  };
+  put(
+    M[12],
+    M[14],
+    0.9,
+    2.33,
+    Math.atan2(H.u.uFwdX.value, -H.u.uFwdZ.value),
+    G.car.driver.brake > 0.08 ? 1 : 0,
+    0,
+    1.3,
+  );
+  for (const o of all) {
+    if (n >= 15) break;
+    const d = o.s - sc;
+    if (d > 160 || d < -70) continue;
+    const b = o.state === 'loose' ? o.body : null,
+      up = b ? sat(1 - Math.max(0, b.p.y - b.cy) * 0.5) : 1;
+    put(
+      o.x,
+      -d,
+      (o.W / 2) * up,
+      (o.L / 2) * up,
+      b ? b.psi : o.yaw,
+      o.brk || 0,
+      (o.state === 'parked' && o !== tr.police) || o.dim < 0.5 ? 0 : 1,
+      o.H,
+    );
+  }
+  uCarN.value = n;
+}
+
+/** Угловая скорость камеры — для смаза */
+function spin(G, ds, bend) {
+  const om = (G.om ??= new THREE.Vector3());
+  if (G.cut || ds <= 0) om.set(0, 0, 0);
+  else {
+    iq.copy(G.pq).invert();
+    dq.copy(G.q).multiply(iq);
+    if (dq.w < 0) dq.set(-dq.x, -dq.y, -dq.z, -dq.w);
+    om.set(dq.x, dq.y, dq.z).multiplyScalar(2 / Math.max(ds, 1e-3));
+    om.y -= bend;
+    if (om.length() > 5) om.setLength(5);
+  }
+  G.pq.copy(G.q);
+  return om;
+}

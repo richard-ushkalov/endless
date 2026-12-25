@@ -1,0 +1,20 @@
+{
+  "name": "shashki",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs --dev",
+    "test": "node test/all.mjs",
+    "models": "node blender/export_all.mjs",
+    "format": "prettier --write \"src/**/*.{js,css}\" \"test/**/*.{js,cjs,mjs}\" \"blender/*.mjs\" build.mjs"
+  },
+  "dependencies": {
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.1",
+    "prettier": "3.10.3"
+  }
+}
