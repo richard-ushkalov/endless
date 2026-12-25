@@ -3,6 +3,7 @@ import { build } from 'esbuild';
 import { readFileSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
+import { squeeze } from './src/draw/pack.js';
 
 // --dev: хуки для тестов и читаемый код; --dev --min: те же хуки, но код сжат, как в готовой игре; --out=имя. Без --out: dist/dev.html для --dev, dist/shashki.html для готовой игры
 const dev = process.argv.includes('--dev'),
@@ -24,7 +25,9 @@ for (const n of names) {
   parts.push(b);
   base += b.length;
 }
-const blob = gzipSync(Buffer.concat(parts), { level: 9 }).toString('base64');
+const packed = new Uint8Array(Buffer.concat(parts)).buffer;
+for (const n of names) for (const m of manifest[n].meshes) squeeze(packed, m);
+const blob = gzipSync(packed, { level: 9 }).toString('base64');
 const w = await build({
   entryPoints: [root + 'src/sound/synthw.js'],
   bundle: true,

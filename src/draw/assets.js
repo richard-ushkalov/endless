@@ -1,5 +1,6 @@
 // Распаковка моделей: gzip -> общий буфер -> BufferGeometry с атрибутами position/normal/uv/ids(mat,part,ao).
 import * as THREE from 'three';
+import { expand } from './pack.js';
 
 export const MAT = {
   PAINT: 0,
@@ -53,10 +54,13 @@ export async function loadModels() {
   const out = {};
   for (const [name, j] of Object.entries(manifest)) {
     out[name] = { meta: j.meta };
-    for (const m of j.meshes)
+    for (const m of j.meshes) {
+      expand(buf, m);
       out[name][m.name === name ? 'geo' : m.name.replace(name + '_', '')] = m.skin ? skinned(buf, m) : decode(buf, m);
+    }
     if (out[name].lod && !/truck|bus/.test(name))
       out[name].meta.ws = Math.max(...['geo', 'lod', 'far'].map(k => glassEdges(out[name][k])));
+    if (out[name].lod) Object.assign(out[name].meta, lampSpot(out[name].lod));
     if (out[name].geo) {
       const g = out[name].geo,
         P = g.attributes.position,
@@ -83,10 +87,27 @@ export async function loadModels() {
   }
   out.hero.nose = subset(out.hero.geo, (P, I, a, b, c) => {
     const p = I.getY(a);
-    return p === PART.MIRL || p === PART.MIRR || p === PART.HOOD || Math.min(P.getZ(a), P.getZ(b), P.getZ(c)) < -0.62;
-  });
+    if (p === PART.MIRL || p === PART.MIRR || p === PART.HOOD) return true;
+    if (p === PART.FBUMP || p === PART.CABIN || (p >= PART.WFL && p <= PART.WRR) || p >= 26) return false;
+    return Math.min(P.getZ(a), P.getZ(b), P.getZ(c)) < -0.62 && Math.max(P.getY(a), P.getY(b), P.getY(c)) > 0.55;
+  }); // то, что от своей машины видно из-за руля
   out.cockpit.mask = subset(out.cockpit.geo, (P, I, a, b, c) => area(P, a, b, c) > 9e-5);
   return out;
+}
+/** Где стоят фары: сколько от оси и от земли. По ним ложатся блики на соседях и лучи в дожде */
+function lampSpot(g) {
+  const P = g.attributes.position,
+    I = g.attributes.ids;
+  let x = 0,
+    y = 0,
+    n = 0;
+  for (let i = 0; i < P.count; i++)
+    if (I.getX(i) === MAT.HEAD && P.getZ(i) < 0) {
+      x += Math.abs(P.getX(i));
+      y += P.getY(i);
+      n++;
+    }
+  return n ? { lampX: x / n, lampY: y / n } : {};
 }
 /** Та же сетка, но только нужные треугольники: атрибуты общие, свой лишь индекс */
 function subset(g, want) {
@@ -118,7 +139,9 @@ const area = (P, a, b, c) => {
   return B.cross(C).length() / 2;
 };
 
-// Стёкла: uv.x — расстояние до края стекла, uv.y — код (0 лобовое, 2 заднее, 4 боковое) + высота по стеклу. По ним шейдер рисует кайму, дворники и нити обогрева.
+const LAMPS = new Set([PART.LAMPF, PART.LAMPR, PART.LAMPF2, PART.LAMPR2]);
+/* Стёкла: uv.x — расстояние до края, uv.y — код (0 лобовое, 2 заднее, 4 боковое, 6 колпак фары) + высота по стеклу.
+   По ним шейдер рисует кайму, нити обогрева и осколки у рамы. */
 function glassEdges(g) {
   const gr = g.groups[1];
   if (!gr) return 0;
@@ -126,6 +149,7 @@ function glassEdges(g) {
     N = g.attributes.normal.array,
     U = g.attributes.uv.array,
     I = g.index.array,
+    D = g.attributes.ids.array,
     a0 = gr.start,
     a1 = gr.start + gr.count,
     ids = new Map(),
@@ -170,7 +194,7 @@ function glassEdges(g) {
     of = k => {
       const r = root(k);
       let c = C.get(r);
-      if (!c) C.set(r, (c = { v: [], e: [], nx: 0, z: 0, y0: 1e9, z0: 0 }));
+      if (!c) C.set(r, (c = { v: [], e: [], nx: 0, z: 0, y0: 1e9, z0: 0, lamp: LAMPS.has(D[k * 4 + 1]) }));
       return c;
     };
   for (const [i, k] of rep) {
@@ -198,7 +222,7 @@ function glassEdges(g) {
     }
   let ws = 0;
   for (const c of C.values()) {
-    const code = c.nx / c.v.length > 0.6 ? 4 : c.z / c.v.length < 0.3 ? 0 : 2,
+    const code = c.lamp ? 6 : c.nx / c.v.length > 0.6 ? 4 : c.z / c.v.length < 0.3 ? 0 : 2,
       e = c.e;
     for (const i of c.v) {
       const x = P[i * 3],
@@ -216,7 +240,7 @@ function glassEdges(g) {
           q = (dx - ex * t) ** 2 + (dy - ey * t) ** 2 + (dz - ez * t) ** 2;
         if (q < m) m = q;
       }
-      const w = code === 4 ? 0 : Math.min(1.9, Math.hypot(y - c.y0, z - c.z0));
+      const w = code > 2 ? 0 : Math.min(1.9, Math.hypot(y - c.y0, z - c.z0));
       U[i * 2] = Math.sqrt(m);
       U[i * 2 + 1] = code + w;
       if (code === 0) ws = Math.max(ws, w);

@@ -299,9 +299,21 @@ def seats():
     return o
 
 
-def build(P):
-    shell = G.body_shell(P, 2); surf = Surface(shell)
-    d = dash(); o = [d, pillars(shell)] + trim.dash_trim(d, TRIM) + wheel() + trim.wheel_trim(WC, XX, UP, AX, WR, TRIM) + stack() + doors(surf) + seats() + trim.roof_trim(TRIM)
+def squeeze(o, f):
+    """Вписать деталь салона в кузов: по бокам сжать до двери, под лобовым отодвинуть от стекла."""
+    me = o.data; V = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3).astype(float); M = np.array(o.matrix_world); V = V @ M[:3, :3].T + M[:3, 3]
+    x = np.abs(V[:, 0]); k = (f.waist(np.clip(V[:, 1], -.9, .95)) - .016 - .55) / (.835 - .55); V[:, 0] = np.sign(V[:, 0]) * np.where(x > .55, .55 + (x - .55) * k, x)
+    for _ in range(60):
+        bad = (V[:, 1] > .40) & (V[:, 2] > .72) & (f.body(np.abs(V[:, 0]), V[:, 1], V[:, 2]) > -.018)
+        if not bad.any(): break
+        V[bad, 1] -= .006
+    V = (V - M[:3, 3]) @ np.linalg.inv(M[:3, :3]).T; me.vertices.foreach_set('co', V.reshape(-1).astype(np.float32)); me.update()
+
+
+def build(C):
+    import coach, fit
+    K = coach.shape(C, 1.6); f = K.f; shell = fit.shell(K); surf = Surface(shell)
+    d = dash(); o = [d] + trim.dash_trim(d, TRIM) + wheel() + trim.wheel_trim(WC, XX, UP, AX, WR, TRIM) + stack() + doors(surf) + seats() + trim.roof_trim(TRIM)
     m, MM, msz = mirror(); o += m
     o += console() + lever() + legs()
     o.append(from_bm(rbox(1.5, .02, .55, (0, .66, .30), .01, 1), 'fire', LOWER, FIX)); o.append(from_bm(rbox(1.6, 2.4, .03, (0, -.4, .235), .01, 1), 'floor', LOWER, FIX))
@@ -311,7 +323,8 @@ def build(P):
     gx = .066
     for x, r in ((-gx, .0485), (gx, .0485)): o.append(ring(r, [(0, 0), (.0018, .003), (0, .006), (-.0016, .003)], 48, cl @ Matrix.Translation((x, .001, 0)), RING, FIX))
     # лобовое и боковые стёкла: сетка с метрической развёрткой
-    glass = {}
+    glass = {}; x = np.linspace(0, .66, 24); e = np.array([q[:2] for q in C['screen'][1:4]]); yb = np.interp(x, e[:, 0], e[:, 1]); zb = K.at('T', np.stack([x, yb], 1))[0][:, 2]; q = (x / .732) ** 2; A = np.stack([np.ones_like(q), q], 1); (y0, y1), (z0, z1) = np.linalg.lstsq(A, yb, rcond=None)[0], np.linalg.lstsq(A, zb, rcond=None)[0]
+    base = lambda c: (y0 + y1 * (c.x / .732) ** 2, z0 + z1 * (c.x / .732) ** 2)                    # нижний край лобового: от него вверх идёт развёртка
     me = shell.data; mat = np.zeros(len(me.polygons), int); me.attributes['mat'].data.foreach_get('value', mat)
     for nm, sel in (('ws', lambda c: c.y > .08 and abs(c.x) < .75 and c.z > .9), ('gl', lambda c: c.x < -.64 and c.y > -1.1), ('gr', lambda c: c.x > .64 and c.y > -1.1), ('gb', lambda c: c.y < -.95 and abs(c.x) < .75)):
         ids = [p for p in me.polygons if mat[p.index] == G.GLASS and sel(p.center) and (nm != 'ws' or abs(p.normal.x) < .6) and (nm not in ('gl', 'gr') or abs(p.normal.x) > .6)]
@@ -320,9 +333,10 @@ def build(P):
         uv = m2.uv_layers.new(name='uv')
         for l in m2.loops:
             c = m2.vertices[l.vertex_index].co
-            uv.data[l.index].uv = (c.x, math.hypot(c.y - (.99 - .097 * (c.x / .732) ** 2), c.z - (.932 - .024 * (c.x / .732) ** 2))) if nm == 'ws' else (c.y, c.z) if nm != 'gb' else (c.x, c.z)
+            uv.data[l.index].uv = (c.x, math.hypot(c.y - base(c)[0], c.z - base(c)[1])) if nm == 'ws' else (c.y, c.z) if nm != 'gb' else (c.x, c.z)
         g = link(bpy.data.objects.new(nm, m2)); G.tag(g, 0, 0); glass[nm] = g
         for p in m2.polygons: p.use_smooth = True
-    ck = join(o, 'cockpit')
+    for q in o: squeeze(q, f)
+    ck = join(o + [pillars(shell)], 'cockpit')
     info = dict(wheel_c=list(WC), wheel_ax=list(AX), wheel_up=list(UP), wheel_r=WR, pivot=list(PIVOT), knob=list(KNOB), hbrake=list(HB), cluster=[list(r) for r in cl], gx=gx, chalf=[hw, hh], mirror=[list(r) for r in MM], msize=list(msz))
     return ck, piece(), glass, shell, info

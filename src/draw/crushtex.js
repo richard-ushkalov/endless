@@ -33,13 +33,18 @@ vec3 crumple(vec3 p,float fold,out float s){
   q.y=max(q.y,.05);
   return q;
 }
-void wreck(inout vec3 p,inout vec3 n,float fold,out float s){
+// part — номер детали: каждую ведёт по-своему, и ровные зазоры между панелями расходятся
+void wreck(inout vec3 p,inout vec3 n,int part,float fold,out float s){
   vec3 t=normalize(abs(n.y)<.9?cross(n,vec3(0.,1.,0.)):cross(n,vec3(1.,0.,0.))),u=cross(n,t);
   float s1,s2;
   vec3 a=crumple(p,fold,s),b=crumple(p+t*.025,fold,s1)-a,c=crumple(p+u*.025,fold,s2)-a;
   vec3 m=cross(b,c);
   float l=length(m);
   if(l>1e-7)n=m/l;
+  if(part>0){
+    float f=float(part),k=smoothstep(.02,.45,s)*fold;
+    a+=(vec3(h3(vec3(f,3.1,7.)),h3(vec3(f,9.7,2.)),h3(vec3(f,5.3,4.)))-.5)*vec3(.035,.045,.035)*k;
+  }
   p=a;
 }`;
 

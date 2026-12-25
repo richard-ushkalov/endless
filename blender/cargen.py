@@ -1,6 +1,5 @@
-# Генератор кузовов. Половина машины задаётся грубым каркасом (пояс по периметру + «палуба»
-# капот-стекло-крыша-багажник), дальше Catmull-Clark, настоящие зазоры панелей, вырез арок,
-# оптика, колёса, салон-силуэт, AO по вершинам и экспорт в компактный бинарник.
+# Общие детали для всех моделей: номера материалов и частей, простые тела, салон-силуэт и моторный отсек.
+# Кузова легковых строит fit.py по размерам из cars.py, фуру и автобус — big.py.
 # Оси Blender: x вправо, y вперёд, z вверх. Начало координат на земле под серединой машины.
 import bpy, bmesh, math
 import numpy as np
@@ -30,164 +29,6 @@ def interp(xs, ys, x):
     return ys[-1]
 
 
-def build_cage(P):
-    """Каркас правой половины. Возвращает bmesh с атрибутами граней mat/part и рёбер gap/crease."""
-    bm = bmesh.new()
-    fm = bm.faces.layers.int.new('mat')
-    fp = bm.faces.layers.int.new('part')
-    eg = bm.edges.layers.int.new('gap')
-    cr = bm.edges.layers.float.new('crease_edge')
-    st = P['stations']                 # 1..N-2
-    N = len(st) + 2
-    fO, rO, sO = P['front_outline'], P['rear_outline'], P['side_outline']
-
-    # столбцы пояса: перед от центра к углу, борт, зад от угла к центру
-    cols = []
-    for k in range(K - 1, -1, -1): cols.append(('F', k, Vector(fO[k]), P['front_t'][k]))
-    for i in range(1, N - 1): cols.append(('S', i, Vector(sO[i - 1]), P['side_t'][i - 1]))
-    for k in range(0, K): cols.append(('R', k, Vector(rO[k]), P['rear_t'][k]))
-    C = len(cols)
-    nrm = []
-    for c in range(C):
-        a = cols[max(0, c - 1)][2]; b = cols[min(C - 1, c + 1)][2]
-        t = (b - a)
-        if c == 0: t = Vector((1, 0))
-        if c == C - 1: t = Vector((-1, 0))
-        n = Vector((-t.y, t.x)); n.normalize()
-        if n.dot(cols[c][2] - Vector((0, 0 if cols[c][0] == 'S' else (cols[c][2].y * .5)))) < 0: n = -n
-        if c in (0, C - 1): n = Vector((0, 1 if c == 0 else -1))
-        nrm.append(n)
-
-    zones = list(range(7))
-    deck = [[None] * K for _ in range(N)]
-    # внутренние станции палубы
-    for i in range(1, N - 1):
-        s = st[i - 1]
-        (y0, x0, z0), (y2, x2, z2), (y3, x3, z3), (y6, z6) = s['l0'], s['l2'], s['l3'], s['c']
-        bul = s.get('bulge', 0.012)
-        pts = [None] * K
-        pts[0] = (x0, y0, z0)
-        pts[1] = (lerp(x0, x2, .5) + bul, lerp(y0, y2, .5), lerp(z0, z2, .5) + s.get('bz', 0))
-        pts[2] = (x2, y2, z2)
-        pts[3] = (x3, y3, z3)
-        for k in (4, 5):
-            f = (K - 1 - k) / 3.0
-            pw = P.get('crown', 2.1)
-            pts[k] = (x3 * f, y6 + (y3 - y6) * f ** 2, z6 - (z6 - z3) * f ** pw)
-        pts[6] = (0, y6, z6)
-        for k in range(K): deck[i][k] = bm.verts.new(pts[k])
-    # передняя и задняя кромки
-    for c, (kind, idx, O, t) in enumerate(cols):
-        if kind == 'S': continue
-        side = 'front' if kind == 'F' else 'rear'
-        d0, z0 = P[side + '_top_d'][idx], P[side + '_top_z'][idx]
-        p = O - nrm[c] * d0
-        deck[0 if kind == 'F' else N - 1][idx] = bm.verts.new((p.x if idx < K - 1 else 0, p.y, z0))
-
-    band = []
-    for c, (kind, idx, O, t) in enumerate(cols):
-        top = deck[0][idx] if kind == 'F' else deck[N - 1][idx] if kind == 'R' else deck[idx][0]
-        col = [top]
-        for j in range(J):
-            z = interp(zones, [P['ztab'][q][j] for q in zones], t)
-            d = interp(zones, [P['dtab'][q][j] for q in zones], t)
-            p = O - nrm[c] * d
-            col.append(bm.verts.new((0 if (kind != 'S' and idx == K - 1) else p.x, p.y, z)))
-        band.append(col)
-
-    def face(vs, m, part=BODY):
-        f = bm.faces.new(vs); f[fm] = m; f[fp] = part; f.smooth = True
-        return f
-
-    R = P['regions']
-    # палуба
-    for i in range(N - 1):
-        for k in range(K - 1):
-            m, part = PAINT, BODY
-            if R['ws'][0] <= i < R['ws'][1] and k >= 3: m = GLASS
-            if R['rw'][0] <= i < R['rw'][1] and k >= 3 and not R.get('rw_paint'): m = GLASS
-            if k < 2 and any(a <= i < b for a, b in R['side']): m = GLASS
-            if k < 2 and any(a <= i < b for a, b in R['bpillar']): m = BLACK
-            if i < R['hood_end'] and k >= 3: part = HOOD
-            if i >= R['trunk'] and k >= 3: part = TRUNK
-            if k < 2 and part == BODY:                                # окно и рамка принадлежат двери
-                for d, q in zip(range(len(R['doors']) - 1), (18, 20)):
-                    if R['doors'][d] <= i < R['doors'][d + 1]: part = q
-            face([deck[i][k], deck[i][k + 1], deck[i + 1][k + 1], deck[i + 1][k]], m, part)
-    # пояс
-    nf = K
-    for c in range(C - 1):
-        ka, kb = cols[c], cols[c + 1]
-        for j in range(J):
-            m, part = PAINT, BODY
-            front = c < nf - 1; rear = c >= C - nf
-            fk = K - 2 - c                       # полоса между линиями fk и fk+1 на передке
-            rk = c - (C - nf)
-            if front or c == nf - 1:
-                kk = fk if front else -1
-                if kk <= R['head_k'] and R['head_j'][0] <= j < R['head_j'][1]: m, part = HEAD, 21
-                elif front and kk >= R['grille_k'] and R['grille_j'][0] <= j < R['grille_j'][1]: m = BLACK
-                elif front and kk >= R['intake_k'] and R['intake_j'][0] <= j < R['intake_j'][1]: m, part = BLACK, FBUMP
-                elif j >= R['fb_j']: part = FBUMP
-            if rear or c == C - nf - 1:
-                kk = rk if rear else -1
-                if kk <= R['tail_k'] and R['tail_j'][0] <= j < R['tail_j'][1]: m, part = TAIL, 22
-                elif j >= R['rb_j']:
-                    part = RBUMP
-                    if j >= R.get('rb_black_j', 99): m = BLACK
-                elif rear and kk >= 3: part = TRUNK
-            if part == BODY and not (front or rear) and j >= R.get('sill_j', 99): m = BLACK
-            if part == BODY and not (front or rear) and j < J - 1:
-                for d, q in zip(range(len(R['doors']) - 1), (18, 20)):
-                    if R['doors'][d] <= c - (nf - 1) < R['doors'][d + 1]: part = q
-            face([band[c][j], band[c + 1][j], band[c + 1][j + 1], band[c][j + 1]], m, part)
-    # днище
-    zb = P.get('floor', .19)
-    ctr = [bm.verts.new((0, cols[nf + a][2].y, zb)) for a in range(N - 2)]
-    for a in range(N - 3):
-        face([band[nf + a][J], band[nf + a + 1][J], ctr[a + 1], ctr[a]], UNDER)
-    face([band[c][J] for c in range(nf + 1)] + [ctr[0]], UNDER)
-    face([ctr[-1]] + [band[c][J] for c in range(C - nf - 1, C)], UNDER)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-
-    def edge(a, b): return bm.edges.get((a, b))
-    def mark(a, b, gap=0, c=None):
-        e = edge(a, b)
-        if e is None: return
-        if gap: e[eg] = gap
-        if c is not None: e[cr] = max(e[cr], c)
-
-    # зазоры: капот, багажник, двери, бамперы
-    he, tr = R['hood_end'], R['trunk']
-    for i in range(0, he): mark(deck[i][3], deck[i + 1][3], 1, .35)
-    for k in range(3, K - 1): mark(deck[he][k], deck[he][k + 1], 1, .3); mark(deck[0][k], deck[0][k + 1], 1, .35)
-    if tr < N - 1:
-        for i in range(tr, N - 1): mark(deck[i][3], deck[i + 1][3], 1, .35)
-        for k in range(3, K - 1): mark(deck[tr][k], deck[tr][k + 1], 1, .3)
-        rc3 = C - nf + 3
-        for j in range(0, R['rb_j']): mark(band[rc3][j], band[rc3][j + 1], 1, .2)
-    for i in R['doors']:
-        for j in range(0, J - 1): mark(band[nf - 1 + i][j], band[nf - 1 + i][j + 1], 1)
-    d0, d1 = R['doors'][0], R['doors'][-1]
-    for i in range(d0, d1): mark(band[nf - 1 + i][J - 1], band[nf + i][J - 1], 1, .2)
-    for c in range(0, nf + 1): mark(band[c][R['fb_j']], band[c + 1][R['fb_j']], 1, .25)
-    for c in range(C - nf - 2, C - 1): mark(band[c][R['rb_j']], band[c + 1][R['rb_j']], 1, .3)
-    # рёбра характера
-    for c in range(nf - 1, C - nf + 1):
-        mark(band[c][2], band[c + 1][2], 0, P.get('crease_char', .45))
-        mark(band[c][J - 1], band[c + 1][J - 1], 0, .5)
-        mark(band[c][0], band[c + 1][0], 0, P.get('crease_belt', .55))
-    for c in range(C - 1): mark(band[c][J], band[c + 1][J], 0, .5)
-    for k in range(K - 1): mark(deck[N - 1][k], deck[N - 1][k + 1], 0, P.get('crease_tailedge', .6)); mark(deck[0][k], deck[0][k + 1], 0, .4)
-    for i in range(R['ws'][0], R['rw'][1]): mark(deck[i][3], deck[i + 1][3], 0, .3); mark(deck[i][2], deck[i + 1][2], 0, .5)
-    # границы материалов делаем плотнее
-    for e in bm.edges:
-        if len(e.link_faces) == 2:
-            a, b = e.link_faces
-            if a[fm] != b[fm]: e[cr] = max(e[cr], .75 if (HEAD in (a[fm], b[fm]) or TAIL in (a[fm], b[fm])) else .55)
-    return bm
-
-
 def to_object(bm, name):
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
     o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o)
@@ -201,41 +42,7 @@ def apply_mods(o):
     return o
 
 
-def body_shell(P, levels=2):
-    o = to_object(build_cage(P), 'body')
-    mi = o.modifiers.new('m', 'MIRROR'); mi.use_axis = (True, False, False); mi.use_clip = True; mi.merge_threshold = .0005
-    ss = o.modifiers.new('s', 'SUBSURF'); ss.levels = levels; ss.render_levels = levels; ss.use_limit_surface = True
-    return apply_mods(o)
-
-
 # ---------------------------------------------------------------- детализация
-def _new(bm, name): return bm.faces.layers.int[name]
-
-
-def inset_mat(bm, mat, thick, depth, rim=BLACK, sel=None):
-    """Утопить область материала и окантовать её (резинка стекла, рамка фары)."""
-    fm, fp = _new(bm, 'mat'), _new(bm, 'part')
-    faces = [f for f in bm.faces if f[fm] == mat and (sel is None or sel(f))]
-    if not faces: return
-    r = bmesh.ops.inset_region(bm, faces=faces, thickness=thick, depth=-depth, use_even_offset=True, use_boundary=True, use_interpolate=True)
-    for f in r['faces']: f[fm] = rim; f.smooth = True
-
-
-def cut_gaps(bm, width=.007, depth=.011):
-    eg = bm.edges.layers.int['gap']; fm = _new(bm, 'mat')
-    edges = [e for e in bm.edges if e[eg]]
-    r = bmesh.ops.bevel(bm, geom=edges, offset=width / 2, offset_type='OFFSET', segments=2, profile=.5, affect='EDGES', clamp_overlap=True, loop_slide=True, material=-1)
-    fs = set(r['faces'])
-    bm.normal_update()
-    for v in r['verts']:
-        if v.link_faces and all(f in fs for f in v.link_faces): v.co -= v.normal * depth
-    for f in fs: f[fm] = UNDER
-    return fs
-
-
-def prim(name): return bpy.data.objects.new(name, bpy.data.meshes.new(name))
-
-
 def link(o): bpy.context.scene.collection.objects.link(o); return o
 
 
@@ -275,11 +82,6 @@ def merge_bm(dst, src):
     me = bpy.data.meshes.new('t'); src.to_mesh(me); src.free(); dst.from_mesh(me); bpy.data.meshes.remove(me)
 
 
-def subsurf_box(pts_fn, name, mat, part, levels=2):
-    o = from_bm(pts_fn, name, mat, part); s = o.modifiers.new('s', 'SUBSURF'); s.levels = levels; s.render_levels = levels
-    return apply_mods(o)
-
-
 class Surface:
     """Лучи по гладкому кузову: где поверхность и куда смотрит нормаль."""
     def __init__(s, o):
@@ -304,31 +106,6 @@ class Surface:
         if abs(q) < 1e-14: return n
         v = (d11 * d20 - d01 * d21) / q; w = (d00 * d21 - d01 * d20) / q
         return (na * (1 - v - w) + nb * v + nc * w).normalized()
-
-
-def arch_lips(P, surf):
-    """Отбортовка арок: полоса, которая идёт по вырезу и закрывает его кромку."""
-    bm = bmesh.new(); R = P['arch']; zc = P['wheel_r'] + P.get('arch_dz', 0)
-    for sg in (1, -1):
-        for y in (P['axle_f'], P['axle_r']):
-            rows = []
-            n = 40
-            for a in range(n + 1):
-                th = math.radians(lerp(-24, 204, a / n)); c, s_ = math.cos(th), math.sin(th)
-                row = []
-                for dr, dx in ((.024, -.001), (.018, .005), (.004, .008), (-.006, .004), (-.008, -.012), (-.006, -.05)):
-                    r = R + dr; yy, zz = y + r * c, zc + r * s_
-                    q = y + (R + .02) * c, zc + (R + .02) * s_
-                    h = surf.side(q[0], max(q[1], P['floor'] + .035), sg)
-                    x = (abs(h.x) if h else P['W'] / 2) + dx
-                    row.append(bm.verts.new((sg * x, yy, zz)))
-                rows.append(row)
-            for a in range(n):
-                for k in range(5):
-                    f = [rows[a][k], rows[a + 1][k], rows[a + 1][k + 1], rows[a][k + 1]]
-                    bm.faces.new(f if sg < 0 else f[::-1])
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=.0002)
-    return from_bm(bm, 'lips', P.get('lip_mat', PAINT), BODY)
 
 
 def wheel(P, name='wheel', style=0):
@@ -402,31 +179,6 @@ def quad(p, name, mat, part, uv=((0, 0), (1, 0), (1, 1), (0, 1))):
     return tag(link(bpy.data.objects.new(name, me)), mat, part)
 
 
-def outline_uv(P, me, mats):
-    """Развёртка фар: u вдоль контура от центра к борту, v по высоте. Одна для левой и правой."""
-    lay = me.uv_layers.get('uv') or me.uv_layers.new(name='uv', do_init=False)
-    mat = np.zeros(len(me.polygons), int); me.attributes['mat'].data.foreach_get('value', mat)
-    for m, line in mats.items():
-        acc = [0]
-        for a, b in zip(line, line[1:]): acc.append(acc[-1] + math.dist(a, b))
-        def s_of(x, y):
-            best = (1e9, 0)
-            for k in range(len(line) - 1):
-                a, b = np.array(line[k]), np.array(line[k + 1]); d = b - a
-                t = float(np.clip(np.dot(np.array([x, y]) - a, d) / np.dot(d, d), 0, 1)); q = a + d * t
-                e = (q[0] - x) ** 2 + (q[1] - y) ** 2
-                if e < best[0]: best = (e, acc[k] + t * (acc[k + 1] - acc[k]))
-            return best[1]
-        loops, vals = [], []
-        for p in me.polygons:
-            if mat[p.index] != m: continue
-            for li in p.loop_indices:
-                c = me.vertices[me.loops[li].vertex_index].co; loops.append(li); vals.append((s_of(abs(c.x), c.y), c.z))
-        if not loops: continue
-        v = np.array(vals); lo, hi = v.min(0), v.max(0); v = (v - lo) / np.maximum(hi - lo, 1e-6)
-        for li, q in zip(loops, v): lay.data[li].uv = q
-
-
 def cabin(P):
     """Салон-силуэт для вида снаружи: кресла, водитель, руль, торпедо."""
     c = P['cabin']; o = []
@@ -456,93 +208,6 @@ def cabin(P):
         for a, b, r in (((hx + sg * .20, hy, hz - .26), (hx + sg * .25, hy + .26, hz - .42), .050), ((hx + sg * .25, hy + .26, hz - .42), (hx + sg * .15, hy + .50, hz - .22), .042)):
             a, b = Vector(a), Vector(b); d = b - a; bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radius1=r, radius2=r * .85, depth=d.length)
             bmesh.ops.transform(bm, verts=bm.verts, matrix=Matrix.Translation((a + b) / 2) @ d.to_track_quat('Z', 'Y').to_matrix().to_4x4()); o.append(from_bm(bm, 'arm', INNER, ARMS))
-    return o
-
-
-def mirrors(P, surf):
-    m = P['mirror']; res = []
-    for sg, part in ((1, MIRR), (-1, MIRL)):
-        h = surf.side(m['y'], m['z'], sg); xs = abs(h.x) if h else P['W'] / 2 - .08
-        x0 = max(xs + .045, m.get('x', 0)); w, hh, d = m['w'], m['h'], m['d']
-        bm = bmesh.new(); rows = []
-        # сечения корпуса от двери наружу: (доля ширины, высота, глубина, сдвиг вверх)
-        for t, sz, sy, up in ((0, .80, .62, -.004), (.12, .98, .86, 0), (.55, 1.0, 1.0, .004), (.88, .92, .86, .006), (1.0, .70, .60, .006)):
-            x = x0 + t * w; hz = hh / 2 * sz; dd = d * sy; zc = m['z'] + up
-            rows.append([bm.verts.new((sg * x, m['y'] + dy, zc + dz)) for dy, dz in ((0, -hz), (dd * .45, -hz * .98), (dd * .92, -hz * .55), (dd, 0), (dd * .90, hz * .60), (dd * .42, hz), (0, hz))])
-        for a in range(len(rows) - 1):
-            for k in range(7): bm.faces.new([rows[a][k], rows[a][(k + 1) % 7], rows[a + 1][(k + 1) % 7], rows[a + 1][k]])
-        bm.faces.new(rows[0]); bm.faces.new(rows[-1][::-1]); bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        cl = bm.edges.layers.float.new('crease_edge')
-        for a in range(len(rows) - 1):
-            for k in (0, 6): e = bm.edges.get((rows[a][k], rows[a + 1][k])); e[cl] = .85
-        for r in (rows[0], rows[-1]):
-            e = bm.edges.get((r[6], r[0])); e[cl] = .8
-        o = from_bm(bm, 'mir', m.get('mat', PAINT), part); q = o.modifiers.new('s', 'SUBSURF'); q.levels = 2; res.append(apply_mods(o))
-        xa, xb = x0 + .012, x0 + w - .014; hz = hh / 2 - .014; y = m['y'] - .0015; n = 5
-        ring = []
-        for cx, cz, a0 in ((xb - .03, hz - .03, 0), (xa + .03, hz - .03, 90), (xa + .03, -hz + .03, 180), (xb - .03, -hz + .03, 270)):
-            for a in range(n): t = math.radians(a0 + 90 * a / (n - 1)); ring.append((sg * (cx + .03 * math.cos(t)), y, m['z'] + cz + .03 * math.sin(t)))
-        uv = [((abs(p[0]) - xa) / (xb - xa), (p[2] - m['z'] + hz) / (2 * hz)) for p in ring]
-        if sg > 0: ring, uv = ring[::-1], uv[::-1]
-        res.append(quad(ring, 'mg', CHROME, part, uv))
-        res.append(from_bm(rbox(x0 - xs + .06, .075, .032, (sg * (xs + x0 + .02) / 2, m['y'] + d * .45, m['z'] - hh * .42), .012, 2), 'stalk', BLACK, part))
-    return res
-
-
-def finish_body(P, o, surf):
-    """Зазоры, рамки, вырез арок."""
-    bm = bmesh.new(); bm.from_mesh(o.data)
-    fm = _new(bm, 'mat')
-    inset_mat(bm, GLASS, .013, .005)
-    inset_mat(bm, HEAD, .006, .006); inset_mat(bm, TAIL, .005, .004)
-    side_black = lambda f: abs(f.calc_center_median().y) > P['L'] / 2 - .45
-    inset_mat(bm, BLACK, .010, .022, rim=P.get('grille_rim', CHROME), sel=lambda f: side_black(f) and f.calc_center_median().y > 0 and f.calc_center_median().z > .52)
-    cut_gaps(bm)
-    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
-    bm.to_mesh(o.data); bm.free()
-    cut = bmesh.new(); zc = P['wheel_r'] + P.get('arch_dz', 0)
-    for sg in (1, -1):
-        for y in (P['axle_f'], P['axle_r']):
-            a, b = sorted((sg * P.get('well', .50), sg * 1.3)); merge_bm(cut, cyl(P['arch'], a, b, y, zc, 64))
-    cu = from_bm(cut, 'cut', UNDER, BODY)
-    m = o.modifiers.new('b', 'BOOLEAN'); m.operation = 'DIFFERENCE'; m.object = cu; m.solver = P.get('solver', 'EXACT')
-    apply_mods(o); bpy.data.objects.remove(cu)
-    return o
-
-
-def details(P, surf):
-    o = []; W, L = P['W'], P['L']
-    for y in P.get('handles', []):
-        for sg in (1, -1):
-            h = surf.side(y, P['handle_z'], sg)
-            n = P['handles'].index(y)
-            if h: o.append(from_bm(rbox(.030, .20, .030, (sg * (abs(h.x) + .010), y, P['handle_z']), .013, 3), 'handle', P.get('handle_mat', PAINT), ((17, 18), (19, 20))[n][sg > 0]))
-    p = P['plate_r']; o.append(from_bm(rbox(.55, .012, .135, (0, p[0] + .004, p[1]), .004, 1, ('X', p[2] if len(p) > 2 else 0)), 'pf', BLACK, RBUMP))
-    o.append(quad([(-.26, p[0] - .004, p[1] - .056), (.26, p[0] - .004, p[1] - .056), (.26, p[0] - .004, p[1] + .056), (-.26, p[0] - .004, p[1] + .056)], 'pr', PLATE, RBUMP))
-    p = P['plate_f']; o.append(from_bm(rbox(.55, .012, .135, (0, p[0] - .004, p[1]), .004, 1), 'pf', BLACK, FBUMP))
-    o.append(quad([(.26, p[0] + .004, p[1] - .056), (-.26, p[0] + .004, p[1] - .056), (-.26, p[0] + .004, p[1] + .056), (.26, p[0] + .004, p[1] + .056)], 'pr', PLATE, FBUMP))
-    for x, y, z, r in P.get('exhaust', []):
-        bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=False, segments=20, radius1=r, radius2=r, depth=.30); ge = bm.faces[:]
-        bmesh.ops.solidify(bm, geom=ge, thickness=.004); bmesh.ops.rotate(bm, verts=bm.verts, cent=(0, 0, 0), matrix=Matrix.Rotation(math.pi / 2, 3, 'X')); bmesh.ops.translate(bm, verts=bm.verts, vec=(x, y, z))
-        o.append(from_bm(bm, 'ex', CHROME, RBUMP))
-        q = [(x + r * .9 * math.cos(t), y - .10, z + r * .9 * math.sin(t)) for t in [2 * math.pi * a / 12 for a in range(12)]]
-        o.append(quad(q, 'exh', UNDER, RBUMP, [(0, 0)] * 12))
-    ex = P.get('exhaust', [])
-    if ex: # глушитель: труба выходит из него, а не висит в воздухе
-        xs = [q[0] for q in ex]; x0, x1, y, z = min(xs), max(xs), ex[0][1], ex[0][2]; w = max(.46, x1 - x0 + .22)
-        o.append(from_bm(rbox(w, .26, .150, ((x0 + x1) / 2, y + .20, z + .035), .05, 3), 'muf', UNDER, RBUMP))
-        for q in ex: o.append(from_bm(rbox(.05, .12, .06, (q[0], q[1] + .06, q[2] + .055), .01, 1), 'hng', UNDER, RBUMP))
-    for x, y, z, w, h in P.get('reflectors', []):
-        for sg in (1, -1): o.append(from_bm(rbox(w, .012, h, (sg * x, y, z), .004, 1), 'rf', RETRO, RBUMP))
-    if 'stop3' in P:
-        x, y, z = P['stop3']; o.append(from_bm(rbox(.30, .025, .016, (0, y, z), .005, 1), 's3', STOP3, BODY))
-    if 'fin' in P:
-        y, z = P['fin']; bm = bmesh.new()
-        a = [bm.verts.new(q) for q in ((-.018, y + .07, z - .01), (.018, y + .07, z - .01), (.022, y - .07, z - .014), (-.022, y - .07, z - .014), (0, y - .055, z + .052), (0, y - .02, z + .035))]
-        for f in ((0, 1, 5), (1, 2, 4, 5), (2, 3, 4), (3, 0, 5, 4), (3, 2, 1, 0)): bm.faces.new([a[k] for k in f])
-        fo = from_bm(bm, 'fin', PAINT, BODY); s = fo.modifiers.new('s', 'SUBSURF'); s.levels = 1; o.append(apply_mods(fo))
-    # полосы днища, чтобы под машиной не было пусто
-    o.append(from_bm(rbox(W * .62, L * .78, .05, (0, 0, P['floor'] - .02), .01, 1), 'ub', UNDER, BODY))
     return o
 
 
@@ -577,21 +242,3 @@ def engine(P, surf):
     box(W * .60, .055, .11, 0, yf - .215, .50, RIM, .012); [box(.09, .09, .09, sg * .43, yf - .28, .50, PAINT, .01) for sg in (1, -1)]                         # усилитель бампера
     return o
 
-
-def build(P, levels=2, open_=True):
-    """open_ — с отделёнными дверями, изнанкой и проёмами; иначе цельный кузов для дальнего вида."""
-    import panels
-    shell = body_shell(P, levels); surf = Surface(shell)
-    bm = bmesh.new(); bm.from_mesh(shell.data); panels.sides(bm); bm.to_mesh(shell.data); bm.free()
-    body = finish_body(P, shell, surf); info = panels.split(P, body, surf) if open_ else None
-    parts = [body, arch_lips(P, surf)] + mirrors(P, surf) + details(P, surf) + cabin(P) + (engine(P, surf) + panels.frame(P, surf) + panels.trim(P, surf) if open_ else [])
-    wh = join(wheel(P, style=P.get('rim', 0)), 'wheel')
-    for sg, yk, part in ((-1, 'axle_f', WFL), (1, 'axle_f', WFR), (-1, 'axle_r', WRL), (1, 'axle_r', WRR)):
-        M = Matrix.Translation((sg * P['track'], P[yk], P['wheel_r'])) @ (Matrix.Rotation(math.pi, 4, 'Z') if sg < 0 else Matrix())
-        parts.append(dup(wh, M, part))
-    bpy.data.objects.remove(wh)
-    outline_uv(P, body.data, {HEAD: P['front_outline'][::-1] + P['side_outline'][:2], TAIL: P['rear_outline'][::-1] + P['side_outline'][::-1][:2]})
-    for q in parts:                                                              # hid: что не видно, пока всё закрыто
-        if not q.data.attributes.get('hid'): q.data.attributes.new('hid', 'INT', 'FACE')
-    car = join(parts, P['name'])
-    return car, surf, info
