@@ -1,10 +1,11 @@
 // Материал машины: один убер-шейдер, вид поверхности выбирается по id вершины.
 import * as THREE from 'three';
-import { VERT, FRAG, CRACK } from './glsl.js';
+import { VERT, STAND, FRAG, CRACK } from './glsl.js';
 import { CRUSH, crushUniforms } from './crushtex.js';
 
 const vs =
   VERT +
+  STAND +
   CRUSH +
   /* glsl */ `
 in vec4 ids;
@@ -14,6 +15,7 @@ uniform int uHide;
 uniform vec4 uWh[4];
 uniform vec2 uWo[4]; // колесо: ход, поворот, развал, вращение; сдвиг после удара
 uniform mat4 uPan[8];
+uniform mat4 uFr; // из координат дороги в пространство: кузов жёсткий, с дорогой не гнётся
 uniform int uOpen; // двери 0–3, капот 4, крышка 5, бамперы 6 и 7: как деталь стоит относительно кузова
 out vec3 vP,vN,vL,vNl;
 out vec2 vUv;
@@ -115,15 +117,13 @@ void main(){
   vec4 w=modelMatrix*vec4(p,1.);
   vP=w.xyz;
   vN=mat3(modelMatrix)*n;
-  vA=bendRow(-w.z,0);
-  vB=bendRow(-w.z,1);
+  vA=rd(-w.z,3);
+  vB=rd(-w.z,4);
   {
-    float zc=modelMatrix[3].z,D=max(uHalfL,2.)*.8;
-    vec2 b0=bendRow(D-zc,0).xy,b1=bendRow(-D-zc,0).xy,b=mix(b1,b0,(D+zc-w.z)/(2.*D));
-    vec4 c=projectionMatrix*viewMatrix*vec4(w.x+b.x,w.y*uMirror+b.y,w.z,1.);
-    c.y*=uMirror;
-    gl_Position=c;
-  } // кузов жёсткий: дорога гнётся, машина нет
+    // начало координат uFr — место на дороге под машиной, дальше по его осям
+    vec3 R=uFr[0].xyz,U=uFr[1].xyz;
+    gl_Position=standIn(vec3(w.xy,0.),uFr[3].xyz+uFr[2].xyz*w.z,R,U);
+  }
   if(((uHide>>part)&1)==1)gl_Position=vec4(2.,2.,2.,0.);
 }`;
 
@@ -406,12 +406,10 @@ vec3 busInside(vec3 p,vec3 d){ // параллакс салона: пересе�
   return c*.66;
 }
 void main(){
-  vec3 n=normalize(vN),v=uCam-vP;
+  vec3 n=normalize(vN),v=vV;
   float dist=length(v);
   v/=dist;
   if(!gl_FrontFacing)n=-n;
-  if(uMirror<0.)v.y=-v.y;
-  if(uMirror<0.)v=normalize(vec3(uCam.x,-uCam.y,uCam.z)-vP);
   float on=vA.z,led=vB.x,dmg=vDmg;
   vec3 alb=vec3(.04);
   float rough=.6,metal=0.,coat=0.;
@@ -451,7 +449,7 @@ void main(){
       q.d=vec3(0.);
       q.s=vec3(0.);
       lamps(vP,nf,v,.5,on,led,q);
-      c+=(ambient(n,vA,vB)+q.d*.5+beamE(vP)*.4+shotA(vP)*.4+uFill*20./(dist*dist+14.))*max(lw*.36,wh*.26);
+      c+=(ambient(n,vA,vB)+q.d*.5+beamE(vW)*.4+shotA(vP)*.4+uFill*20./(dist*dist+14.))*max(lw*.36,wh*.26);
       T*=(1.-.72*lw)*(1.-.75*wh);
     }
   }
@@ -466,7 +464,7 @@ void main(){
     q.d=vec3(0.);
     q.s=vec3(0.);
     lamps(vP,n,v,.5,on,led,q);
-    c=mix(c,(q.d*.55+ambient(n,vA,vB)+beamE(vP)*.5+shotA(vP)*.5+uFill*20./(dist*dist+14.))*.022+q.s*.03,tr.y);
+    c=mix(c,(q.d*.55+ambient(n,vA,vB)+beamE(vW)*.5+shotA(vP)*.5+uFill*20./(dist*dist+14.))*.022+q.s*.03,tr.y);
   }
   if(dist<16.&&!back&&tr.y<.5){
     float mk;
@@ -492,7 +490,7 @@ void main(){
     q.d=vec3(0.);
     q.s=vec3(0.);
     lamps(vP,n,v,.5,on,led,q);
-    vec3 amb=ambient(n,vA,vB)+q.d*.5+beamE(vP)*.4+shotA(vP)*.4;
+    vec3 amb=ambient(n,vA,vB)+q.d*.5+beamE(vW)*.4+shotA(vP)*.4;
     c+=amb*(ck*.55+.10*dmg);
     T*=1.-ck*.8-.35*smoothstep(.3,.9,dmg);
   }
@@ -500,7 +498,7 @@ void main(){
     c*=.3;
     T=.55;
   }
-  c=fog(c,vP,vA,vB);
+  c=fog(c,vP,dist,vA,vB);
   float ft=exp(-dist*vB.y);
   outC=vec4(safe(mix(vec3(0.),c,ft)),sat(mix(1.,T,ft)));
   return;
@@ -903,8 +901,8 @@ void main(){
   lamps(vP,nb,v,max(rough,.12),on,led,L);
   float aoL=mix(.35,1.,ao);
   vec3 E=L.d*aoL+ambient(n,vA,vB)*PI*.55*ao;
-  vec3 hb=beamE(vP);
-  vec3 bd=normalize(uBeam.xyz-vP),sd=normalize(uShot.xyz-vP),sa=shotA(vP);
+  vec3 hb=beamE(vW);
+  vec3 bd=normalize(vH),sd=normalize(uShot.xyz-vP),sa=shotA(vP);
   E+=sa*max(dot(n,sd)*.92+.08,0.)*mix(.4,1.,ao);
   E*=inn;
   float nlb=max(dot(n,bd),0.);
@@ -943,7 +941,7 @@ void main(){
   }
   if(retro>0.&&uShot.w>.001)c+=rcol*sa*retro*pow(max(dot(sd,v),0.),30.)*.35;
   c+=em;
-  c=fog(c,vP,vA,vB);
+  c=fog(c,vP,dist,vA,vB);
   c=max(c,vec3(0.));
   outC=vec4(safe(c),.5+uSpeed/200.);
 #endif
@@ -975,6 +973,7 @@ export function makeCarMaterials(shared, tDecal, mir) {
     uBuckle: F(0),
     uOpen: F(0),
     uPan: { value: Array.from({ length: 8 }, () => new THREE.Matrix4()) },
+    uFr: F(new THREE.Matrix4()),
     uWh: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
     uWo: { value: [0, 1, 2, 3].map(() => new THREE.Vector2()) },
     uColor: { value: new THREE.Color(0.3, 0.3, 0.3) },

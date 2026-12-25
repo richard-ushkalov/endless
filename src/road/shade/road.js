@@ -1,86 +1,198 @@
-// Шейдер полотна: асфальт, разметка, износ, лужи, тени машин и мокрое отражение.
-import { FRAG } from '../../draw/glsl.js';
+// Шейдер полотна: асфальт шоссе, старая горная дорога, городская улица и грунтовка; разметка, износ, лужи,
+// тени и фары машин, мокрое отражение.
+import { VERT, STAND, FRAG } from '../../draw/glsl.js';
 
 /** Сколько швов и выбоин рисуем сразу: ближние к камере */
 export const CRACKS = 8,
   HOLES = 3;
+/** К чему привязана точка полосы по ширине — те же номера, что TO в strip.js */
+export const ANCHOR = /* glsl */ `
+float anchor(float c,float x,vec4 W,vec4 K,float ox){
+  if(c<.5)return x;
+  if(c<1.5)return x+W.z;
+  if(c<2.5)return x+W.w;
+  if(c<3.5)return x+W.x;
+  if(c<4.5)return x+W.y;
+  if(c<5.5)return mix(W.x,W.y,x);
+  if(c<6.5)return x+ox;
+  if(c<7.5)return x+K.x;
+  return x+K.y;
+}
+// линии полосы стоят на целых метрах дороги, а не едут вместе с машиной
+float line(float z,float st){ return -z-mod(uRd.z,st); }
+`;
+export const roadVS =
+  VERT +
+  STAND +
+  ANCHOR +
+  /* glsl */ `
+in vec4 col,aS;
+out vec3 vP;
+out float vOpp;
+out vec4 vA,vB,vL,vE,vR,vQ;
+void main(){
+  float d=line(position.z,aS.z);
+  vec4 W=rd(d,6),S=rd(d,8),K=rd(d,10),A=rd(d,3),E=rd(d,7);
+  vec3 p=vec3(anchor(aS.x,position.x,W,K,S.w),position.y+aS.w*K.z,-d);
+  if(aS.x>5.5&&aS.x<6.5&&S.w<K.x-55.){
+    p.x=K.x; // встречное полотно ушло за деревья: дальше его нет
+    p.y-=.4;
+  }
+  vP=p;
+  vOpp=col.w;
+  vA=A;
+  vB=rd(d,4);
+  vL=rd(d,9);
+  vE=vec4(A.xy,E.xy);
+  vR=W;
+  vQ=vec4(K.xyz,S.w);
+  gl_Position=stand(p);
+}`;
 export const roadFS =
   FRAG +
   `const int CRACKS=${CRACKS},HOLES=${HOLES};` +
   /* glsl */ `
-in vec3 vP,vN;
-in vec4 vC,fA,vB,vI;
-in vec2 vUv;
+in vec3 vP;
+in float vOpp;
+in vec4 vA,vB,vL,vE,vR,vQ;
 uniform sampler2D tRefl,tReflV;
 uniform vec4 uCarA[16],uCarB[16];
 uniform int uCarN;
 uniform float uCheap;
 uniform vec2 uProjK;
 uniform vec4 uCrk[CRACKS],uHol[HOLES];
+uniform vec4 uCross; // перекрёстки: до первого, шаг, до последнего, полширины улицы
 float bx(vec2 d,vec2 h,float s){
   vec2 q=abs(d)-h;
   return smoothstep(s,-s,max(q.x,q.y));
 }
+float ln(float d,float h,float f){ return smoothstep(h+f,h-f,abs(d)); }
 void main(){
-  vec4 vA=fA;
-  if(vP.x>11.4||vP.x<-29.2)vA.w=0.;
-  vec3 p=vP;
-  float s=uS-p.z;
-  vec3 v=uCam-p;
-  float dist=length(v);
+  vec4 A=vA;
+  if(vP.x>11.4||vP.x<-29.2)A.w=0.;
+  vec3 p=vP,v=vV;
+  float s=uS-p.z,D=-p.z,dist=length(v);
   v/=dist;
-  float on=vA.z,led=vB.x,tun=vA.w;
-  float X=p.x<-8.95?-17.9-p.x:p.x;
+  farRow=1.-vL.x;
+  float on=A.z,led=vB.x,tun=A.w;
+  // поперёк рядов: 0 — левый край нулевого ряда. Встречное полотно — то же самое в зеркале
+  bool opp=vOpp>.5;
+  float lw=opp?3.6:vE.y,u=opp?vQ.w-1.4-p.x:p.x-vE.x,
+    e0=opp?0.:vE.z-vE.x,e1=opp?14.4:vE.w-vE.x,a0=opp?-1.4:vR.x-vE.x,a1=opp?17.8:vR.y-vE.x;
   vec2 q=vec2(p.x,s);
   float aa=max(fwidth(p.x),.004),as=max(fwidth(p.z),.004);
   vec4 nA=texture(tNoise,q/8.),nB=texture(tNoise,q/64.+vec2(.37+s/512.,.37)),nC=texture(tNoise,vec2(p.x,s*.125)/2.),
     nD=texture(tNoise,q*1.);
   float near=exp(-dist*.05);
-  float road=smoothstep(10.6+aa,10.6-aa,X+.4*(nA.g-.5));
+  // вид покрытия меняется по рваной границе
+  int kd=opp?0:int(rdi(D+(nB.g-.5)*14.+(nA.r-.5)*5.,8).x+.5);
+  float ragged=kd==0?.4:kd==2?0.:.9;
+  float road=smoothstep(a1+aa,a1-aa,u+ragged*(nA.g-.5))*smoothstep(a0-aa,a0+aa,u+ragged*(nA.r-.5));
   vec3 alb;
   float wet=uWet*(1.-tun*.88);
   float pud=0.,rough=.9;
   float mark=0.,wear=0.;
-  float xl=mod(X+7.2,3.6)-1.8,lane=floor((X+7.2)/3.6);
-  float trk=exp(-sq((abs(xl)-.80)/.27))*step(-7.2,X)*step(X,7.2);
+  float xl=mod(u,lw)-lw*.5,lane=floor(u/lw);
+  float trk=exp(-sq((abs(xl)-.80)/.27))*step(e0,u)*step(u,e1);
   float ud=uOver.y<.5?0.:smoothstep(5.7,4.7,abs(p.z-uOver.x)+2.2*(nB.r-.5)+1.4*(nA.g-.5));
   wet*=1.-ud*(.90-.42*trk); // под путепроводом сухо, вода только в колеях
-  {
+  float cz=1e3; // метры вдоль дороги до середины ближайшего перекрёстка
+  if(kd==2&&uCross.y>0.){
+    float k=clamp(floor((D-uCross.x)/uCross.y+.5),0.,floor((uCross.z-uCross.x)/uCross.y+.5));
+    cz=D-uCross.x-k*uCross.y;
+  }
+  float tar=0.,bump=1.;
+  if(kd==3){
+    // грунтовка: две колеи с водой, грива травы посередине, глина и камешки
+    vec4 g1=texture(tNoise,q/3.),g2=texture(tNoise,q/24.);
+    float rut=exp(-sq((abs(xl)-.82+.16*(nB.r-.5))/.36));
+    vec3 clay=mix(vec3(.085,.058,.036),vec3(.050,.036,.024),g2.g)*(.55+.75*g1.g+.35*(nD.a-.5)*near);
+    float st=smoothstep(.62,.80,texture(tNoise,q*1.7).r)*near;
+    clay=mix(clay,vec3(.14,.13,.115),st*.6*(1.-rut));
+    float grass=smoothstep(.50,.12,abs(xl)+.35*(nA.g-.5))*smoothstep(.30,.55,g2.r+.25*g1.r);
+    alb=mix(clay*mix(1.,.62,rut),vec3(.046,.052,.020)*(.4+1.1*g1.r),grass*.85);
+    pud=smoothstep(.50,.66,rut*.42+nB.g*.62+(nA.g-.5)*.30)*wet*(1.-grass);
+    alb*=mix(1.,.60,wet);
+    bump=2.2;
+  } else{
     float a=.074+(nA.r-.5)*.030+(nD.a-.5)*.045*near+(nB.r-.5)*.02;
+    if(kd==1)a=.088+(nA.r-.5)*.034+(nD.a-.5)*.075*near+(nB.r-.5)*.034; // старый асфальт: крупный камень, светлее
+    if(kd==2)a=.060+(nA.r-.5)*.020+(nD.a-.5)*.030*near+(nB.r-.5)*.014;
     a*=1.-.20*trk;
     float cell=floor(s/32.);
     float h=hash2(vec2(cell,lane+31.));
-    if(h<.13&&X>-7.2&&X<7.2)a*=.70;
+    if(h<.13&&u>e0&&u<e1)a*=.70;
     else if(h>.93)a*=1.20;
-    {
-      float rs=smoothstep(.17+aa,.17-aa,abs(abs(X)-7.46))*smoothstep(.16,.05,as);
+    if(kd==0){
+      float rs=smoothstep(.17+aa,.17-aa,min(abs(u-e0+.26),abs(u-e1-.26)))*smoothstep(.16,.05,as);
       a*=1.-.62*rs*smoothstep(-.1,.5,cos(s*20.944));
     } // шумовая полоса
     a*=1.-.10*trk;
-    float seam=smoothstep(.035+aa,.0,abs(abs(xl)-1.62+.10*(nC.g-.5)))*.5*step(.35,nB.b+.3);
+    float seam=smoothstep(.035+aa,.0,abs(abs(xl)-lw*.45+.10*(nC.g-.5)))*.5*step(.35,nB.b+.3);
     a*=1.-seam;
-    float crk=smoothstep(.80,.93,nA.b)*near;
+    float crk=smoothstep(kd==1?.70:.80,kd==1?.86:.93,nA.b)*near;
     a*=1.-.5*crk;
     alb=vec3(a,a*.985,a*.96);
+    if(kd==1){
+      // мох и прелые листья сбились к краям
+      float ed=smoothstep(1.1,.1,min(u-a0,a1-u)+.9*(nA.g-.5));
+      alb=mix(alb,vec3(.036,.044,.018)*(.5+nA.r),ed*.75);
+      float lf=step(.78,texture(tNoise,q*vec2(2.3,2.3)).r)*step(.52,texture(tNoise,q/11.).g+ed*.4);
+      alb=mix(alb,mix(vec3(.115,.045,.012),vec3(.13,.085,.02),nD.a),lf*near*.85);
+    }
     // разметка
-    float dash=smoothstep(.165+as/16.,.165-as/16.,abs(fract(s/16.)-.5));
-    dash=mix(dash,.33,sat(as/9.));
-    float ln=0.,w=.085;
-    ln=max(ln,smoothstep(w+aa,w-aa,min(abs(X),min(abs(X-3.6),abs(X+3.6))))*dash);
-    ln=max(ln,smoothstep(.11+aa,.11-aa,min(abs(X-7.2),abs(X+7.2))));
-    ln*=min(1.,.17/(aa*1.2)+.15);
+    float ln_=0.,w=kd==0?.085:.065,per=kd==2?8.:16.;
+    float dash=smoothstep(.165+as/per,.165-as/per,abs(fract(s/per)-.5));
+    dash=mix(dash,.33,sat(as/(per*.55)));
+    float bk=floor(u/lw+.5),bu=bk*lw,db=abs(u-bu);
+    if(bu>e0+.4&&bu<e1-.4){
+      float solid=0.;
+      if(!opp){
+        ivec2 mk=ivec2(rdi(D,7).zw+.5);
+        int i=int(bk);
+        solid=float(((mk.y>>(i-1))&1)!=((mk.y>>i)&1));
+      }
+      if(solid>.5){
+        ln_=smoothstep(.055+aa,.055-aa,abs(db-.105));
+        alb=mix(alb,vec3(.40,.20,.035),ln_*smoothstep(.14,.42,nA.g*.7+nD.r*.35+nC.r*.12)*.9);
+        ln_=0.;
+      } else ln_=smoothstep(w+aa,w-aa,db)*(kd==2&&abs(cz)<34.?1.:dash);
+    }
+    if(kd!=2)ln_=max(ln_,smoothstep(w*1.3+aa,w*1.3-aa,min(abs(u-e0),abs(u-e1))));
+    ln_*=min(1.,.17/(aa*1.2)+.15);
+    if(kd==2&&abs(cz)<20.){
+      // перекрёсток: ни рядов, ни швов; зебра и стоп-линия
+      float ac=abs(cz);
+      ln_*=step(13.4,ac);
+      float in_=step(a0+.15,u)*step(u,a1-.15);
+      ln_=max(ln_,smoothstep(1.7+as,1.7-as,abs(ac-9.6))*smoothstep(.25+aa,.25-aa,abs(fract(u/1.0)-.5))*in_);
+      ln_=max(ln_,smoothstep(.22+as,.22-as,abs(cz+13.1))*in_);
+    }
     wear=smoothstep(.16,.46,nA.g*.7+nD.r*.35+nC.r*.12);
-    mark=ln*wear;
+    mark=ln_*wear;
     alb=mix(alb,vec3(.46,.45,.41),mark*.92);
+    float gut=smoothstep(e1-.3,e1+2.4,u)*.12+(kd==1?.10*smoothstep(1.4,.4,min(u-a0,a1-u)):0.)
+      +(kd==2?.13*smoothstep(1.3,.2,min(u-a0,a1-u)):0.);
     pud=smoothstep(.50,.70,nB.g*.80+(texture(tNoise,vec2(p.x/96.+.13,s/409.6)).g-.5)*.62+trk*.13+(nA.g-.5)*.30
-      +smoothstep(6.9,9.6,X)*.12-.12)*wet;
+      +gut-.12)*wet;
     alb*=mix(1.,.56,wet*(1.-mark*.5));
+    if(kd==2&&u>e0&&u<e1){
+      // люки
+      vec2 mc=vec2(xl-.35,mod(s+hash1(lane+3.)*37.,41.)-20.);
+      float r=length(mc);
+      if(r<.42&&hash2(vec2(floor((s+hash1(lane+3.)*37.)/41.),lane))<.55){
+        float pt=step(.5,fract(mc.x*9.))*step(.5,fract(mc.y*9.));
+        alb=mix(alb,vec3(.040,.038,.036)*(.7+.7*pt),smoothstep(.36,.34,r));
+        alb*=1.-.7*ln(r-.36,.02,aa);
+        pud*=.4;
+        mark*=smoothstep(.34,.38,r);
+      }
+    }
   }
   // износ: заплатки, битумные «змейки», поперечные швы и выбоины
-  float tar=0.;
-  if(X>-7.6&&X<7.6){
+  if(kd!=3&&u>e0-.4&&u<e1+.4){
     float c64=floor(s/64.),ph=hash2(vec2(c64,lane+7.));
-    if(ph<.30){
+    if(ph<(kd==1?.5:.30)){
       float hl=1.4+ph*21.,hw=1.05+.65*fract(ph*97.);
       vec2 pd=abs(vec2(xl-(fract(ph*53.)-.5)*.6+.05*(nA.r-.5),s-(c64+.5)*64.+.12*(nA.g-.5)))-vec2(hw,hl);
       float e=max(pd.x,pd.y);
@@ -117,7 +229,24 @@ void main(){
     alb=mix(alb,vec3(.017,.017,.018),tar*(1.-pud));
     mark*=1.-tar*.8;
   }
-  float soil=1.-road;
+  float soil=1.-road,walk=0.;
+  if(kd==2&&!opp){
+    // тротуар: плитка, гранитный бордюр, заезды на перекрёстках
+    float out_=max(a0-u,u-a1);
+    walk=step(0.,out_)*smoothstep(6.2,6.8,abs(cz));
+    vec2 t=vec2(p.x,s)/vec2(.40,.40),f=abs(fract(t)-.5),id=floor(t);
+    float js=smoothstep(.485-.6*aa,.5,max(f.x,f.y))*sat(1.3-aa*7.);
+    vec3 tile=mix(vec3(.105,.102,.096),vec3(.135,.128,.118),hash2(id))*(.8+.4*nA.g);
+    tile*=1.-.55*js;
+    float kb=smoothstep(.20,.17,out_);
+    tile=mix(tile,vec3(.19,.18,.17)*(.75+.5*nD.a)*(1.-.5*smoothstep(.485,.5,abs(fract(s/1.0)-.5))),kb);
+    alb=mix(alb,tile*mix(1.,.58,wet),walk);
+    pud=mix(pud,smoothstep(.56,.72,nB.g*.7+(nA.g-.5)*.4+.12)*wet*.8,walk);
+    mark*=1.-walk;
+    tar*=1.-walk;
+    road=max(road,max(walk,smoothstep(6.8,6.2,abs(cz))));
+    soil=1.-road;
+  }
   if(uGas.w>.5){
     float gx=smoothstep(14.6,15.0,p.x)*smoothstep(41.,40.6,p.x)*smoothstep(27.,26.6,abs(p.z-uGas.y));
     vec4 g3=texture(tNoise,q/16.);
@@ -132,11 +261,13 @@ void main(){
   if(soil>.01){
     vec4 g1=texture(tNoise,q/4.),g2=texture(tNoise,q/32.);
     vec3 gr=mix(vec3(.030,.034,.017),vec3(.055,.043,.027),g2.g)*(.45+.9*g1.g);
+    if(kd==1)gr=mix(vec3(.072,.068,.060),vec3(.040,.040,.026),smoothstep(.35,.65,g2.g))*(.5+.8*g1.g); // бетонный лоток
+    if(kd==3)gr=mix(vec3(.060,.046,.024),vec3(.040,.034,.016),g2.g)*(.35+.9*g1.g);
     alb=mix(alb,gr,soil);
     pud*=road;
   }
   // свет фонарей с тенями от машин
-  vec3 E=ambient(vec3(0.,1.,0.),vA,vB)*1.7*(1.-.6*und(p));
+  vec3 E=ambient(vec3(0.,1.,0.),A,vB)*1.7*(1.-.6*und(p));
   vec3 LP4[4];
   vec3 LE[4];
   vec3 lc=lampCol(led)*on*330.;
@@ -165,7 +296,7 @@ void main(){
     float cy=cos(b.x),sy=sin(b.x);
     vec2 dl=vec2(d.x*cy+d.y*sy,-d.x*sy+d.y*cy);
     if(abs(dl.y)<a.w+9.){
-      ao*=1.-.93*bx(dl,a.zw-vec2(.04,.10),.34)*mix(1.,.6,bx(dl,a.zw+.2,.4)*0.+0.);
+      ao*=1.-.93*bx(dl,a.zw-vec2(.04,.10),.34);
       if(uCheap<.5)for(int j=0;j<m;j++){
         vec2 o=LP4[j].xz/LP4[j].y;
         o=vec2(o.x*cy+o.y*sy,-o.x*sy+o.y*cy);
@@ -184,24 +315,24 @@ void main(){
   for(int j=0;j<m;j++)E+=LE[j]*sh[j];
   {
     float df=max(p.z+uTun.x,-uTun.y-p.z);
-    if(df>0.&&df<60.)E+=vec3(.62,.44,.235)*.62*(1.-df/sqrt(df*df+33.))*smoothstep(13.,6.,abs(X-1.))*(1.-tun);
+    if(df>0.&&df<60.)E+=vec3(.62,.44,.235)*.62*(1.-df/sqrt(df*df+33.))*smoothstep(13.,6.,abs(u-8.2))*(1.-tun);
   }
   E*=ao;
   E+=pool*mix(1.,.6,wet);
-  vec3 bd=uBeam.xyz-p;
-  float bl=length(bd);
-  vec3 hb=beamE(p);
-  E+=hb*(bd.y/bl+.140*(1.-.35*wet))+shotE(p,vec3(0.,1.,0.))*ao;
+  float bl=length(vH);
+  vec3 hb=beamE(vW);
+  E+=hb*(max(vH.y,0.)/bl+.140*(1.-.35*wet))+shotE(p,vec3(0.,1.,0.))*ao;
   vec3 c=alb*E/PI;
   c+=vec3(1.,.96,.86)*mark*hb*.055*mix(1.,.45,wet); // стеклошарики разметки
   // мокрое отражение: плоское, растянутое по вертикали, как на настоящем асфальте
   vec3 r0=vec3(-v.x,v.y,-v.z);
   float F=.022+.978*pow(1.-sat(v.y),5.);
-  float k=mix(mix(.34,.58,trk)*wet,1.,pud)*road*(1.-mark*.35);
+  float film=kd==3?.10:kd==1?mix(.26,.44,trk):mix(.34,.58,trk);
+  if(walk>.5)film=.40;
+  float k=mix(film*wet,1.,pud)*road*(1.-mark*.35);
   k=mix(k,.72*wet+.12,tar*(1.-pud));
   k=mix(k,.30,tun*(1.-pud));
-  float gz=max(v.y,.012);
-  vec2 sl=(vec2(nD.r,nC.r)-.5)*mix(.085,.012,pud)*mix(.35,1.,near)+(nA.rg-.5)*mix(.030,.006,pud);
+  vec2 sl=(vec2(nD.r,nC.r)-.5)*mix(.085,.012,pud)*mix(.35,1.,near)*bump+(nA.rg-.5)*mix(.030,.006,pud)*bump;
   rough=mix(mix(.30,.21,trk),.055,pud);
   rough=mix(rough,.13,tar*(1.-pud));
   rough=mix(.42,rough,sat(wet*1.4));
@@ -225,7 +356,7 @@ void main(){
     rf=mix(rs,rf,sat(pud*1.15));
     vec3 rr=normalize(r0+vec3(sl.x,0.,sl.y)*vec3(1.,0.,1.)*.8);
     vec3 le=vec3(0.);
-    if(tun>.01)le=env(p,rr,rough,vA,vB)*tun*.8;
+    if(tun>.01)le=env(p,rr,rough,A,vB)*tun*.8;
     c=mix(c,rf+le,sat(F*k*ao));
     c+=le*F*k*.35*ao;
     vec3 ns=normalize(vec3((nD.r-.5)*.10+(nA.r-.5)*.05,1.,(nD.a-.5)*.09*near+(nC.r-.5)*.07)*vec3(mix(1.,.12,pud),1.,
@@ -234,12 +365,12 @@ void main(){
     c+=lampStreaks(p,v,ns,al,on,led)*wet*road*(1.-mark*.25)*mix(.62,1.,pud)*mix(.35,1.,ao);
   } else{
     vec3 rr=normalize(r0+vec3(sl.x,0.,sl.y));
-    c=mix(c,env(p,rr,rough,vA,vB),sat(F*k*ao));
+    c=mix(c,env(p,rr,rough,A,vB),sat(F*k*ao));
     if(road>.01){
       vec3 ns=normalize(vec3((nA.r-.5)*.06+(nC.g-.5)*.05,1.,(nC.r-.5)*.07)*vec3(mix(1.,.2,pud),1.,mix(1.,.2,pud)));
       c+=lampStreaks(p,v,ns,mix(mix(.145,.095,nA.g),.028,pud),on,led)*wet*road*(1.-mark*.25)*mix(.40,.85,pud)*mix(.35,
         1.,ao);
     }
   }
-  outC=vec4(safe(fog(c,vP,vA,vB)),.5);
+  outC=vec4(safe(fog(c,p,dist,A,vB)),.5);
 }`;

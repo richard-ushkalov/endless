@@ -173,6 +173,7 @@ export class Vehicle extends Rigid {
   forces(h, vk) {
     const vs = -this.v.z;
     this.begin(GRAVITY + vk * vs * vs);
+    this.F.z += this.m * GRAVITY * this.surface.slope(-this.p.z); // под горку тянет вперёд
     this.wheelsStep(h);
     this.air();
   }
@@ -335,7 +336,7 @@ export class Vehicle extends Rigid {
           mu *= 1 - 0.5 * d * sat((a - 14) / 26);
         }
       }
-      if (x > 7.75) mu *= 0.72;
+      mu *= this.surface.grip(x, -z);
       const slide = Math.hypot(sx, sy);
       force(out, kx, ky, N, mu, c.peakX, c.peakY, slide);
       if (a < 4 && N > 0) {

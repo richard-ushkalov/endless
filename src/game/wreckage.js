@@ -191,6 +191,7 @@ export class Wreckage {
         bounce,
         disc: wheel ? b.c.R : 0,
       }));
+    d.surface = this.kit.surface;
     d.p.set(...c).applyMatrix4(M);
     d.q.setFromRotationMatrix(M);
     d.sync();
@@ -234,6 +235,7 @@ export class Wreckage {
         N.makeTranslation(-o.c[0], -o.c[1], -o.c[2]),
       );
       o.mesh.matrixWorld.copy(m);
+      this.kit.track.frame(-m.elements[14], o.u.uFr.value);
     }
   }
 }

@@ -1,12 +1,10 @@
 // Скрытый патруль: обычный седан в потоке. Пролетел мимо быстрее 140 — маячок на крыше, сирена и погоня.
 import * as THREE from 'three';
 import { Build } from '../road/build.js';
-import { LANES } from '../road/plan.js';
 import { clamp, damp, sat, hash } from '../rng.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z),
-  OVER = 140 / 3.6,
-  LN = [...LANES, 8.62]; // пятый ряд — обочина
+  OVER = 140 / 3.6;
 const DARK = [
   [0.01, 0.011, 0.013],
   [0.012, 0.02, 0.042],
@@ -199,6 +197,9 @@ export class Cop {
       d = ps - c.s,
       B = tr.block;
     this.gap = d;
+    const road = this.kit.track,
+      LN = [0, 1, 2, 3].map(i => road.laneX(i, c.s)); // пятый ряд — обочина
+    LN.push(road.wallR(c.s) - 1.43);
     const X = o => (o.state === 'loose' ? o.body.p.x : o.x),
       U = o => (o.state === 'loose' ? -o.body.v.z : o.v),
       all = [...tr.cars, tr.parked, tr.ghost, tr.police, tr.work];
@@ -289,7 +290,7 @@ export class Cop {
     };
     for (const o of all) if (o !== c && o.state !== 'off') see(X(o), o.s, U(o), o.L, o.W);
     see(px, ps, pv, p.L, p.W + 0.5);
-    if (B && c.lane === B.lane) see(LANES[B.lane], B.s0 + 4, 0, 4, 2);
+    if (B && c.lane === B.lane) see(LN[B.lane], B.s0 + 4, 0, 4, 2);
     const vm = (c.x > 7.3 ? 0.86 : 1) * (62 - Math.min(21, Math.max(0, this.t - 28) * 0.3)),
       vt =
         p.wreck || tr.stop
@@ -341,13 +342,13 @@ export class Cop {
       if (!q) continue;
       const d = q.s - sc;
       if (d < -70 || d > 540) continue;
-      T.bend(d, bd);
       const up = q.state === 'loose' ? Math.max(0, q.body.p.y - q.body.cy) : 0;
+      T.place(q.x + (q === g ? (r ? 0.36 : -0.36) : -0.28), 1.52 + up, d, bd);
       if (d > -4 && r + b > 0)
         li.push({
-          x: q.x + bd.x + (q === g ? (r ? 0.36 : -0.36) : -0.28),
-          y: 1.52 + up + bd.y,
-          z: -d,
+          x: bd.x,
+          y: bd.y,
+          z: bd.z,
           k: 0,
           r: 980 * r + 25 * b,
           g: 24 * r + 150 * b,

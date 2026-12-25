@@ -1,5 +1,4 @@
 // Счёт: обгоны, серия, множитель, камеры. G — заезд.
-import { LANES } from '../road/plan.js';
 import { clamp, lerp, sat } from '../rng.js';
 
 const NAMES = { 2: 'ВЗЯЛ ДВУХ', 3: 'ВЗЯЛ ТРЁХ', 4: 'ВЗЯЛ ЧЕТЫРЁХ', 5: 'ВЗЯЛ ПЯТЕРЫХ' };
@@ -119,7 +118,7 @@ export function photo(G, dt, run) {
     if (v > 130) {
       G.fines++;
       G.shotT = 0.36;
-      G.shotX = LANES.reduce((a, b) => (Math.abs(b - c.x) < Math.abs(a - c.x) ? b : a));
+      G.shotX = T.laneX(T.nearest(c.x, c.s), c.s);
       G.osd.say('КАМЕРА', `${Math.round(v)} при 110`);
       G.emit('shot');
     }

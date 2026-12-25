@@ -1,7 +1,8 @@
 // Лужи на CPU: та же формула, что рисует их в шейдере дороги, чтобы колесо попадало ровно в видимую воду.
-import { sat, smooth } from '../rng.js';
+import { smooth } from '../rng.js';
+import { KIND } from '../road/plan.js';
 
-export function makePuddles(tex) {
+export function makePuddles(tex, road) {
   const D = tex.image.data,
     N = 256;
   const g = (u, v) => {
@@ -22,19 +23,36 @@ export function makePuddles(tex) {
     );
   };
   return (x, s) => {
-    const X = x < -8.95 ? -17.9 - x : x;
-    if (X > 10.4) return 0;
+    const kind = road.int('KIND', s),
+      ox = road.val('OX', s),
+      opp = x < road.val('BL', s) && x < ox,
+      L0 = road.val('L0', s),
+      lw = opp ? 3.6 : road.val('LW', s),
+      u = opp ? ox - 1.4 - x : x - L0,
+      e0 = opp ? 0 : road.val('EL', s) - L0,
+      e1 = opp ? 14.4 : road.val('ER', s) - L0,
+      a0 = opp ? -1.4 : road.val('AL', s) - L0,
+      a1 = opp ? 17.8 : road.val('AR', s) - L0;
+    if (u > a1 - 0.2 || u < a0 + 0.1) return 0;
     s = ((s % 4096) + 4096) % 4096;
-    const xl = ((((X + 7.2) % 3.6) + 3.6) % 3.6) - 1.8,
-      tr = X > -7.2 && X < 7.2 ? Math.exp(-(((Math.abs(xl) - 0.8) / 0.27) ** 2)) : 0;
+    const xl = (((u % lw) + lw) % lw) - lw / 2,
+      wide = g(x / 64 + 0.37 + s / 512, s / 64 + 0.37),
+      fine = g(x / 8, s / 8) - 0.5;
+    if (kind === KIND.DIRT) {
+      const rut = Math.exp(-(((Math.abs(xl) - 0.82) / 0.36) ** 2));
+      return smooth(0.5, 0.66, rut * 0.42 + wide * 0.62 + fine * 0.3);
+    }
+    const tr = u > e0 && u < e1 ? Math.exp(-(((Math.abs(xl) - 0.8) / 0.27) ** 2)) : 0,
+      edge = Math.min(u - a0, a1 - u);
     return smooth(
       0.5,
       0.7,
-      g(x / 64 + 0.37 + s / 512, s / 64 + 0.37) * 0.8 +
+      wide * 0.8 +
         (g(x / 96 + 0.13, s / 409.6) - 0.5) * 0.62 +
         tr * 0.13 +
-        (g(x / 8, s / 8) - 0.5) * 0.3 +
-        smooth(6.9, 9.6, X) * 0.12 -
+        fine * 0.3 +
+        smooth(e1 - 0.3, e1 + 2.4, u) * 0.12 +
+        (kind === KIND.OLD ? 0.1 * smooth(1.4, 0.4, edge) : kind === KIND.CITY ? 0.13 * smooth(1.3, 0.2, edge) : 0) -
         0.12,
     );
   };

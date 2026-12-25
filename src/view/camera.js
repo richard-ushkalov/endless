@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import { clamp, damp, sat, smooth, noise1, TAU } from '../rng.js';
 import { witness } from './witness.js';
 import { setting } from '../game/settings.js';
+import { SIDE } from '../road/plan.js';
 
 const V = () => new THREE.Vector3(),
-  UP = new THREE.Vector3(0, 1, 0),
   a = V(),
   m = new THREE.Matrix4(),
   dq = new THREE.Quaternion(),
@@ -54,6 +54,20 @@ setting({
     G.leash = v;
   },
 });
+
+/** Стены туннеля и скала у серпантина камеру сквозь себя не пускают */
+function squeeze(T, eye) {
+  T.locate(eye, a);
+  const s = T.s - a.z,
+    tn = T.tunnelAt(s) > 0.5,
+    l = T.int('TL', s),
+    r = T.int('TR', s),
+    lo = tn || l === SIDE.CLIFF || (l === SIDE.MEDIAN && a.y < 1.2) ? T.wallL(s) + 0.3 : -1e3,
+    hi = tn || r === SIDE.CLIFF ? T.wallR(s) - 0.15 : 1e3,
+    x = clamp(a.x, lo, hi),
+    y = tn ? Math.min(a.y, 5.1) : a.y;
+  if (x !== a.x || y !== a.y) T.place(x, y, -a.z, eye);
+}
 
 /** Ставит G.eye и G.q; возвращает { mode, fov, cabin, still } */
 export function aim(G, dt, ds, all) {
@@ -128,17 +142,12 @@ export function aim(G, dt, ds, all) {
     const yaw = G.cy + ly,
       sy = Math.sin(yaw),
       cs = Math.cos(yaw),
-      tn = G.kit.track.tunnelAt(c.s),
       back = sat((Math.abs(ly) - 1.6) / 1.2); // развернулись лицом к машине: целимся в неё саму
     eye.set(G.cx - sy * G.cd, Math.max(0.42, H0 + G.ch - lp * 2.2), cs * G.cd);
-    if (tn > 0.5) {
-      // в туннеле привязь короче стен
-      eye.x = clamp(eye.x, -8.0, 9.9);
-      eye.y = Math.min(eye.y, 5.1);
-    }
+    squeeze(G.kit.track, eye);
     const ahead = 3.1 * (1 - back);
     a.set(c.x + sy * ahead, T0 + G.ch * 0.5 - 0.25 * back, -cs * ahead);
-    q.setFromRotationMatrix(m.lookAt(eye, a, UP));
+    q.setFromRotationMatrix(m.lookAt(eye, a, G.kit.track.up));
     turn(hx * 1.3, hy * 1.3, hr + clamp(c.ay * 0.0028, -0.035, 0.035));
     fov = 45 + 9 * v01;
   } else {
@@ -155,7 +164,7 @@ export function aim(G, dt, ds, all) {
       eye.applyMatrix4(body);
       a.applyMatrix4(body);
     }
-    q.setFromRotationMatrix(m.lookAt(eye, a, UP));
+    q.setFromRotationMatrix(m.lookAt(eye, a, G.kit.track.up));
     fov = g.fov || 40;
   }
   G.quake = S;

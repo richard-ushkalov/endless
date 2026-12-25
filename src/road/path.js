@@ -1,0 +1,454 @@
+// Ось дороги и её поперечник: страницы по 512 м, в каждой на каждый метр — место в пространстве, кривизна, уклон,
+// ряды, стены, свет. Страницы считаются по порядку от начала, поэтому один номер трассы даёт одну дорогу.
+import { lerp, noise1, sat, smooth } from '../rng.js';
+import { SIDE } from './plan.js';
+import { route } from './route.js';
+
+export const PAGE = 512;
+const FIRST = -2; // с какой страницы начинается дорога
+const F64 = ['X', 'Y', 'Z', 'H'];
+const F32 = [
+  ...['K', 'G', 'VK', 'NX', 'NZ', 'UX', 'UY', 'UZ'], // кривизна, уклон, кривизна профиля, вправо и вверх
+  ...['L0', 'LW', 'EL', 'ER', 'AL', 'AR', 'WL', 'WR', 'OX', 'GRIP', 'PACE'], // ряды, краевые линии, асфальт, стены, встречная
+  ...['BL', 'BR', 'KERB'], // край полотна, за которым начинается земля; высота тротуара
+  ...['lamp', 'led', 'fog', 'town', 'wood', 'CITY', 'RYE', 'WATER', 'HILLS'], // настроение и земля вокруг
+];
+const U8 = ['M', 'O', 'KIND', 'TL', 'TR'];
+
+/** Полосы земли: на таком расстоянии от стены взяты высоты */
+export const BANDS = [0, 1.2, 3, 6, 10, 16, 24, 36, 54, 80, 125, 210, 400];
+export const ROWS = PAGE / 4; // высоты земли — через 4 м
+const NB = BANDS.length;
+
+/** Ряд закрывается за Z метров, следующий — через GAP */
+const Z = 80,
+  GAP = 105;
+
+function joint(a, b) {
+  const A = a.shape,
+    B = b.shape,
+    s = b.s0,
+    list = [];
+  if (A !== B) {
+    const same = i => (A.open >> i) & 1 && (B.open >> i) & 1 && ((A.op >> i) & 1) === ((B.op >> i) & 1);
+    const keep = [];
+    for (let i = 0; i < 8; i++) if (same(i)) keep.push(i);
+    const lo = keep[0],
+      hi = keep[keep.length - 1];
+    const shut = [],
+      open = [];
+    for (let i = 0; i < 8; i++) {
+      if ((A.open >> i) & 1 && !same(i)) shut.push(i);
+      if ((B.open >> i) & 1 && !same(i)) open.push(i);
+    }
+    // сначала закрываются крайние, открываются — ближние к тем, что остались
+    const far = i => (i > hi ? i - hi : lo - i);
+    shut.sort((p, q) => far(p) - far(q) || p - q);
+    open.sort((p, q) => far(p) - far(q) || q - p);
+    shut.forEach((i, n) => {
+      const e = s - 50 - GAP * n;
+      list.push({ i, left: i < lo, shut: true, a: e - Z, b: e });
+    });
+    open.forEach((i, n) => {
+      const e = s + 40 + 80 * n;
+      list.push({ i, left: i < lo, shut: false, a: e, b: e + 60 });
+    });
+    return { s, a, b, list, lo, hi };
+  }
+  return { s, a, b, list, lo: 0, hi: 0, same: true };
+}
+
+export class Path {
+  constructor(seed, only) {
+    this.start(seed, only);
+  }
+  start(seed, only = this.only) {
+    this.seed = seed;
+    this.only = only; // 'hw' — одно шоссе, для проверок
+    this.route = route(seed, only);
+    this.sections = [this.route.next().value];
+    this.joints = [null];
+    this.pages = new Map();
+    this.last = FIRST - 1;
+  }
+
+  // ---------- участки
+  /** Номер участка на метре s; недостающие участки достраиваются */
+  section(s) {
+    const L = this.sections;
+    while (L[L.length - 1].s1 <= s + 700) {
+      const q = this.route.next().value;
+      this.joints.push(joint(L[L.length - 1], q));
+      L.push(q);
+    }
+    let a = 0,
+      b = L.length - 1;
+    while (a < b) {
+      const m = (a + b + 1) >> 1;
+      if (L[m].s0 <= s) a = m;
+      else b = m - 1;
+    }
+    return a;
+  }
+  /** Участок на метре s */
+  on(s) {
+    return this.sections[this.section(s)];
+  }
+  /** Отрезок целиком лежит на шоссе, и до стыков с другими участками не ближе m метров */
+  plain(a, b, m = 0) {
+    for (let i = this.section(a - m); i < this.sections.length; i++) {
+      const q = this.sections[i];
+      if (q.type !== 'hw') return false;
+      if (q.s1 > b + m) return true;
+      this.section(b + m);
+    }
+    return false;
+  }
+
+  // ---------- страницы
+  page(n) {
+    if (n < FIRST) n = FIRST;
+    while (this.last < n) this.grow();
+    return this.pages.get(n);
+  }
+  grow() {
+    const n = ++this.last,
+      p = { s0: n * PAGE, land: null };
+    for (const k of F64) p[k] = new Float64Array(PAGE + 1);
+    for (const k of F32) p[k] = new Float32Array(PAGE + 1);
+    for (const k of U8) p[k] = new Uint8Array(PAGE + 1);
+    this.pages.set(n, p);
+    this.axis(p, this.pages.get(n - 1));
+    for (let j = 0; j <= PAGE; j++) this.across(p, j, p.s0 + j);
+  }
+  /** Ось: интеграл кривизны и уклона */
+  axis(p, prev) {
+    let h = 0,
+      x = 0,
+      y = 0,
+      z = 0;
+    if (prev) {
+      h = prev.H[PAGE];
+      x = prev.X[PAGE];
+      y = prev.Y[PAGE];
+      z = prev.Z[PAGE];
+    }
+    for (let j = 0; j <= PAGE; j++) {
+      const s = p.s0 + j,
+        q = this.on(s),
+        k = q.k(s),
+        g = q.g(s);
+      p.X[j] = x;
+      p.Y[j] = y;
+      p.Z[j] = z;
+      p.H[j] = h;
+      p.K[j] = k;
+      p.G[j] = g;
+      const c = Math.cos(h),
+        n = Math.sin(h),
+        l = 1 / Math.hypot(1, g);
+      p.NX[j] = c;
+      p.NZ[j] = n;
+      p.UX[j] = -g * n * l;
+      p.UY[j] = l;
+      p.UZ[j] = g * c * l;
+      const m = s + 0.5,
+        km = this.on(m).k(m),
+        gm = this.on(m).g(m),
+        hm = h + km / 2;
+      p.VK[j] = q.g(s + 0.5) - q.g(s - 0.5);
+      x += Math.sin(hm);
+      z -= Math.cos(hm);
+      y += gm;
+      h += km;
+    }
+  }
+  /** Поперечник: ряды, стены, свет */
+  across(p, j, s) {
+    const i = this.section(s),
+      q = this.sections[i],
+      S = q.shape;
+    let A = S,
+      B = S,
+      t = 0,
+      M = S.open,
+      O = S.op,
+      lo = 31 - Math.clz32(M & -M),
+      hi = 31 - Math.clz32(M),
+      ox = S.opp ? 0 : 1;
+    let J = i > 0 && s < q.s0 + 280 ? this.joints[i] : null;
+    if (q.s1 - s < 360) {
+      this.section(q.s1 + 1);
+      J = this.joints[i + 1];
+    }
+    if (J && !J.same) {
+      const after = s >= J.s,
+        L = [J.lo],
+        R = [J.hi + 1];
+      A = J.a.shape;
+      B = J.b.shape;
+      t = smooth(J.s - 170, J.s + 50, s);
+      M = after ? B.open : A.open;
+      O = after ? B.op : A.op;
+      for (const e of J.list) {
+        if (e.shut === after) continue;
+        const c = e.shut ? smooth(e.a, e.b, s) : 1 - smooth(e.a, e.b, s); // 0 — ряд открыт, 1 — закрыт
+        if (e.shut ? s >= e.a : s < e.b) M &= ~(1 << e.i);
+        if (c < 1) (e.left ? L : R).push(e.left ? e.i + c : e.i + 1 - c);
+      }
+      lo = Math.min(...L);
+      hi = Math.max(...R) - 1;
+      ox = lerp(A.opp ? 0 : 1, B.opp ? 0 : 1, smooth(J.s - 300, J.s + 90, s));
+    }
+    const mix = k => lerp(A[k], B[k], t),
+      L0 = (p.L0[j] = mix('l0')),
+      LW = (p.LW[j] = mix('lw')),
+      EL = (p.EL[j] = L0 + LW * lo),
+      ER = (p.ER[j] = L0 + LW * (hi + 1));
+    p.AL[j] = EL - mix('al');
+    p.AR[j] = ER + mix('ar');
+    p.WL[j] = EL - mix('wl');
+    p.WR[j] = ER + mix('wr');
+    p.OX[j] = p.WL[j] - 1 - 62 * ox * ox;
+    p.BL[j] = Math.min(p.AL[j] - 0.02, p.WL[j] - 0.15);
+    p.BR[j] = Math.max(p.AR[j] + 0.02, p.WR[j] + 0.15);
+    p.KERB[j] = 0.15 * ((S.tl === SIDE.KERB) * smooth(0, 14, s - q.s0) * smooth(0, 14, q.s1 - s));
+    p.GRIP[j] = mix('grip');
+    p.PACE[j] = mix('pace');
+    p.M[j] = M;
+    p.O[j] = O;
+    p.KIND[j] = (t < 0.5 ? A : B).kind;
+    // настроение перетекает плавно, лампы — быстрее
+    const pr = i > 0 ? this.sections[i - 1] : q,
+      w = smooth(0, 160, s - q.s0),
+      wl = smooth(0, 50, s - q.s0);
+    for (const k of ['led', 'fog', 'town', 'wood']) p[k][j] = lerp(pr.amb[k], q.amb[k], w);
+    p.lamp[j] = lerp(pr.amb.lamp, q.amb.lamp, wl);
+    const land = T => (q.type === T ? smooth(0, 60, s - q.s0) * smooth(0, 60, q.s1 - s) : 0);
+    p.CITY[j] = land('avenue');
+    p.RYE[j] = land('field');
+    p.WATER[j] = land('bridge');
+    p.HILLS[j] = land('touge');
+    // стороны: у серпантина склон меняет сторону после каждой шпильки
+    let tl = S.tl,
+      tr = S.tr;
+    if (q.type === 'touge') {
+      const n = Math.sin(p.H[j] - this.course(q));
+      if (n > 0.3) {
+        tl = SIDE.VALLEY;
+        tr = SIDE.CLIFF;
+      } else if (n < -0.3) {
+        tl = SIDE.CLIFF;
+        tr = SIDE.VALLEY;
+      }
+    }
+    p.TL[j] = tl;
+    p.TR[j] = tr;
+  }
+  /** Курс дороги в начале участка: у серпантина это направление спуска */
+  course(q) {
+    return (q.h0 ??= this.val('H', q.s0));
+  }
+
+  // ---------- чтение
+  /** Величина k на метре s, между метрами — по прямой */
+  val(k, s) {
+    const i = Math.floor(s),
+      p = this.page(Math.floor(i / PAGE)),
+      j = i - p.s0,
+      a = p[k];
+    if (j < 0) return a[0];
+    const v = a[j];
+    return v + (a[j + 1] - v) * (s - i);
+  }
+  /** Целые величины: ряды, вид покрытия, стороны */
+  int(k, s) {
+    const i = Math.floor(s),
+      p = this.page(Math.floor(i / PAGE));
+    return p[k][Math.max(0, i - p.s0)];
+  }
+  curv(s) {
+    return this.val('K', s);
+  }
+  vcurv(s) {
+    return this.val('VK', s);
+  }
+  grade(s) {
+    return this.val('G', s);
+  }
+  at(s, k) {
+    return this.val(k, s);
+  }
+  /** Середина ряда i */
+  laneX(i, s) {
+    return this.val('L0', s) + (i + 0.5) * this.val('LW', s);
+  }
+  /** Открыт ли ряд: 1 — попутный, −1 — встречный, 0 — ряда нет */
+  lane(i, s) {
+    if (i < 0 || i > 7) return 0;
+    const b = 1 << i;
+    return this.int('M', s) & b ? (this.int('O', s) & b ? -1 : 1) : 0;
+  }
+  /** Попутные ряды на метре s */
+  lanes(s) {
+    const m = this.int('M', s) & ~this.int('O', s),
+      o = [];
+    for (let i = 0; i < 8; i++) if ((m >> i) & 1) o.push(i);
+    return o;
+  }
+  /** Ближайший попутный ряд к месту x */
+  nearest(x, s) {
+    let b = 2,
+      d = 1e9;
+    for (const i of this.lanes(s)) {
+      const q = Math.abs(this.laneX(i, s) - x);
+      if (q < d) {
+        d = q;
+        b = i;
+      }
+    }
+    return b;
+  }
+  wallL(s) {
+    return this.val('WL', s);
+  }
+  wallR(s) {
+    return this.val('WR', s);
+  }
+
+  // ---------- земля вокруг
+  /** Высоты земли по обе стороны: строка на каждые 4 м, в ней NB пар «расстояние от оси, высота» слева и справа */
+  land(n, rows = 1e9) {
+    const p = this.page(n);
+    if (p.rows > ROWS) return p.land;
+    if (!p.land) {
+      p.land = new Float32Array((ROWS + 1) * NB * 4);
+      p.rows = 0;
+    }
+    for (let k = 0; k < rows && p.rows <= ROWS; k++, p.rows++) this.relief(p.land, p.rows * NB * 4, p.s0 + p.rows * 4);
+    return p.land;
+  }
+  /** Дорога строится заранее, понемногу каждый кадр: иначе раз в 512 м кадр бы дёргался */
+  ahead(s) {
+    const n = Math.floor(s / PAGE);
+    if (this.last < n + 1) this.grow();
+    else this.land(n, 5);
+  }
+  relief(D, o, s) {
+    const q = this.on(s),
+      hills = this.val('HILLS', s),
+      BL = this.val('BL', s),
+      BR = this.val('BR', s),
+      kerb = this.val('KERB', s),
+      ox = this.val('OX', s),
+      px = this.val('X', s),
+      py = this.val('Y', s),
+      pz = this.val('Z', s),
+      nx = this.val('NX', s),
+      nz = this.val('NZ', s),
+      near = [];
+    let cr = 400,
+      cl = 400;
+    if (q.type === 'touge' || q.type === 'field') {
+      // срединная линия между ветвями: земля каждой ветви кончается там, где ближе уже другая
+      for (let d = 6; d < 620; d += 6)
+        for (const g of [-1, 1]) {
+          const u = s + d * g;
+          if (u < -1000) continue;
+          const dx = this.val('X', u) - px,
+            dz = this.val('Z', u) - pz,
+            l2 = dx * dx + dz * dz,
+            a = dx * nx + dz * nz;
+          if (l2 > 260 * 260) continue;
+          near.push(dx, dz, this.val('Y', u) - py, d);
+          if (a > 0.2) cr = Math.min(cr, l2 / (2 * a));
+          else if (a < -0.2) cl = Math.min(cl, l2 / (-2 * a));
+        }
+    }
+    const tl = this.int('TL', s),
+      tr = this.int('TR', s),
+      wtr = this.val('WATER', s),
+      city = this.val('CITY', s),
+      rye = this.val('RYE', s),
+      opp = ox > BL - 40;
+    for (let side = 0; side < 2; side++) {
+      const c = side ? cr : cl,
+        e = side ? BR : opp ? ox - 19.6 : BL,
+        sg = side ? 1 : -1,
+        type = side ? tr : tl,
+        room = Math.max(0.3, c - Math.abs(e));
+      for (let b = 0; b < NB; b++) {
+        const w = room < 399 ? Math.min(BANDS[b], room * (b / (NB - 1)) ** 1.6) : BANDS[b],
+          x = e + sg * w,
+          i = o + (side * NB + b) * 2,
+          wx = px + nx * x,
+          wz = pz + nz * x,
+          rough = noise1(wx / 23 + noise1(wz / 31, 5), this.seed + 11) * 0.6 + noise1(wz / 17, this.seed + 12) * 0.4;
+        let y =
+          kerb -
+          0.25 * smooth(0, 1.6, w) -
+          0.8 * smooth(1, 8, w) -
+          0.3 * smooth(20, 200, w) +
+          0.25 * rough * smooth(3, 12, w);
+        if (hills > 0) {
+          let sw = 1 / Math.max(1, Math.abs(x) - 4) ** 2.4,
+            sy = 0;
+          const tw = sw,
+            lx = nx * x,
+            lz = nz * x;
+          let all = tw;
+          for (let j = 0; j < near.length; j += 4) {
+            const d = Math.hypot(near[j] - lx, near[j + 1] - lz);
+            if (d > 150) continue;
+            const v = 1 / Math.max(1, d - 4) ** 2.4;
+            all += v;
+            sy += v * near[j + 2];
+          }
+          const t = w / room,
+            face = type === SIDE.CLIFF ? 5.5 * smooth(0.0, 5, w) + 0.32 * w : -(1.4 * smooth(0, 4, w) + 0.3 * w);
+          const h =
+            sy / all +
+            face * (1 - t) +
+            (type === SIDE.CLIFF ? 1.5 * smooth(0, 0.02, w) : 0) * (1 - t) +
+            2.2 * rough * smooth(4, 16, w) * (1 - t * t);
+          y = lerp(y, h, hills);
+        }
+        if (rye > 0) y = lerp(y, 0.12 * rough * smooth(0, 6, w) + (rough * 5.5 + 1.5) * smooth(18, 160, w), rye);
+        if (city > 0) y = lerp(y, 0.15, city);
+        if (wtr > 0) y = lerp(y, -16 - (py - this.val('Y', q.s0)), smooth(0.05, 0.6, wtr) * smooth(0, 1, w));
+        D[i] = x;
+        D[i + 1] = y;
+      }
+    }
+  }
+  /** Высота земли в точке x, s — туда ставятся деревья и столбы */
+  ground(x, s) {
+    const r = Math.floor(s / 4),
+      n = Math.floor(r / ROWS),
+      D = this.land(Math.max(FIRST, n)),
+      j = Math.max(0, r - Math.max(FIRST, n) * ROWS),
+      f = sat(s / 4 - r),
+      g = o => {
+        const k = o * NB * 4 + (x > 0 ? NB * 2 : 0),
+          a = Math.abs(x);
+        for (let b = 1; b < NB; b++) {
+          const x1 = Math.abs(D[k + b * 2]);
+          if (a <= x1 || b === NB - 1) {
+            const x0 = Math.abs(D[k + b * 2 - 2]),
+              t = sat((a - x0) / Math.max(1e-3, x1 - x0));
+            return lerp(D[k + b * 2 - 1], D[k + b * 2 + 1], t);
+          }
+        }
+        return 0;
+      };
+    return lerp(g(j), g(j + 1), f);
+  }
+  /** Сколько места сбоку от оси до соседней ветви дороги */
+  room(side, s) {
+    const r = Math.floor(s / 4),
+      n = Math.max(FIRST, Math.floor(r / ROWS)),
+      D = this.land(n),
+      j = Math.max(0, r - n * ROWS);
+    return Math.abs(D[j * NB * 4 + (side > 0 ? NB * 2 : 0) + (NB - 1) * 2]);
+  }
+}

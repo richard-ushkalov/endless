@@ -1,229 +1,173 @@
-// Дорога: кривизна, уклон, участки (свет, туннели, туман) и текстура изгиба для шейдеров.
+// Дорога для картинки: текстура, по которой шейдеры ставят каждую точку мира на своё место, и то же самое на CPU.
 import * as THREE from 'three';
-import { noise1, hash, smooth, sat, lerp } from '../rng.js';
-import { LAMP_P } from './plan.js';
+import { lerp } from '../rng.js';
+import { PAGE, BANDS } from './path.js';
+import { Road } from './road.js';
 
-const N = 256,
-  D0 = -160,
-  STEP = 4;
-
-// Участки: город под натрием, светодиоды, лес без фонарей, туннель, туман.
-const KINDS = {
-  city: { lamp: 1, led: 0, fog: 1 / 420, town: 1, wood: 0.15 },
-  led: { lamp: 1, led: 1, fog: 1 / 520, town: 0.8, wood: 0.2 },
-  forest: { lamp: 0, led: 0, fog: 1 / 300, town: 0, wood: 1 },
-  mist: { lamp: 1, led: 0, fog: 1 / 105, town: 0.2, wood: 0.8 },
-  half: { lamp: 0.55, led: 0, fog: 1 / 340, town: 0.35, wood: 0.7 },
+export const RN = 1280; // сколько метров дороги видят шейдеры
+export const BACK = 200; // из них позади
+const ROW = {
+  P: 0, // место оси; w — курс относительно машины
+  R: 1, // вправо; w — кривизна
+  U: 2, // вверх от полотна; w — уклон
+  A: 3, // край рядов, ширина ряда, фонари, туннель
+  B: 4, // холодный свет, туман, город, лес
+  C: 5, // дымка, накопленная от камеры
+  W: 6, // край асфальта и стены: слева, справа, слева, справа
+  E: 7, // краевые линии и маски рядов
+  S: 8, // покрытие, стороны, встречное полотно
+  L: 9, // земля вокруг: город, поле, вода, горы
+  K: 10, // край полотна слева и справа, высота тротуара
 };
-const ORDER = ['city', 'led', 'half', 'forest', 'mist'];
+const ROWS = 11,
+  NB = BANDS.length,
+  LAND = RN / 4 + 1;
 const HZ0 = [0.003, 0.0034, 0.0042],
   HZ1 = [0.0135, 0.0096, 0.0066],
   SOD = [1, 0.55, 0.205],
   LED = [0.74 * 0.92, 0.9 * 0.92, 0.92]; // те же цвета, что fogCol и lampCol в glsl.js
+const near = (data, w, h, format) => {
+  const t = new THREE.DataTexture(data, w, h, format, THREE.FloatType);
+  t.minFilter = t.magFilter = THREE.NearestFilter;
+  return t;
+};
 
-export class Track {
-  constructor(seed) {
-    this.data = new Float32Array(N * 3 * 4); // строки: изгиб, свойства участка, дымка на пути от камеры
-    this.tex = new THREE.DataTexture(this.data, N, 3, THREE.RGBAFormat, THREE.FloatType);
-    this.tex.minFilter = this.tex.magFilter = THREE.NearestFilter;
-    this.reset(seed);
+export class Track extends Road {
+  constructor(seed, only) {
+    super(seed, only);
+    this.data = new Float32Array(RN * ROWS * 4);
+    this.tex = near(this.data, RN, ROWS, THREE.RGBAFormat);
+    this.relData = new Float32Array(LAND * NB * 4);
+    this.rel = near(this.relData, NB * 2, LAND, THREE.RGFormat);
+    this.rd = new THREE.Vector4(BACK, 0, 0, 0); // сдвиг строки, сдвиг земли, путь по модулю 16 м, курс
+    this.up = new THREE.Vector3(0, 1, 0); // настоящий верх в осях машины
+    this.tun = [1e6, 1e6];
+    this.first = null;
   }
   reset(seed) {
-    this.seed = seed;
-    this.sections = [];
-    this.tunnels = [];
-    let s = -400,
-      i = 0,
-      prev = 'city';
-    this.sections.push({ s0: -1e9, kind: 'city' });
-    // первые километры всегда одинаковые по настроению: фонари, чтобы разъездиться
-    s = 2100 + hash(seed, 1) * 500;
-    while (s < 400000) {
-      let k;
-      do {
-        k = ORDER[(hash(seed, 7, i++) * ORDER.length) | 0];
-      } while (k === prev);
-      this.sections.push({ s0: s, kind: k });
-      prev = k;
-      s += 1300 + hash(seed, 8, i) * 1700;
-    }
-    let t = 3300 + hash(seed, 21) * 900;
-    i = 0;
-    while (t < 400000) {
-      const L = 420 + hash(seed, 22, i) * 520;
-      this.tunnels.push([t, t + L]);
-      t += L + 4200 + hash(seed, 23, i++) * 4200;
-    }
-    this.tun = [1e9, 1e9];
-    this.near = {};
+    this.start(seed);
+    this.first = null;
   }
-  // кривизна 1/м, ~R 900 м в самых крутых местах
-  curv(s) {
-    const a = smooth(150, 700, s);
-    return a * (0.0008 * noise1(s / 420, this.seed + 1) + 0.00045 * noise1(s / 170, this.seed + 2));
-  }
-  vcurv(s) {
-    return smooth(100, 600, s) * (0.00016 * noise1(s / 330, this.seed + 3) + 0.00008 * noise1(s / 140, this.seed + 4));
-  }
-  section(s) {
-    // бинарный поиск
-    let a = 0,
-      b = this.sections.length - 1;
-    while (a < b) {
-      const m = (a + b + 1) >> 1;
-      if (this.sections[m].s0 <= s) a = m;
-      else b = m - 1;
-    }
-    return a;
-  }
-  at(s, k) {
-    // плавный переход между участками
-    const i = this.section(s),
-      c = KINDS[this.sections[i].kind][k];
-    if (i === 0) return c;
-    const p = KINDS[this.sections[i - 1].kind][k],
-      t = smooth(0, k === 'lamp' ? 50 : 160, s - this.sections[i].s0);
-    return lerp(p, c, t);
-  }
-  tunnelAt(s) {
-    for (const t of this.tunnels) {
-      if (s < t[0] - 1) return 0;
-      if (s < t[1]) return 1;
-    }
-    return 0;
-  }
-  inTunnel(s) {
-    let b = -1e9;
-    for (const t of this.tunnels) {
-      if (t[0] - s > 200) break;
-      b = Math.max(b, Math.min(s - t[0], t[1] - s));
-    }
-    return b;
-  } // метры внутрь от ближайшего портала, снаружи меньше нуля
-  camSign(k) {
-    return k * 1900 + (hash(this.seed, 52, k) - 0.5) * 760;
-  } // знак «фотовидеофиксация»
-  camGate(k) {
-    const s = this.camSign(k),
-      g = Math.floor((s + 240) / LAMP_P) * LAMP_P + 8;
-    return s > 200 && !this.nearBridge(g, 24) && !this.tunnelAt(s) && !this.tunnelAt(g - 30) && !this.tunnelAt(g + 30)
-      ? g
-      : 0;
-  } // рамка с камерами через 240 м после знака
-  nextCam(s) {
-    for (let k = Math.floor((s - 700) / 1900); ; k++) {
-      const g = this.camGate(k);
-      if (g > s) return g;
-    }
-  }
-  clear(a, b) {
-    for (const t of this.tunnels) if (t[0] < b && t[1] > a) return false;
-    return true;
-  } // нет туннеля на отрезке
-  work(k) {
-    const h = i => hash(this.seed, 91 + i, k),
-      L = 190 + h(1) * 110;
-    let s = 2900 + k * 5400 + h(0) * 900;
-    for (let i = 0; i < 4; i++, s += 520) if (this.clear(s - 420, s + L + 120)) return [s, s + L, h(2) < 0.7 ? 3 : 0];
-    return null;
-  } // ремонт: начало, конец, закрытая полоса
-  nextWork(s) {
-    for (let k = Math.max(0, Math.floor((s - 5200) / 5400)); ; k++) {
-      const w = this.work(k);
-      if (w && w[1] > s - 60) return w;
-    }
-  }
-  over(j) {
-    return Math.round((j * 3100 + (hash(this.seed, 61, j) - 0.5) * 1550 - 8) / 16) * 16 + 8;
-  } // путепровод — посередине между мачтами
-  bridge(j) {
-    const s = this.over(j);
-    return s > 700 && this.clear(s - 80, s + 80) ? s : 0;
-  }
-  nearBridge(s, r) {
-    const j = Math.round(s / 3100);
-    for (let i = j - 1; i <= j + 1; i++) {
-      const b = this.bridge(i);
-      if (b && Math.abs(b - s) < r) return b;
-    }
-    return 0;
-  }
-  gas(k) {
-    const s = 1250 + k * 4700 + hash(this.seed, 95, k) * 1500,
-      j = Math.round(s / 3100);
-    if (Math.min(Math.abs(this.over(j) - s), Math.abs(this.over(j - 1) - s), Math.abs(this.over(j + 1) - s)) < 70)
-      return 0;
-    if (this.at(s, 'town') < 0.12 || !this.clear(s - 90, s + 90)) return 0;
-    for (let j = Math.max(0, k - 1); j < k + 2; j++) {
-      const w = this.work(j);
-      if (w && w[0] - 240 < s && w[1] + 80 > s) return 0;
-    }
-    return s;
-  } // заправка справа
-  nearGas(s, r) {
-    const k = Math.floor((s - 1250) / 4700);
-    for (let j = Math.max(0, k - 1); j <= k + 1; j++) {
-      const g = this.gas(j);
-      if (g && Math.abs(g - s) < r) return g;
-    }
-    return 0;
-  }
-  nextTunnel(s) {
-    for (const t of this.tunnels) if (t[1] > s - 200) return t;
-    return null;
-  }
-  // Изгиб относительно камеры: двойной интеграл кривизны вперёд и назад.
+
+  /** Подготовить всё, что видно с метра s */
   update(s) {
-    const d = this.data,
-      o = N * 4;
-    let x = 0,
-      hx = 0,
-      y = 0,
-      hy = 0;
-    const i0 = -D0 / STEP;
-    const put = (i, dd) => {
-      const q = s + dd,
-        j = i * 4,
-        tn = this.tunnelAt(q);
-      d[j] = x;
-      d[j + 1] = y;
-      d[j + 2] = this.at(q, 'lamp') * (1 - tn);
-      d[j + 3] = tn;
-      d[o + j] = this.at(q, 'led');
-      d[o + j + 1] = this.at(q, 'fog');
-      d[o + j + 2] = this.at(q, 'town');
-      d[o + j + 3] = this.at(q, 'wood');
-    };
-    put(i0, 0);
-    for (let i = i0 + 1; i < N; i++) {
-      const m = s + D0 + (i - 0.5) * STEP;
-      hx += this.curv(m) * STEP;
-      hy += this.vcurv(m) * STEP;
-      x += hx * STEP;
-      y += hy * STEP;
-      put(i, D0 + i * STEP);
+    const i0 = Math.floor(s) - BACK,
+      f = s - Math.floor(s);
+    this.s = s;
+    this.ahead(s + 1130);
+    this.rd.x = BACK + f;
+    this.rd.z = ((s % 16) + 16) % 16;
+    if (this.first !== i0) {
+      this.fixed(i0);
+      this.first = i0;
     }
-    x = y = hx = hy = 0;
-    for (let i = i0 - 1; i >= 0; i--) {
-      const m = s + D0 + (i + 0.5) * STEP;
-      hx -= this.curv(m) * STEP;
-      hy -= this.vcurv(m) * STEP;
-      x -= hx * STEP;
-      y -= hy * STEP;
-      put(i, D0 + i * STEP);
-    }
-    this.haze(i0);
+    this.axisRows(s, i0);
+    this.haze();
     this.tex.needsUpdate = true;
     const t = this.nextTunnel(s);
     this.tun = t ? [t[0] - s, t[1] - s] : [1e6, 1e6];
   }
-  // Дымка копится вдоль луча: сначала та, что вокруг камеры, потом дальняя. Иначе дома города светятся посреди тёмного леса.
-  haze(i0) {
+  /** Строки, которые не зависят от машины: пересчитываются раз в метр */
+  fixed(i0) {
+    const d = this.data;
+    for (let i = 0; i < RN; i++) {
+      const m = i0 + i,
+        n = Math.floor(m / PAGE),
+        p = this.page(n),
+        j = Math.max(0, m - p.s0),
+        tn = this.tunnelAt(m),
+        put = (r, a, b, c, e) => {
+          const o = (r * RN + i) * 4;
+          d[o] = a;
+          d[o + 1] = b;
+          d[o + 2] = c;
+          d[o + 3] = e;
+        };
+      put(ROW.A, p.L0[j], p.LW[j], p.lamp[j] * (1 - tn), tn);
+      put(ROW.B, p.led[j], p.fog[j], p.town[j], p.wood[j]);
+      put(ROW.W, p.AL[j], p.AR[j], p.WL[j], p.WR[j]);
+      put(ROW.E, p.EL[j], p.ER[j], p.M[j], p.O[j]);
+      put(ROW.S, p.KIND[j], p.TL[j], p.TR[j], p.OX[j]);
+      put(ROW.L, p.CITY[j], p.RYE[j], p.WATER[j], p.HILLS[j]);
+      put(ROW.K, p.BL[j], p.BR[j], p.KERB[j], 0);
+    }
+    const r0 = Math.floor(i0 / 4);
+    if (r0 !== this.r0) {
+      this.r0 = r0;
+      for (let r = 0; r < LAND; r++) {
+        const q = r0 + r,
+          n = Math.floor((q * 4) / PAGE),
+          D = this.land(Math.max(-2, n)),
+          j = Math.max(0, q - Math.max(-2, n) * (PAGE / 4));
+        this.relData.set(D.subarray(j * NB * 4, (j + 1) * NB * 4), r * NB * 4);
+      }
+      this.rel.needsUpdate = true;
+    }
+    this.rd.y = i0 - r0 * 4;
+  }
+  /** Ось дороги в осях машины: x вправо, y вверх от полотна, z назад */
+  axisRows(s, i0) {
     const d = this.data,
-      o = N * 4,
-      h = N * 8,
-      col = (i, c) => {
-        const lamp = d[i * 4 + 2],
+      h = this.val('H', s),
+      g = this.val('G', s),
+      l = 1 / Math.hypot(1, g),
+      cg = l,
+      sg = g * l,
+      ch = Math.cos(h),
+      sh = Math.sin(h),
+      ox = this.val('X', s),
+      oy = this.val('Y', s),
+      oz = this.val('Z', s);
+    // столбцы рамки: вправо R, вверх U, назад B
+    const Rx = ch,
+      Rz = sh,
+      Bx = -sh * cg,
+      By = -sg,
+      Bz = ch * cg,
+      Ux = -sg * sh,
+      Uy = cg,
+      Uz = sg * ch;
+    this.rd.w = Math.atan2(sh, ch);
+    this.up.set(0, Uy, By);
+    for (let i = 0; i < RN; i++) {
+      const m = i0 + i,
+        p = this.page(Math.floor(m / PAGE)),
+        j = Math.max(0, m - p.s0),
+        x = p.X[j] - ox,
+        y = p.Y[j] - oy,
+        z = p.Z[j] - oz;
+      let o = i * 4;
+      d[o] = x * Rx + z * Rz;
+      d[o + 1] = x * Ux + y * Uy + z * Uz;
+      d[o + 2] = x * Bx + y * By + z * Bz;
+      d[o + 3] = p.H[j] - h;
+      const nx = p.NX[j],
+        nz = p.NZ[j];
+      o += RN * 4;
+      d[o] = nx * Rx + nz * Rz;
+      d[o + 1] = nx * Ux + nz * Uz;
+      d[o + 2] = nx * Bx + nz * Bz;
+      d[o + 3] = p.K[j];
+      const ux = p.UX[j],
+        uy = p.UY[j],
+        uz = p.UZ[j];
+      o += RN * 4;
+      d[o] = ux * Rx + uz * Rz;
+      d[o + 1] = ux * Ux + uy * Uy + uz * Uz;
+      d[o + 2] = ux * Bx + uy * By + uz * Bz;
+      d[o + 3] = p.G[j];
+    }
+  }
+  /** Дымка копится вдоль луча: сначала та, что вокруг камеры, потом дальняя. Иначе дома города светятся посреди тёмного леса */
+  haze() {
+    const d = this.data,
+      a = RN * 4 * ROW.A,
+      o = RN * 4 * ROW.B,
+      h = RN * 4 * ROW.C,
+      STEP = 4,
+      c = [0, 0, 0],
+      col = i => {
+        const lamp = d[a + i * 4 + 2],
           led = d[o + i * 4],
           fg = d[o + i * 4 + 1],
           town = d[o + i * 4 + 2],
@@ -231,50 +175,89 @@ export class Track {
         for (let k = 0; k < 3; k++) c[k] = lerp(HZ0[k], HZ1[k], town) + lerp(SOD[k], LED[k], led) * L;
         return fg;
       };
-    const c = [0, 0, 0];
+    const fill = (i, n, v) => {
+      for (let q = 0; q < n; q++) d.set(v, h + (i + q) * 4);
+    };
+    const i0 = BACK;
     for (const dir of [1, -1]) {
       let tau = 0,
         T = 1;
-      const a = [0, 0, 0];
-      {
-        const b = col(i0, c),
-          j = h + i0 * 4;
-        d[j] = c[0];
-        d[j + 1] = c[1];
-        d[j + 2] = c[2];
-        d[j + 3] = b;
-      }
-      for (let i = i0 + dir, n = 1; i >= 0 && i < N; i += dir, n++) {
-        tau += col(i, c) * STEP;
+      const A = [0, 0, 0],
+        b = col(i0);
+      if (dir > 0) fill(i0, STEP, [c[0], c[1], c[2], b]);
+      for (let i = i0 + dir * STEP, n = 1; i >= 0 && i < RN; i += dir * STEP, n++) {
+        tau += col(i) * STEP;
         const T1 = Math.exp(-tau),
           w = T - T1,
-          j = h + i * 4,
-          q = 1 / (1 - T1);
-        for (let k = 0; k < 3; k++) {
-          a[k] += c[k] * w;
-          d[j + k] = a[k] * q;
-        }
-        d[j + 3] = tau / (n * STEP);
+          q = 1 / Math.max(1e-6, 1 - T1);
+        for (let k = 0; k < 3; k++) A[k] += c[k] * w;
+        fill(i, STEP, [A[0] * q, A[1] * q, A[2] * q, tau / (n * STEP)]);
         T = T1;
       }
     }
   }
-  bend(dist, out) {
-    // то же, что в шейдере, для источников света на CPU
-    const t = Math.min(Math.max((dist - D0) / STEP, 0), N - 1.001),
+
+  // ---------- то же, что в шейдере, для CPU: d — метры от машины вдоль дороги
+  row(d, r, ch) {
+    const t = Math.min(Math.max(d + this.rd.x, 0), RN - 1.001),
       i = t | 0,
-      f = t - i,
-      d = this.data;
-    out.x = lerp(d[i * 4], d[i * 4 + 4], f);
-    out.y = lerp(d[i * 4 + 1], d[i * 4 + 5], f);
+      o = (r * RN + i) * 4 + ch,
+      a = this.data[o];
+    return a + (this.data[o + 4] - a) * (t - i);
+  }
+  /** Точка дороги (x поперёк, y над полотном, d вдоль) в осях машины */
+  place(x, y, d, out) {
+    out.x = this.row(d, 0, 0) + this.row(d, 1, 0) * x + this.row(d, 2, 0) * y;
+    out.y = this.row(d, 0, 1) + this.row(d, 1, 1) * x + this.row(d, 2, 1) * y;
+    out.z = this.row(d, 0, 2) + this.row(d, 1, 2) * x + this.row(d, 2, 2) * y;
     return out;
   }
-  sample(dist, row, ch) {
-    const t = Math.min(Math.max((dist - D0) / STEP, 0), N - 1.001),
-      i = t | 0,
-      f = t - i,
-      d = this.data,
-      o = row * N * 4 + ch;
-    return lerp(d[o + i * 4], d[o + i * 4 + 4], f);
+  /** Матрица, которая переносит предмет из координат дороги (x, y, −d) на настоящее место, не изгибая его */
+  frame(d, m) {
+    const g = (r, c) => this.row(d, r, c),
+      rx = g(1, 0),
+      ry = g(1, 1),
+      rz = g(1, 2),
+      ux = g(2, 0),
+      uy = g(2, 1),
+      uz = g(2, 2),
+      bx = ry * uz - rz * uy,
+      by = rz * ux - rx * uz,
+      bz = rx * uy - ry * ux;
+    return m.set(rx, ux, bx, g(0, 0) + bx * d, ry, uy, by, g(0, 1) + by * d, rz, uz, bz, g(0, 2) + bz * d, 0, 0, 0, 1);
+  }
+  /** Обратно: где на дороге точка p из пространства. Верно рядом с машиной, где дорога ещё не сделала петлю */
+  locate(p, out) {
+    let d = -p.z;
+    const g = (r, c) => this.row(d, r, c);
+    for (let k = 0; k < 4; k++) {
+      const x = p.x - g(0, 0),
+        y = p.y - g(0, 1),
+        z = p.z - g(0, 2),
+        rx = g(1, 0),
+        ry = g(1, 1),
+        rz = g(1, 2),
+        ux = g(2, 0),
+        uy = g(2, 1),
+        uz = g(2, 2),
+        a = x * rx + y * ry + z * rz;
+      out.set(a, x * ux + y * uy + z * uz, -d);
+      const back = x * (ry * uz - rz * uy) + y * (rz * ux - rx * uz) + z * (rx * uy - ry * ux);
+      d -= back / Math.max(0.35, 1 - g(1, 3) * a);
+    }
+    out.z = -d;
+    return out;
+  }
+  lampNear(d) {
+    return this.row(d, ROW.A, 2);
+  }
+  tunNear(d) {
+    return this.row(d, ROW.A, 3);
+  }
+  ledNear(d) {
+    return this.row(d, ROW.B, 0);
+  }
+  fogNear(d) {
+    return this.row(d, ROW.B, 1);
   }
 }

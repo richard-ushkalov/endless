@@ -1,0 +1,119 @@
+// Шейдер земли по сторонам дороги: обочина и трава, скала над серпантином, поле, вода под мостом, улицы города.
+import { VERT, STAND, FRAG } from '../../draw/glsl.js';
+import { ANCHOR } from './road.js';
+
+export const landVS =
+  VERT +
+  STAND +
+  ANCHOR +
+  /* glsl */ `
+uniform sampler2D tRel;
+in vec4 aS;
+out vec3 vP,vN;
+out vec4 vA,vB,vL;
+out float vD; // метры от края полотна
+vec2 rel(int k,float d){
+  float r=clamp((d+uRd.x+uRd.y)*.25,0.,319.99);
+  int i=int(r);
+  return mix(texelFetch(tRel,ivec2(k,i),0).xy,texelFetch(tRel,ivec2(k,i+1),0).xy,r-float(i));
+}
+void main(){
+  float d=line(position.z,aS.z);
+  int k=int(position.x+.5),side=k>=13?1:0,lo=side*13,hi=lo+12;
+  vec2 q=rel(k,d),l=rel(max(k-1,lo),d),r=rel(min(k+1,hi),d),a=rel(k,d+3.),b=rel(k,d-3.);
+  vec4 K=rd(d,10);
+  if(aS.y>.5&&abs(q.x-(side==1?K.y:K.x))<2.)q=vec2(side==1?K.y-.02:K.x+.02,K.z-.02); // первый столбец — ровно край полотна
+  vec3 t1=vec3(r-l,0.)*(side==1?1.:-1.),t2=vec3(a-b,-6.);
+  t1.x=max(abs(t1.x),1e-3);
+  if(side==0)t1.y=-t1.y;
+  vN=normalize(cross(vec3(t1.x,side==1?r.y-l.y:l.y-r.y,0.),t2));
+  if(vN.y<0.)vN=-vN;
+  vec3 p=vec3(q,-d);
+  vP=p;
+  vD=abs(q.x-(side==1?K.y:K.x));
+  vA=rd(d,3);
+  vA.w=0.;
+  vB=rd(d,4);
+  vL=rd(d,9);
+  gl_Position=stand(p);
+}`;
+export const landFS =
+  FRAG +
+  /* glsl */ `
+in vec3 vP,vN;
+in vec4 vA,vB,vL;
+in float vD;
+uniform vec4 uCross;
+void main(){
+  vec3 n=normalize(vN),v=vV;
+  float dist=length(v),s=uS-vP.z,D=-vP.z;
+  v/=dist;
+  vec2 q=vec2(vP.x,s);
+  vec4 g1=texture(tNoise,q/4.),g2=texture(tNoise,q/32.),g3=texture(tNoise,q/1.3);
+  vec3 alb=mix(vec3(.030,.034,.017),vec3(.058,.045,.028),g2.g)*(.40+.7*g1.g+.45*g3.r);
+  float rough=.95,wet=0.,steep=smoothstep(.86,.62,n.y)*vL.w;
+  vec3 em=vec3(0.),nn=normalize(n+vec3(g1.r-.5,0.,g3.g-.5)*.8);
+  if(steep>.01){
+    // скала: пласты, трещины, потёки воды и сетка от камнепада
+    vec2 w=vec2(s,vP.y*1.6+.25*vP.x);
+    vec4 r1=texture(tNoise,w/9.),r2=texture(tNoise,w/2.6+.3),r3=texture(tNoise,vec2(s*.42,vP.y*.05));
+    float strata=.5+.5*sin(vP.y*3.4+r1.g*7.+s*.12);
+    vec3 rock=mix(vec3(.062,.058,.053),vec3(.105,.096,.085),strata*.6+r2.g*.4)*(.45+.9*r1.g);
+    rock*=1.-.6*smoothstep(.72,.92,r2.b);
+    rock=mix(rock,vec3(.030,.040,.016)*(.5+r2.r),smoothstep(.50,.72,r1.r)*.8);
+    float drip=smoothstep(.50,.85,r3.r);
+    rock*=1.-.45*drip;
+    float net=max(smoothstep(.46,.49,abs(fract((w.x+w.y)*1.6)-.5)),smoothstep(.46,.49,abs(fract((w.x-w.y)*1.6)-.5)));
+    rock=mix(rock,vec3(.10,.10,.105),net*smoothstep(40.,12.,dist)*.6);
+    alb=mix(alb,rock,steep);
+    nn=normalize(mix(nn,normalize(n+vec3(r2.r-.5,(r1.r-.5)*.8,r2.g-.5)*1.1),steep));
+    rough=mix(.95,mix(.62,.30,drip),steep);
+    wet=steep*uWet;
+  }
+  if(vL.y>.01){
+    // земля под рожью: борозды и стерня
+    float row=.5+.5*sin(vP.x*8.2+.6*g2.g);
+    vec3 so=mix(vec3(.040,.030,.018),vec3(.105,.080,.036),row*.5+.5*g1.r)*(.5+.6*g3.r);
+    alb=mix(alb,so,vL.y);
+  }
+  if(vL.x>.01){
+    // двор между домами: асфальт поперечных улиц и плитка
+    float k=clamp(floor((D-uCross.x)/max(uCross.y,1.)+.5),0.,floor((uCross.z-uCross.x)/max(uCross.y,1.)+.5)),
+      cz=uCross.y>0.?abs(D-uCross.x-k*uCross.y):1e3;
+    vec3 as_=vec3(.058)*(.7+.6*g1.g);
+    float dash=smoothstep(.10,.06,abs(cz))*step(.5,fract(vP.x/6.))*step(3.,vD);
+    as_=mix(as_,vec3(.40),dash);
+    vec3 tl=vec3(.095,.092,.086)*(.7+.5*g1.g);
+    alb=mix(alb,mix(tl,as_,smoothstep(6.6,6.2,cz)),vL.x);
+    nn=normalize(mix(nn,vec3((g1.r-.5)*.05,1.,(g3.g-.5)*.05),vL.x));
+    rough=mix(rough,.30,vL.x);
+    wet=max(wet,vL.x*uWet);
+  }
+  float sea=smoothstep(.3,.7,vL.z)*smoothstep(-5.,-9.,vP.y);
+  if(sea>.01){
+    vec2 w=q+vec2(uTime*.7,uTime*.35);
+    vec3 r1=texture(tNoise,w/21.).rgb-.5,r2=texture(tNoise,(q-uTime*vec2(.5,.8))/6.3).rgb-.5;
+    nn=normalize(mix(nn,vec3((r1.x+r2.x*.8)*.22,1.,(r1.y+r2.y*.8)*.22),sea));
+    alb=mix(alb,vec3(.006,.008,.009),sea);
+    rough=mix(rough,.12,sea);
+    wet=max(wet,sea);
+  }
+  Lit L;
+  L.d=vec3(0.);
+  L.s=vec3(0.);
+  lamps(vP,nn,v,max(rough,.2),vA.z,vB.x,L);
+  vec3 bd=normalize(vH),hb=beamE(vW);
+  vec3 E=L.d+ambient(nn,vA,vB)*1.7+hb*max(dot(nn,bd)*.9+.1,0.)+shotE(vP,nn);
+  vec3 c=alb*E/PI*mix(1.,.62,wet);
+  if(wet>.01){
+    vec3 r=reflect(-v,nn);
+    float F=.02+.98*pow(1.-sat(dot(nn,v)),5.);
+    r.y=abs(r.y);
+    vec3 e=env(vP,r,rough,vA,vB);
+    if(sea>.01)e+=vB.z*vec3(.050,.034,.020)*smoothstep(.20,.02,r.y); // огни города тянутся по воде
+    c+=(e*F+L.s*.05)*wet;
+    vec3 h=normalize(bd+v);
+    c+=hb*.10*pow(max(dot(nn,h),0.),60.)*wet;
+  }
+  outC=vec4(safe(fog(c+em,vP,dist,vA,vB)),.5);
+}`;

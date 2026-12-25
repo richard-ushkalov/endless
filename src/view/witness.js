@@ -3,15 +3,16 @@
 import * as THREE from 'three';
 import { clamp, damp, lerp, sat, smooth, noise1 } from '../rng.js';
 
-const UP = new THREE.Vector3(0, 1, 0),
-  a = new THREE.Vector3(),
+const a = new THREE.Vector3(),
   m = new THREE.Matrix4(),
   dq = new THREE.Quaternion(),
   e3 = new THREE.Euler(0, 0, 0, 'YXZ');
 
 export function witness(G, dt, all) {
   const c = G.car,
+    T = G.kit.track,
     sc = c.s,
+    lim = (x, s, a, b) => clamp(x, T.wallL(s) + a, T.wallR(s) - b), // от стены до стены
     X = c.x,
     Y = c.p.y,
     va = Math.max(0, c.vS),
@@ -23,8 +24,8 @@ export function witness(G, dt, all) {
   // 1 — камера в чьей-то машине, 2 — обзор закрыт; t — через сколько секунд
   const busy = (x, y, s, t = 0) => {
     const j = t * Math.max(0.4, 1 - 0.28 * t),
-      sx = clamp(X + wx * j, -7.4, 9.2),
-      ss = sc + va * j;
+      ss = sc + va * j,
+      sx = lim(X + wx * j, ss, 0.9, 0.85);
     if (Math.hypot(x - sx, s - ss) < 3.1) {
       top = 2.6;
       return 1;
@@ -68,7 +69,7 @@ export function witness(G, dt, all) {
       [!right, -9],
     ]) {
       for (const y of [1.35, 3.4]) {
-        const x = sd ? 9.4 : -7.9;
+        const x = sd ? Math.min(T.wallR(sc + d) - 0.65, 14) : Math.max(T.wallL(sc + d) + 0.4, -14);
         let k = i * 0.14 + (y > 2 ? 0.9 : 0);
         for (const [t, g] of [
           [0, 2],
@@ -125,15 +126,15 @@ export function witness(G, dt, all) {
     }
     const an = o.a0 + o.o * 0.16,
       d = lerp(o.d0, 5.6, smooth(0, 5, o.o));
-    o.x = clamp(X + Math.sin(an) * d, -8.0, 9.9);
     o.s = sc + Math.cos(an) * d;
+    o.x = lim(X + Math.sin(an) * d, o.s, 0.3, 0.15);
     o.y = lerp(o.y0, 1.75, smooth(0, 4, o.o));
   }
   const nz = (f, i) => noise1(G.t * f, i + 400),
     S = G.shake;
-  eye.set(o.x, o.y + o.up, -(o.s - sc));
+  T.place(o.x, o.y + o.up, o.s - sc, eye);
   a.set(X, Y + 0.15, 0);
-  q.setFromRotationMatrix(m.lookAt(eye, a, UP));
+  q.setFromRotationMatrix(m.lookAt(eye, a, T.up));
   const D = eye.distanceTo(a);
   G.witK = clamp((D * D) / 144, 0.13, 1);
   q.multiply(

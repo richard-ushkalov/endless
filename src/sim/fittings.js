@@ -2,7 +2,6 @@
 // крепление. Проём повело — замок не держит, дверь распахивается и дальше живёт как маятник на петле.
 import { Vector3, Vector4 } from 'three';
 import { clamp, sat, hash } from '../rng.js';
-import { WALL_L, WALL_R } from '../road/plan.js';
 
 export const PART = {
   HOOD: 1,
@@ -402,7 +401,8 @@ export class Fittings {
       tipX = d.hx + d.s * s * d.l,
       tipZ = d.hz + c * d.l - this.body.cz,
       X = this.body.p.x + e[0] * tipX + e[6] * tipZ;
-    if (X > WALL_R || X < WALL_L) {
+    const S = this.body.surface;
+    if (X > S.right(this.body.s) || X < S.left(this.body.s)) {
       if (Math.abs(U) > 9 && d.a > 0.35) this.drop(d, d.id, 'wall');
       else {
         d.a = Math.max(0, d.a - 3 * dt);

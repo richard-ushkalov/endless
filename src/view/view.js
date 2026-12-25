@@ -1,7 +1,7 @@
 // Подача кадра: из состояния игры собираются матрицы, свет, частицы и настройки «камеры на груди».
 import { flicker } from '../draw/lamps.js';
 import * as THREE from 'three';
-import { clamp, damp, sat, noise1 } from '../rng.js';
+import { clamp, damp, sat } from '../rng.js';
 import { BAG } from '../cabin/bag.js';
 import { PART } from '../draw/assets.js';
 import { aim, CHASE, WITNESS } from './camera.js';
@@ -35,15 +35,16 @@ export function present(G, dt) {
   sh.uTun.value.set(T.tun[0], T.tun[1]);
   W.update(T, sc);
   W.wear(k.surface, sc);
-  const lit = T.sample(0, 0, 2),
-    tn = T.sample(0, 0, 3),
-    led = T.sample(0, 1, 0),
-    fog = T.sample(0, 1, 1);
-  G.rain = clamp(0.72 + 0.42 * noise1(sc / 1500, G.seed + 9), 0.25, 1);
+  const lit = T.lampNear(0),
+    tn = T.tunNear(0),
+    led = T.ledNear(0),
+    fog = T.fogNear(0);
+  G.rain = clamp(T.rainAt(sc), 0.25, 1);
   bridge(G, ds, sc);
   const rain = G.rain * (1 - tn) * (1 - G.und);
   hero(G, sc, t, wreck);
-  tr.draw(sc, ds, T.curv(sc));
+  tr.draw(sc, ds);
+  for (const v of k.views) if (v.mesh.visible) T.frame(-v.mesh.matrix.elements[14], v.u.uFr.value);
   G.parts.draw(sc);
   if (ds > 0) G.sc = Math.max(0, G.sc - ds);
   const all = tr.all.filter(o => o.state !== 'off').sort((p, q) => Math.abs(p.s - sc) - Math.abs(q.s - sc));

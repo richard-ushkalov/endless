@@ -1,31 +1,55 @@
 // Общие куски GLSL: изгиб дороги, фонари, фары, небо, туман.
+const ROAD = /* glsl */ `
+uniform sampler2D tRoad;
+uniform vec4 uRd; // сдвиг строки, сдвиг земли, путь по модулю 16 м, курс по компасу
+uniform float uMirror;
+vec4 rd(float d,int r){
+  float t=clamp(d+uRd.x,0.,1278.99);
+  int i=int(t);
+  return mix(texelFetch(tRoad,ivec2(i,r),0),texelFetch(tRoad,ivec2(i+1,r),0),t-float(i));
+}
+// целые величины между метрами не смешиваются
+vec4 rdi(float d,int r){ return texelFetch(tRoad,ivec2(int(clamp(d+uRd.x+.5,0.,1279.)),r),0); }
+`;
+/**
+ * Вершинный пролог. Мир живёт в координатах дороги: x поперёк, y над полотном, z = −путь от машины.
+ * stand() ставит точку на настоящее место и готовит всё, что нужно свету: взгляд и свою фару в осях дороги.
+ */
 export const VERT = /* glsl */ `
 precision highp float;
 precision highp int;
 precision highp sampler2D;
-uniform sampler2D tBend;
-uniform float uMirror;
-vec4 bendRow(float d, int r){
-  float t=clamp((d+160.)*.25,0.,254.99);
-  int i=int(t);
-  return mix(texelFetch(tBend,ivec2(i,r),0),texelFetch(tBend,ivec2(i+1,r),0),fract(t));
-}
-// прямой мир -> изогнутый -> экран. uMirror=-1 рисует отражение в плоскости дороги
+${ROAD}
+uniform vec3 uCam;
+uniform vec4 uBeam;
+vec3 place(vec3 w){ return rd(-w.z,0).xyz+rd(-w.z,1).xyz*w.x+rd(-w.z,2).xyz*w.y; }
+vec4 screen(vec3 q){ return projectionMatrix*viewMatrix*vec4(q,1.); }
+// uMirror=-1 рисует отражение в плоскости дороги
 vec4 toClip(vec3 w){
-  vec2 b=bendRow(-w.z,0).xy;
-  vec4 c=projectionMatrix*viewMatrix*vec4(w.x+b.x,w.y*uMirror+b.y,w.z,1.);
+  vec4 c=screen(place(vec3(w.x,w.y*uMirror,w.z)));
   c.y*=uMirror;
   return c;
 }
+`;
+export const STAND = /* glsl */ `
+out vec3 vW,vV,vH; // место в пространстве; к камере и к своей фаре — в осях дороги
+vec4 standIn(vec3 w,vec3 P,vec3 R,vec3 U){
+  vec3 B=cross(R,U),q=P+R*w.x+U*w.y,m=P+R*w.x+U*(w.y*uMirror),e=uCam-m,h=uBeam.xyz-q;
+  vW=q;
+  vV=vec3(dot(e,R),dot(e,U)*uMirror,dot(e,B));
+  vH=vec3(dot(h,R),dot(h,U),dot(h,B));
+  vec4 c=screen(m);
+  c.y*=uMirror;
+  return c;
+}
+vec4 stand(vec3 w){ return standIn(w,rd(-w.z,0).xyz,rd(-w.z,1).xyz,rd(-w.z,2).xyz); }
 `;
 
 /** Свет, небо и туман — без выходов, чтобы годилось и вершинным шейдерам */
 export const LIGHT = /* glsl */ `
 uniform sampler2D tNoise, tLamp;
-uniform vec3 uCam;
 uniform float uS, uTime, uWet;
 uniform vec2 uRes, uTun;
-uniform vec4 uBeam;
 uniform vec3 uBeamI;
 uniform float uFlash,uFill;
 uniform vec4 uShot;
@@ -41,21 +65,6 @@ float hash2(vec2 p){
   q+=dot(q,q.yzx+33.33);
   return fract((q.x+q.y)*q.z);
 }
-vec4 secA(float d){
-  float t=clamp((d+160.)*.25,0.,254.99);
-  int i=int(t);
-  return mix(texelFetch(tBend,ivec2(i,0),0),texelFetch(tBend,ivec2(i+1,0),0),fract(t));
-}
-vec4 secB(float d){
-  float t=clamp((d+160.)*.25,0.,254.99);
-  int i=int(t);
-  return mix(texelFetch(tBend,ivec2(i,1),0),texelFetch(tBend,ivec2(i+1,1),0),fract(t));
-}
-vec4 secC(float d){
-  float t=clamp((d+160.)*.25,0.,254.99);
-  int i=int(t);
-  return mix(texelFetch(tBend,ivec2(i,2),0),texelFetch(tBend,ivec2(i+1,2),0),fract(t));
-} // цвет и плотность дымки, накопленные от камеры до места
 vec3 lampCol(float led){ return mix(vec3(1.,.55,.205),vec3(.74,.90,1.)*.92,led); }
 // каждый фонарь живёт своей жизнью: часть не горит, часть мигает
 float lampOn(float k){ return texelFetch(tLamp,ivec2(int(mod(k+.5,256.)),0),0).r; }
@@ -73,18 +82,20 @@ vec3 sky(vec3 d,float town){
   vec3 hor=mix(vec3(.0030,.0034,.0042),vec3(.0215,.0145,.0095),town),
     zen=mix(vec3(.0011,.0013,.0017),vec3(.0056,.0047,.0045),town);
   vec3 c=mix(zen,hor,exp(-h*4.2));
-  vec2 q=d.xz/(d.y+.16);
+  float ch=cos(uRd.w),sh=sin(uRd.w);
+  vec2 q=vec2(d.x*ch-d.z*sh,d.x*sh+d.z*ch)/(d.y+.16);
   float n=texture(tNoise,q*.035+uTime*.0004).g*.65+texture(tNoise,q*.11-uTime*.0006).g*.35;
   return c*(.45+1.15*n);
 }
 
 float smithV(float nl,float nv,float a2){ return .5/(nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2)+1e-4); }
+float farRow=1.; // есть ли третий ряд светильников, над встречным полотном
 vec3 lampStreaks(vec3 p,vec3 v,vec3 n,float al,float on,float led){
   if(on<.01)return vec3(0.);
   float s=uS-p.z,a2=al*al,nv=max(dot(n,v),.004),k0=floor(s/LP),dir=v.z>=0.?1.:-1.,side=smoothstep(.88,.45,abs(v.z));
   vec3 c=vec3(0.); // при взгляде поперёк дороги нужен и фонарь за точкой, иначе блик обрезан посередине кадра
   for(int j=-1;j<7;j++)for(int f=0;f<3;f++){
-    if(j<0&&side<.01)continue;
+    if((j<0&&side<.01)||(f==2&&farRow<.5))continue;
     float off=f==1?.5:0.,k=k0+(dir>0.?float(j)+(f==1?0.:1.):-float(j));
     if(f==1&&j==0&&(s-(k+.5)*LP)*dir>LP*.5)continue;
     vec3 l=vec3(f==0?-5.5:f==1?8.7:-12.3,10.4,uS-(k+off)*LP)-p;
@@ -143,7 +154,7 @@ vec3 envLamps(vec3 p,vec3 r,float rough,float on,float led){
   float ka=floor(s/LP+.5),kb=floor(s/LP);
   float za=s-ka*LP,zb=s-(kb+.5)*LP,sx=w+.16,sz=w+.42;
   float a=exp(-sq((h.x+5.5)/sx)-sq(za/sz))*lampOn(ka*2.),b=exp(-sq((h.x-8.7)/sx)-sq(zb/sz))*lampOn(kb*2.+1.),
-    c=exp(-sq((h.x+12.3)/sx)-sq(za/sz));
+    c=farRow*exp(-sq((h.x+12.3)/sx)-sq(za/sz));
   return lampCol(led)*on*(a+b+c)*30.*(.16*.42)/(sx*sz)*exp(-t*.006);
 }
 // окружение для отражений: небо, фонари, тёмный край с огнями, мокрая дорога снизу, потолок туннеля
@@ -152,7 +163,7 @@ vec3 env(vec3 p,vec3 r,float rough,vec4 A,vec4 B){
   float on=A.z,tn=A.w;
   if(r.y>0.){
     c=sky(r,B.z)*1.3;
-    float az=atan(r.x,-r.z);
+    float az=atan(r.x,-r.z)+uRd.w;
     float ridge=.035+.10*texture(tNoise,vec2(az*.7,.13)).g+.03*texture(tNoise,vec2(az*4.,.4)).r;
     float blk=smoothstep(ridge+.03+rough*.4,ridge-.02-rough*.4,r.y);
     vec3 w=mix(vec3(.002),vec3(.045,.028,.014)*step(.62,texture(tNoise,vec2(az*9.,r.y*22.)).r),B.z*(1.-rough));
@@ -201,6 +212,7 @@ float beamPattern(vec3 p,out float reach){
   float hi=exp(-sq(a/.17)-sq((e-.004)/.055))*2.6+exp(-sq(a/.4)-sq(e/.14))*.35;
   return (lo+hi*uBeamI.y)*uBeamI.x;
 }
+// p — место в пространстве, а не на дороге: свет фар летит прямо и в повороте
 vec3 beamE(vec3 p){
   float r2;
   float b=beamPattern(p,r2);
@@ -226,9 +238,10 @@ vec3 ambient(vec3 n,vec4 A,vec4 B){
 vec3 fogCol(vec4 A,vec4 B){
   return mix(vec3(.0030,.0034,.0042),vec3(.0135,.0096,.0066),B.z)+lampCol(B.x)*.0070*A.z*(1.+B.y*60.);
 }
-vec3 fog(vec3 c,vec3 p,vec4 A,vec4 B){
-  vec4 C=secC(-p.z);
-  float d=length(p-uCam),t=exp(-d*C.a*(1.-A.w*.6));
+// d — расстояние до камеры; цвет и плотность дымки накоплены вдоль дороги от камеры до места
+vec3 fog(vec3 c,vec3 p,float d,vec4 A,vec4 B){
+  vec4 C=rd(-p.z,5);
+  float t=exp(-d*C.a*(1.-A.w*.6));
   vec3 f=C.rgb;
   f=mix(f,vec3(.11,.080,.044),A.w*.8);
   return mix(f,c,t)+uFlash*vec3(.7,.8,1.)*(1.-t);
@@ -239,8 +252,10 @@ precision highp float;
 precision highp int;
 precision highp sampler2D;
 layout(location=0) out vec4 outC;
-uniform sampler2D tBend;
-uniform float uMirror;
+in vec3 vW,vV,vH;
+uniform vec3 uCam;
+uniform vec4 uBeam;
+${ROAD}
 ${LIGHT}`;
 
 // шум, который без шва повторяется: R — ценностный, G — fbm, B — гребни, A — белый

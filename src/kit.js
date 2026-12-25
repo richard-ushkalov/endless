@@ -62,7 +62,9 @@ export async function makeKit(canvas, seed) {
   const track = new Track(seed),
     F = v => ({ value: v });
   const shared = {
-    tBend: F(track.tex),
+    tRoad: F(track.tex),
+    tRel: F(track.rel),
+    uRd: F(track.rd),
     tNoise: F(makeNoise(THREE)),
     tLamp: F(lampTable()),
     uCam: F(new THREE.Vector3()),
@@ -92,7 +94,7 @@ export async function makeKit(canvas, seed) {
       views: [],
       decal: decalAtlas(),
       surface: new Surface(track),
-      pud: makePuddles(shared.tNoise.value),
+      pud: makePuddles(shared.tNoise.value, track),
     };
   const sign = signAtlas(),
     tree = treeAtlas();

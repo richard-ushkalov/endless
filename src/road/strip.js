@@ -1,64 +1,104 @@
-// Полосы вдоль дороги: поперечный профиль вытягивается на всю видимую длину. Здесь же холм над туннелем.
+// Полосы вдоль дороги: поперечный профиль вытягивается на всю видимую длину. Точка профиля привязана к стене,
+// краю асфальта или оси, поэтому одна полоса годится и для шоссе, и для серпантина. Здесь же холм над туннелем.
 import * as THREE from 'three';
 
-const zLines = (() => {
-  const z = [150, 90, 60, 40, 28, 20, 14, 9, 5, 2];
-  let q = 0,
-    st = 1;
-  while (q > -864) {
-    z.push(q);
-    st = Math.max(1, Math.min(14, -q * 0.045));
-    q -= st;
-  }
-  z.push(-864);
-  return z;
+/** К чему привязана точка профиля по ширине */
+export const TO = { AXIS: 0, WALL_L: 1, WALL_R: 2, EDGE_L: 3, EDGE_R: 4, MIX: 5, OPP: 6, BRIM_L: 7, BRIM_R: 8 };
+export const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+/** Линии поперёк дороги: [метры вперёд, шаг]. Шаг — степень двойки: линия стоит на метрах, кратных шагу, и не ползёт */
+const LINES = (() => {
+  const o = [];
+  for (let d = -176; d < -64; d += 16) o.push([d, 16]);
+  for (let d = -64; d < -32; d += 8) o.push([d, 8]);
+  for (let d = -32; d < -12; d += 4) o.push([d, 4]);
+  for (let d = -12; d < -4; d += 2) o.push([d, 2]);
+  for (let d = -4; d < 40; d += 1) o.push([d, 1]);
+  for (let d = 40; d < 110; d += 2) o.push([d, 2]);
+  for (let d = 112; d < 260; d += 4) o.push([d, 4]);
+  for (let d = 264; d < 480; d += 8) o.push([d, 8]);
+  for (let d = 480; d <= 880; d += 16) o.push([d, 16]);
+  return o;
 })();
 
-export function strip(profile, dir = 1) {
-  // profile: [x,y,nx,ny,r,g,b,kind]; грани между соседними точками
-  const pos = [],
-    nrm = [],
-    col = [],
+function mesh(n, put, dir, skip) {
+  const at = { position: [], normal: [], col: [], uv: [], aS: [] },
     idx = [];
-  const n = profile.length;
-  for (const z of zLines)
-    for (const p of profile) {
-      pos.push(p[0], p[1], z);
-      nrm.push(p[2], p[3], 0);
-      col.push(p[4], p[5], p[6], p[7]);
-    }
-  for (let a = 0; a < zLines.length - 1; a++)
+  for (const [d, st] of LINES) for (let k = 0; k < n; k++) put(at, k, d, st);
+  for (let a = 0; a < LINES.length - 1; a++)
     for (let k = 0; k < n - 1; k++) {
-      if (profile[k][8]) continue;
+      if (skip?.(k)) continue;
       const i = a * n + k;
       dir > 0 ? idx.push(i, i + 1, i + n, i + 1, i + n + 1, i + n) : idx.push(i, i + n, i + 1, i + 1, i + n, i + n + 1);
     }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-  g.setAttribute('col', new THREE.Float32BufferAttribute(col, 4));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
+  const g = new THREE.BufferGeometry(),
+    size = { position: 3, normal: 3, col: 4, uv: 2, aS: 4 };
+  for (const k in at) if (at[k].length) g.setAttribute(k, new THREE.Float32BufferAttribute(at[k], size[k]));
   g.setIndex(idx);
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
   return g;
 }
-export const flat = pts => {
-  const o = [];
-  for (let k = 0; k < pts.length - 1; k++) {
-    const a = pts[k],
-      b = pts[k + 1],
-      dx = b[0] - a[0],
-      dy = b[1] - a[1],
-      l = Math.hypot(dx, dy) || 1,
-      n = [-dy / l, dx / l],
-      c = a[2];
-    o.push([a[0], a[1], n[0], n[1], ...c], [b[0], b[1], n[0], n[1], ...c, 1]);
-  }
-  o[o.length - 1][8] = 1;
-  return o;
-};
 
-export const V = (x, y, z) => new THREE.Vector3(x, y, z);
+/**
+ * Профиль — точки [x, y, [r, g, b, вид поверхности], к чему привязан x]. Между соседними точками — грань со своей
+ * нормалью. sides — при каких сторонах дороги полоса есть (маска SIDE); где её нет, она уходит под землю.
+ */
+export function strip(points, { to = TO.AXIS, sides = 0, dir = 1, kerb = 0 } = {}) {
+  const v = [];
+  for (let k = 0; k < points.length - 1; k++) {
+    const [x0, y0, c, w0 = to] = points[k],
+      [x1, y1, , w1 = to] = points[k + 1],
+      dx = x1 - x0,
+      dy = y1 - y0,
+      l = Math.hypot(dx, dy) || 1,
+      n = [-dy / l, dx / l];
+    v.push({ x: x0, y: y0, c, w: w0, n }, { x: x1, y: y1, c, w: w1, n, end: true });
+  }
+  return mesh(
+    v.length,
+    (at, k, d, st) => {
+      const { x, y, c, w, n } = v[k];
+      at.position.push(x, y, -d);
+      at.normal.push(n[0], n[1], 0);
+      at.col.push(...c);
+      at.uv.push(0, 0);
+      at.aS.push(w, sides, st, kerb);
+    },
+    dir,
+    k => v[k].end,
+  );
+}
+/** Полотно: точки без разрывов, вид поверхности решает шейдер */
+export function sheet(points) {
+  return mesh(
+    points.length,
+    (at, k, d, st) => {
+      const [x, y, to, opp = 0, kerb = 0] = points[k];
+      at.position.push(x, y, -d);
+      at.normal.push(0, 1, 0);
+      at.col.push(1, 1, 1, opp);
+      at.uv.push(0, 0);
+      at.aS.push(to, 0, st, kerb);
+    },
+    1,
+  );
+}
+/** Земля по сторонам: высоты берутся из текстуры, здесь только номера столбцов */
+export function relief(bands) {
+  const n = bands;
+  return [0, 1].map(side =>
+    mesh(
+      n,
+      (at, k, d, st) => {
+        at.position.push(side * n + (side ? k : n - 1 - k), 0, -d);
+        at.normal.push(0, 1, 0);
+        at.aS.push(side ? 1 : -1, k === 0 ? 1 : 0, st, 0);
+      },
+      1,
+    ),
+  );
+}
+
 export const sst = (a, b, x) => {
   x = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return x * x * (3 - 2 * x);

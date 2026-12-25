@@ -12,7 +12,6 @@ import { advance, near } from '../sim/arena.js';
 import { packWreck, unpackWreck, oldDents } from './save.js';
 import { points, photo, zero } from './score.js';
 import { BAG } from '../cabin/bag.js';
-import { LANES } from '../road/plan.js';
 import { clamp, damp, sat, seedToText } from '../rng.js';
 import { Osd } from '../ui/osd.js';
 
@@ -100,7 +99,7 @@ export class Game {
     this.seed = seed;
     k.track.reset(seed);
     this.code = seedToText(seed);
-    c.start(LANES[1], 0, menu ? 25 : 27);
+    c.start(k.track.laneX(1, 0), 0, menu ? 25 : 27);
     this.tr.reset(seed);
     this.tr.fill(c, true);
     this.tr.stop = false;
@@ -158,9 +157,16 @@ export class Game {
       g = t.ghost,
       p = t.police;
     if (!b || b.seed !== this.seed || b.dist < 400) return;
-    const parked = { v: 0, state: 'parked', lane: 9, tl: 9, min: 9, seen: true };
+    const parked = { v: 0, state: 'parked', dir: 1, lane: 9, tl: 9, min: 9, seen: true };
     t.setType(g, 'hero', 1);
-    Object.assign(g, parked, { s: b.dist, x: 8.75, yaw: b.yaw || 0.2, haz: 0, hurt: true, dim: 0 });
+    Object.assign(g, parked, {
+      s: b.dist,
+      x: this.kit.track.wallR(b.dist) - 1.3,
+      yaw: b.yaw || 0.2,
+      haz: 0,
+      hurt: true,
+      dim: 0,
+    });
     g.body = new Vehicle(t.chassis('hero'), 8);
     g.fit = new Fittings(g.body, this.kit.models.hero.meta);
     g.fit.on = (kind, o) => this.broke(g, kind, o);
@@ -174,7 +180,7 @@ export class Game {
     g.view.u.uHeadOn.value = 0;
     t.setType(p, 'sedan', 12);
     p.view.livery(2, 0.56, 0.57, 0.58);
-    Object.assign(p, parked, { s: b.dist - 13, x: 8.85, yaw: -0.05, haz: 1 });
+    Object.assign(p, parked, { s: b.dist - 13, x: this.kit.track.wallR(b.dist - 13) - 1.2, yaw: -0.05, haz: 1 });
   }
   begin() {
     this.state = 'run';
@@ -215,8 +221,8 @@ export class Game {
     else {
       Object.assign(i, NOTHING);
       if (this.busted) {
-        const l = LANES.reduce((a, b) => (Math.abs(b - c.x) < Math.abs(a - c.x) ? b : a));
-        i.steer = clamp((l - c.x) * 0.16 - c.psi * 1.2, -0.4, 0.4);
+        const T = this.kit.track;
+        i.steer = clamp((T.laneX(T.nearest(c.x, c.s), c.s) - c.x) * 0.16 - c.psi * 1.2, -0.4, 0.4);
         i.brk = c.vx > 0.3 ? 0.5 : 0;
       }
     }
@@ -240,7 +246,7 @@ export class Game {
     this.ctl.horn = this.hornT > 0;
     this.meet(dt);
     c.control(dt, this.inp, kappa, tn);
-    tr.minds(dt, kappa);
+    tr.minds(dt);
     const loose = tr.all.filter(o => o.state === 'loose' && Math.abs(o.body.s - c.s) < 320);
     advance(
       [{ body: c, kappa, vk: T.vcurv(c.s) }, ...loose.map(o => ({ body: o.body, kappa: T.curv(o.body.s), vk: 0 }))],
@@ -323,7 +329,9 @@ export class Game {
     // автопилот для заставки: едет ровно и сам обгоняет
     const c = this.car,
       i = this.inp,
-      B = this.tr.block;
+      T = this.kit.track,
+      B = this.tr.block,
+      open = L => T.lane(L, c.s) === 1 && T.lane(L, c.s + 160) === 1;
     let g = 200,
       v = 40;
     const free = L => {
@@ -334,20 +342,21 @@ export class Game {
     };
     for (const o of this.tr.cars) {
       const d = o.s - c.s;
-      if (o.state !== 'off' && d > 0 && Math.abs(o.x - LANES[this.pl]) < 2.3 && d < g) {
+      if (o.state !== 'off' && d > 0 && Math.abs(o.x - T.laneX(this.pl, c.s)) < 2.3 && d < g) {
         g = d;
         v = o.v;
       }
     }
-    if ((g < 36 || (B && this.pl === B.lane && c.s > B.s0 - 380 && c.s < B.s0)) && this.t - this.plT > 1.6)
-      for (const L of [this.pl - 1, this.pl + 1])
-        if (L >= 0 && L < 4 && free(L)) {
+    const shut = !open(this.pl);
+    if (shut || ((g < 36 || (B && this.pl === B.lane && c.s > B.s0 - 380 && c.s < B.s0)) && this.t - this.plT > 1.6))
+      for (const L of this.pl < 2 ? [this.pl + 1, this.pl - 1] : [this.pl - 1, this.pl + 1])
+        if (open(L) && (shut || free(L))) {
           this.pl = L;
           this.plT = this.t;
           break;
         }
-    i.steer = clamp((LANES[this.pl] - c.x) * 0.1 - c.psi * 1.6, -0.35, 0.35);
-    const want = g < 30 ? Math.min(31, v) : 31;
+    i.steer = clamp((T.laneX(this.pl, c.s) - c.x) * 0.1 - c.psi * 1.6, -0.35, 0.35);
+    const want = Math.min(31, g < 30 ? v : 99, this.tr.flow.bends({ s: c.s, dir: 1, big: false, bold: 0.9 }));
     i.thr = c.vx < want ? 0.55 : 0;
     i.brk = c.vx > want + 3 ? 0.35 : 0;
     i.hb = 0;
@@ -402,8 +411,10 @@ export class Game {
     c.gust = this.state === 'run' ? g : 0;
     const t = sp * this.rain * dry;
     this.spray = damp(this.spray, t, t > this.spray ? 4.5 : 1.0, dt);
-    const on = x => Math.abs(Math.abs(x) - 7.46) < 0.2,
-      r = c.vx > 5 && (on(c.x + 0.78) || on(c.x - 0.78)) ? 1 : 0;
+    const el = T.val('EL', c.s) - 0.26,
+      er = T.val('ER', c.s) + 0.26,
+      on = x => Math.abs(x - el) < 0.2 || Math.abs(x - er) < 0.2, // шумовые полосы у краевых линий
+      r = c.vx > 5 && T.int('KIND', c.s) === 0 && (on(c.x + 0.78) || on(c.x - 0.78)) ? 1 : 0;
     this.rum = damp(this.rum, r, r ? 30 : 16, dt);
   }
 

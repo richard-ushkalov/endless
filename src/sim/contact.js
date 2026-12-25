@@ -1,7 +1,6 @@
 // Столкновения. Не мгновенный импульс, а сила: пока металл поддаётся, машины тормозят друг о друга сотню
 // миллисекунд, и глубина вмятины получается из энергии удара сама собой.
 import { Vector3 } from 'three';
-import { WALL_L, WALL_R } from '../road/plan.js';
 
 const GIVE = 0.026; // м: упругий ход до того, как металл поплывёт
 const ra = new Vector3(),
@@ -137,7 +136,16 @@ export function world(a, h, log) {
     P = sa.P,
     N = sa.n;
   a.scrape = 0;
-  if (R[4] > 0.93 && a.p.y > a.cy - 0.12 && (a.free || (a.p.x > WALL_L + a.reach && a.p.x < WALL_R - a.reach))) return;
+  // у каждой дороги свои стены; в повороте они выгнуты, а кузов прямой
+  const S = a.surface,
+    s0 = -a.p.z,
+    wl = S.left(s0),
+    wr = S.right(s0),
+    kl = (S.left(s0 + 3) - S.left(s0 - 3)) / 6,
+    kr = (S.right(s0 + 3) - S.right(s0 - 3)) / 6,
+    bow = S.bend(s0) / 2;
+  if (R[4] > 0.93 && a.p.y > a.cy - 0.12 && (a.free || (a.p.x > wl + a.reach + 0.4 && a.p.x < wr - a.reach - 0.4)))
+    return;
   for (let i = 0; i < N; i++) {
     const x = P[i * 3],
       y = P[i * 3 + 1],
@@ -156,12 +164,12 @@ export function world(a, h, log) {
         n.set(0, 1, 0);
       } else if (a.free || wy > 1.08) continue;
       else if (w === 1) {
-        if (a.p.x < WALL_L - 1.2) continue;
-        d = WALL_L - wx;
+        if (a.p.x < wl - 1.2) continue;
+        d = wl - kl * ra.z - (wx - bow * ra.z * ra.z);
         n.set(1, 0, 0);
       } else {
-        if (a.p.x > WALL_R + 1.2) continue;
-        d = wx - WALL_R;
+        if (a.p.x > wr + 1.2) continue;
+        d = wx - bow * ra.z * ra.z - (wr - kr * ra.z);
         n.set(-1, 0, 0);
       }
       if (d <= 0) continue;

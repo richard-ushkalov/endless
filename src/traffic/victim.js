@@ -1,6 +1,5 @@
 // Водитель задетой машины. Лёгкий толчок он ловит рулём и едет дальше, после удара посильнее давит на
 // тормоз, после тяжёлого — уже ничего не делает: машина катится сама.
-import { LANES } from '../road/plan.js';
 import { clamp, sat } from '../rng.js';
 
 const HOLD = 0,
@@ -33,8 +32,11 @@ export class Victim {
     else if (dv > 2.6 - 1.2 * this.nerve && this.mode === HOLD && !this.brave) this.mode = PANIC;
   }
 
-  /** Возвращает true, когда машина снова едет ровно и её можно вернуть в поток */
-  step(dt, b, lane, off, v0, kappa) {
+  /**
+   * x — где середина своего ряда, v0 — с какой скоростью хочет ехать, kappa — изгиб дороги, dir = −1 — встречный.
+   * Возвращает true, когда машина снова едет ровно и её можно вернуть в поток
+   */
+  step(dt, b, x, v0, kappa, dir = 1) {
     const u = b.ctl,
       up = b.R.elements[4];
     this.t += dt;
@@ -52,10 +54,12 @@ export class Victim {
       return false;
     } // ещё не понял, что случилось
     const v = Math.max(b.vx, 3),
-      X = LANES[clamp(lane, 0, 3)] + off,
-      goal = clamp((X - b.x) * 0.035, -0.09, 0.09),
-      flow = Math.atan2(b.vy + b.c.a * b.r, v);
-    const want = clamp(flow * 0.9 + clamp((goal - b.psi) * 0.8 - (b.r - kappa * v) * 0.1, -0.09, 0.09), -0.5, 0.5);
+      psi = dir > 0 ? b.psi : Math.atan2(-Math.sin(b.psi), -Math.cos(b.psi)),
+      turn = kappa * v * dir,
+      goal = clamp((x - b.x) * dir * 0.035, -0.09, 0.09),
+      flow = Math.atan2(b.vy + b.c.a * b.r, v),
+      road = Math.atan(kappa * dir * (b.c.a + b.c.b)) * 0.9;
+    const want = clamp(flow * 0.9 + road + clamp((goal - psi) * 0.8 - (b.r - turn) * 0.1, -0.09, 0.09), -0.55, 0.55);
     this.steer += clamp(want - this.steer, -0.75 * dt, 0.75 * dt);
     u.steer = this.steer;
     if (this.mode === PANIC) {
@@ -65,10 +69,10 @@ export class Victim {
     u.brake = b.vx > v0 + 4 ? 0.2 : 0;
     b.tow = b.m * clamp((v0 - b.vx) * 0.9, -1.5, b.c.big ? 0.7 : 1.8);
     const ok =
-      Math.abs(b.psi) < 0.035 &&
-      Math.abs(b.r - kappa * v) < 0.05 &&
+      Math.abs(psi) < 0.035 &&
+      Math.abs(b.r - turn) < 0.05 &&
       Math.abs(b.vy) < 0.35 &&
-      Math.abs(b.x - X) < 0.45 &&
+      Math.abs(b.x - x) < 0.45 &&
       b.touchT > 0.5;
     this.calm = ok ? this.calm + dt : 0;
     return this.calm > 0.45 && b.vx > 4 && sat(b.crush.depth * 4) < 1;

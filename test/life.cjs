@@ -91,8 +91,9 @@ const S = {
       K = G.kit.cop,
       out = [];
     let good = 0;
-    for (let n = 0; n < 3; n++) {
-      G.reset(777 + n * 131);
+    G.kit.track.only = 'hw';
+    for (let n = 0, seed = 777; n < 3 && seed < 2000; seed += 131) {
+      G.reset(seed);
       G.begin();
       c.start(-1.8, 1200, 42);
       G.tr.fill(c, true);
@@ -110,6 +111,8 @@ const S = {
         if (K.o?.state === 'loose') ram = 1;
         if (K.o && G.busted) gap ||= c.s - K.o.s;
       }
+      if (!on) continue; // бот разбился раньше, чем догнал патруль
+      n++;
       if (G.busted && G.over && !ram) good++;
       out.push(
         `${G.busted ? 'задержан' : 'ушёл'} через ${(on / 60).toFixed(0)} с, до патруля ${gap.toFixed(1)} м${ram ? ', УДАРИЛ' : ''}`,
@@ -248,9 +251,14 @@ const S = {
     G.begin();
     for (const o of G.tr.cars) G.tr.hide(o);
     G.tr.density = () => 0;
-    c.start(4.6, 900, 46, 0);
+    // стоящий фургон в своём ряду: удар в угол почти на полном ходу
+    const van = G.tr.cars[0];
+    G.tr.spawn(van, 1010, 2);
+    G.tr.setType(van, 'van', 3);
+    Object.assign(van, { v: 0, v0: 0.1, x: 2.6, off: 0.8 });
+    c.start(1.8, 900, 46);
     G.score = 5000;
-    for (let i = 0; i < 2400 && !G.over; i++) G.update(1 / 60, { steer: i < 200 ? 1 : 0, thr: 1, brk: 0, hb: 0 });
+    for (let i = 0; i < 2400 && !G.over; i++) G.update(1 / 60, { steer: 0, thr: 1, brk: 0, hb: 0 });
     const d0 = c.crush.worst,
       open = G.fit.open,
       hide = G.fit.hide,

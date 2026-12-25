@@ -31,9 +31,9 @@ void main(){
     dk=step(iR.x,.26)*step(p.y,6.25)*4.;
     p.z=uOver.x+(iR.y>.5?5.62:-5.62);
   }
-  vec4 A=bendRow(-p.z,0),Bb=bendRow(-p.z,1);
+  vec4 A=rd(-p.z,3),Bb=rd(-p.z,4);
   vec3 a=p,b=p+uRel*(.55+.6*iR.w);
-  vec4 ca=toClip(a),cb=toClip(b);
+  vec4 ca=screen(a),cb=screen(b); // дождь падает рядом с камерой и прямо, дорога ему не указ
   vec2 sa=ca.xy/max(ca.w,.05),sb=cb.xy/max(cb.w,.05),d=(sb-sa)*uRes;
   float L=length(d);
   d=L>1e-3?d/L:vec2(0.,1.);
@@ -86,13 +86,13 @@ out vec3 vE;
 out float vG;
 void main(){
   vG=1.;
-  vec3 p=iP.xyz;
-  vec4 A=bendRow(-p.z,0),Bb=bendRow(-p.z,1);
+  vec3 p=iP.xyz,w=place(p);
+  vec4 A=rd(-p.z,3),Bb=rd(-p.z,4);
   vec4 c=toClip(p);
   vQ=position.xy;
   vC=iC;
   vK=iK;
-  vec3 v=normalize(uCam-p);
+  vec3 v=normalize(uCam-w);
   if(iK.x>.5&&iK.x<1.5){
     vec4 c2=toClip(p-iV.xyz*iK.w);
     vec2 d=(c.xy/max(c.w,.05)-c2.xy/max(c2.w,.05))*uRes;
@@ -100,12 +100,12 @@ void main(){
     d=L>1e-3?d/L:vec2(0.,1.);
     vec2 n=vec2(-d.y,d.x);
     c=mix(c2,c,position.y*.5+.5);
-    float w=max(iP.w*uRes.y/max(c.w,.2),.7);
-    c.xy+=(n*position.x*w+d*position.y*w)/uRes*2.*c.w;
+    float pw=max(iP.w*uRes.y/max(c.w,.2),.7);
+    c.xy+=(n*position.x*pw+d*position.y*pw)/uRes*2.*c.w;
     if(c2.w<.1)c=vec4(2.,2.,2.,0.);
   } else if(iK.x>4.5){
     vec4 c2=toClip(p+iV.xyz*.022);
-    float D=length(p-uCam);
+    float D=length(w-uCam);
     vC.a*=mix(.30,1.,smoothstep(2.,14.,D));
     vG=min(1.,5./max(D,1.));
     vec2 d=(c2.xy/max(c2.w,.05)-c.xy/max(c.w,.05))*uRes;
@@ -120,7 +120,7 @@ void main(){
     if(iK.x>1.5&&iK.x<3.5)q.y*=.35+.65*abs(cos(iV.w*2.3));
     if(iK.x>3.5){
       vG=(p.y+q.y*iP.w)/(iP.w*.55+.10);
-      float D=length(p-uCam);
+      float D=length(w-uCam);
       vC.a*=smoothstep(.6,1.2+iP.w*1.6,D);
     }
     c.xy+=q*iP.w*vec2(projectionMatrix[0][0],projectionMatrix[1][1]*1.);
@@ -137,7 +137,7 @@ void main(){
       E+=lampCol(Bb.x)*A.z*lampOn((k+float(j))*2.+float(f))*330.*l.y*.75/r2*(.45+1.6*pow(max(dot(-l,v),0.),4.));
     }
   }
-  vec3 be=(beamE(p)*(iK.x>3.5?.070:.42)+shotA(p)*.42)*smoothstep(.5,4.,length(p-uBeam.xyz));
+  vec3 be=(beamE(w)*(iK.x>3.5?.070:.42)+shotA(p)*.42)*smoothstep(.5,4.,length(w-uBeam.xyz));
   E+=be/(1.+dot(be,vec3(.33))*.30)+ambient(vec3(0.,1.,0.),A,Bb)*2.;
   vE=E;
 }`;

@@ -1,5 +1,112 @@
-// Размеры дороги в метрах. Отдельно от track.js, чтобы физика знала дорогу и ничего не знала о картинке.
-export const LANES = [-5.4, -1.8, 1.8, 5.4]; // середины рядов, x вправо
-export const WALL_L = -8.3; // внутренние грани отбойников
-export const WALL_R = 10.05;
-export const LAMP_P = 32; // шаг фонарей вдоль дороги
+// Из чего сложена дорога: поперечные профили, настроение участков, стороны. Только числа: физика знает дорогу
+// и ничего не знает о картинке.
+export const LAMP_P = 32; // шаг фонарей на шоссе
+export const SLOTS = 8; // сколько рядов помещается в маске
+export const HW = [-5.4, -1.8, 1.8, 5.4]; // середины рядов шоссе: ремонт и камеры бывают только на нём
+
+/** Что стоит вдоль края дороги */
+export const SIDE = { OPEN: 0, MEDIAN: 1, RAIL: 2, VALLEY: 3, CLIFF: 4, KERB: 5, DECK: 6 };
+/** Из чего полотно */
+export const KIND = { ROAD: 0, OLD: 1, CITY: 2, DIRT: 3 };
+
+/**
+ * Поперечный профиль. lw — ширина ряда, l0 — левый край нулевого ряда, open — какие ряды открыты (маска),
+ * op — какие из них встречные. Остальное — отступы наружу от краевой линии: al, ar — край асфальта,
+ * wl, wr — стена, в которую упрётся машина. opp — рядом идёт встречное полотно за бетонным отбойником.
+ * Номера рядов общие для всей дороги: ряд 2 — тот, что остаётся всегда.
+ */
+export const SHAPE = {
+  hw: {
+    lw: 3.6,
+    l0: -7.2,
+    open: 0b1111,
+    op: 0,
+    al: 1.4,
+    ar: 3.4,
+    wl: 1.1,
+    wr: 2.85,
+    tl: SIDE.MEDIAN,
+    tr: SIDE.RAIL,
+    kind: KIND.ROAD,
+    grip: 1,
+    opp: 1,
+    pace: 1,
+  },
+  bridge: {
+    lw: 3.6,
+    l0: -7.2,
+    open: 0b1111,
+    op: 0,
+    al: 1.2,
+    ar: 1.5,
+    wl: 1.1,
+    wr: 1.35,
+    tl: SIDE.MEDIAN,
+    tr: SIDE.DECK,
+    kind: KIND.ROAD,
+    grip: 1,
+    opp: 1,
+    pace: 1,
+  },
+  avenue: {
+    lw: 3.3,
+    l0: -6.6,
+    open: 0b1111,
+    op: 0,
+    al: 2.7,
+    ar: 2.7,
+    wl: 7.4,
+    wr: 7.4,
+    tl: SIDE.KERB,
+    tr: SIDE.KERB,
+    kind: KIND.CITY,
+    grip: 0.98,
+    opp: 0,
+    pace: 0.66,
+  },
+  touge: {
+    lw: 3.4,
+    l0: -6.8,
+    open: 0b0110,
+    op: 0b0010,
+    al: 0.6,
+    ar: 0.6,
+    wl: 1.05,
+    wr: 1.05,
+    tl: SIDE.VALLEY,
+    tr: SIDE.VALLEY,
+    kind: KIND.OLD,
+    grip: 0.97,
+    opp: 0,
+    pace: 0.6,
+  },
+  field: {
+    lw: 3.6,
+    l0: -9,
+    open: 0b0100,
+    op: 0,
+    al: 0.7,
+    ar: 0.7,
+    wl: 34,
+    wr: 34,
+    tl: SIDE.OPEN,
+    tr: SIDE.OPEN,
+    kind: KIND.DIRT,
+    grip: 0.66,
+    opp: 0,
+    pace: 0.42,
+  },
+};
+
+/** Настроение: доля горящих фонарей, холодный ли у них свет, туман на метр, зарево города, густота леса */
+export const MOOD = {
+  city: { lamp: 1, led: 0, fog: 1 / 420, town: 1, wood: 0.15 },
+  led: { lamp: 1, led: 1, fog: 1 / 520, town: 0.8, wood: 0.2 },
+  forest: { lamp: 0, led: 0, fog: 1 / 300, town: 0, wood: 1 },
+  mist: { lamp: 1, led: 0, fog: 1 / 105, town: 0.2, wood: 0.8 },
+  half: { lamp: 0.55, led: 0, fog: 1 / 340, town: 0.35, wood: 0.7 },
+  avenue: { lamp: 1, led: 0.25, fog: 1 / 360, town: 1, wood: 0 },
+  touge: { lamp: 0, led: 0, fog: 1 / 260, town: 0.03, wood: 1 },
+  field: { lamp: 0, led: 0, fog: 1 / 480, town: 0.05, wood: 0 },
+  bridge: { lamp: 1, led: 1, fog: 1 / 560, town: 1, wood: 0 },
+};

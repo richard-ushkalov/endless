@@ -1,10 +1,16 @@
 // Шейдер придорожных предметов: отбойники, фонари, знаки, порталы, заправка. Вид поверхности задаёт номер в цвете вершины.
-import { VERT, FRAG } from '../../draw/glsl.js';
+import { VERT, STAND, FRAG } from '../../draw/glsl.js';
+import { ANCHOR } from './road.js';
 
 export const propVS =
   VERT +
+  STAND +
+  ANCHOR +
   /* glsl */ `
 in vec4 col;
+#ifdef STRIP
+in vec4 aS;
+#endif
 #ifdef INST
 in vec4 iA,iB;
 #endif
@@ -35,12 +41,24 @@ void main(){
   if(iB.w>2.5)p.x+=(iB.w>3.5?-1.:1.)*(mod(uTime*(12.+4.*iB.z)+iB.z*190.,190.)-95.);
 
 #endif
+#ifdef STRIP
+  float d=line(p.z,aS.z);
+  vec4 K=rd(d,10);
+  p=vec3(anchor(aS.x,p.x,rd(d,6),K,rd(d,8).w),p.y+aS.w*K.z,-d);
+  // полоса нужна не на всякой стороне: где её нет, она уходит в землю — так кончается и настоящий отбойник
+  if(aS.y>.5){
+    vec4 S=rdi(d,8);
+    bool left=aS.x<1.5||(aS.x>2.5&&aS.x<3.5)||(aS.x>5.5&&aS.x<7.5);
+    int side=int((left?S.y:S.z)+.5);
+    if(((int(aS.y+.5)>>side)&1)==0||(aS.x>5.5&&aS.x<6.5&&S.w<K.x-55.))p.y=p.y*.1-1.5;
+  }
+#endif
   if(uClipTun>.5)p.z=clamp(p.z,-uTun.y,-uTun.x);
   vP=p;
-  vA=bendRow(-p.z,0);
+  vA=rd(-p.z,3);
   fA=vA;
-  vB=bendRow(-p.z,1);
-  gl_Position=toClip(p);
+  vB=rd(-p.z,4);
+  gl_Position=stand(p);
 }`;
 export const propFS =
   FRAG +
@@ -53,7 +71,7 @@ uniform float uHud;
 void main(){
   vec4 vA=fA;
   vec3 glow=vec3(0.);
-  vec3 n=normalize(vN),v=uCam-vP;
+  vec3 n=normalize(vN),v=vV;
   float dist=length(v);
   v/=dist;
   float s=uS-vP.z;
@@ -213,7 +231,7 @@ void main(){
   L.s=vec3(0.);
   lamps(vP,n,v,rough,on,led,L);
   vec3 E=L.d+ambient(n,vA,vB)*1.7*tunK*(1.-.6*und(vP))+glow;
-  vec3 bd=normalize(uBeam.xyz-vP),hb=beamE(vP);
+  vec3 bd=normalize(vH),hb=beamE(vW);
   E+=hb*max(dot(n,bd),0.)+shotE(vP,n);
   vec3 c=alb*(1.-metal*.6)*E/PI+L.s*mix(vec3(.04),alb,metal);
   if(metal>.4||rough<.45)c+=env(vP,reflect(-v,n),rough,vA,vB)*mix(vec3(.04+.3*pow(1.-sat(dot(n,v)),5.)),alb,metal);
@@ -222,5 +240,5 @@ void main(){
     c+=rc*retro*.4*(hb*step(0.,dot(n,bd))+shotA(vP)*pow(max(dot(sq,v),0.),40.)*step(0.,dot(n,sq)));
   }
   c+=em;
-  outC=vec4(safe(fog(c,vP,vA,vB)),.5);
+  outC=vec4(safe(fog(c,vP,dist,vA,vB)),.5);
 }`;

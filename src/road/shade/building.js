@@ -1,8 +1,9 @@
 // Шейдер домов: окна, подъезды и балконы рисуются формулами на гранях коробок.
-import { VERT, FRAG } from '../../draw/glsl.js';
+import { VERT, STAND, FRAG } from '../../draw/glsl.js';
 
 export const bldVS =
   VERT +
+  STAND +
   /* glsl */ `
 in vec4 iA,iB;
 uniform float uBase;
@@ -16,10 +17,10 @@ void main(){
   vP=p;
   vN=normal;
   vR=iB.w;
-  vA=bendRow(-p.z,0);
+  vA=rd(-p.z,3);
   vA.w=0.;
-  vB=bendRow(-p.z,1);
-  gl_Position=toClip(p);
+  vB=rd(-p.z,4);
+  gl_Position=stand(p);
 }`;
 export const bldFS =
   FRAG +
@@ -28,7 +29,9 @@ in vec3 vP,vN,vL,vSz;
 in vec4 vA,vB;
 flat in float vR;
 void main(){
-  vec3 n=normalize(vN),v=normalize(uCam-vP);
+  vec3 n=normalize(vN),v=vV;
+  float dist=length(v);
+  v/=dist;
   vec3 wall=mix(vec3(.10,.095,.085),vec3(.16,.15,.14),hash1(vR*91.));
   vec3 E=ambient(n,vA,vB)*.8+lampCol(vB.x)*vA.z*.22*exp(-vP.y*.07)*(.5+.5*abs(n.x));
   vec3 c=wall*E/PI;
@@ -79,5 +82,5 @@ void main(){
         .06/ax);
     }
   }
-  outC=vec4(safe(fog(c,vP,vA,vB)),.5);
+  outC=vec4(safe(fog(c,vP,dist,vA,vB)),.5);
 }`;

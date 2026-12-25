@@ -24,14 +24,14 @@ export function lamps(G, ds, rain, all) {
       [8.7, 0.5],
     ]) {
       const d = (base + j + off) * LAMP_P - sc,
-        on = T.sample(d, 0, 2) * 300;
+        on = T.lampNear(d) * 300;
       if (on < 1) continue;
-      T.bend(d, bd);
-      const l = T.sample(d, 1, 0);
+      T.place(lx, 10.4, d, bd);
+      const l = T.ledNear(d);
       li.push({
-        x: lx + bd.x,
-        y: 10.4 + bd.y,
-        z: -d,
+        x: bd.x,
+        y: bd.y,
+        z: bd.z,
         k: 1,
         r: on * lerp(1, 0.68, l),
         g: on * lerp(0.55, 0.83, l),
@@ -39,11 +39,11 @@ export function lamps(G, ds, rain, all) {
         d: Math.abs(d),
       });
     }
-  for (const o of tr.onc) {
+  for (const o of tr.cars) {
     const d = o.s - sc;
-    if (o.state === 'off' || d < -5 || d > 330) continue;
-    T.bend(d, bd);
-    li.push({ x: o.x + bd.x, y: 0.7 + bd.y, z: -d + o.L / 2, k: 2, r: 210, g: 190, b: 150, d: d + 26 });
+    if (o.state === 'off' || o.dir > 0 || d < -5 || d > 330) continue;
+    T.place(o.x, 0.7, d - o.L / 2, bd);
+    li.push({ x: bd.x, y: bd.y, z: bd.z, k: 2, r: 210, g: 190, b: 150, d: d + 26 });
   }
   const po = k.cop.draw(sc, li, bd, G.t, tr),
     S1 = sh.uShot.value,
@@ -59,8 +59,8 @@ export function lamps(G, ds, rain, all) {
       for (const z of [-8, 0, 8]) {
         const d = gd + z;
         if (d < -40) continue;
-        T.bend(d, bd);
-        li.push({ x: 25.5 + bd.x, y: 4.4 + bd.y, z: -d, k: 0, r: 250, g: 245, b: 225, d: Math.abs(d) + 14 });
+        T.place(25.5, 4.4, d, bd);
+        li.push({ x: bd.x, y: bd.y, z: bd.z, k: 0, r: 250, g: 245, b: 225, d: Math.abs(d) + 14 });
       }
     if (gs && (!wl || Math.abs(gd) < Math.abs(wl.d))) {
       S1.set(25, 4.1, -gd, 38 * sat((640 - gd) / 120));
@@ -100,11 +100,11 @@ function storm(G, ds, rain, po) {
   if (sI > 0.01) {
     S1.set(G.shotX + 0.36, 6.42, -sD, sI * 60);
     S2.set(0.84, 0.92, 1, 9);
-    T.bend(sD, bd);
+    T.place(G.shotX + 0.36, 6.42, sD, bd);
     li.unshift({
-      x: G.shotX + 0.36 + bd.x,
-      y: 6.42 + bd.y,
-      z: -sD,
+      x: bd.x,
+      y: bd.y,
+      z: bd.z,
       k: 0,
       r: 5200 * sI,
       g: 5700 * sI,
@@ -113,7 +113,8 @@ function storm(G, ds, rain, po) {
     });
   }
   if (G.wit > 0 && !G.dbg && !blue) {
-    S1.set(eye.x + 0.7, Math.max(0.6, eye.y - 0.5), eye.z, G.wit * (pn ? 3.2 : 9) * (G.witK ?? 1));
+    T.locate(eye, bd);
+    S1.set(bd.x + 0.7, Math.max(0.6, bd.y - 0.5), bd.z, G.wit * (pn ? 3.2 : 9) * (G.witK ?? 1));
     S2.set(0.84, 0.92, 1, 9);
   }
   if (pn && G.wit > 0) sh.uFill.value *= 0.5;

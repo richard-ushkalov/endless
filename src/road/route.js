@@ -1,0 +1,135 @@
+// Маршрут: какие участки идут друг за другом и как на них вьётся дорога. Всё считается из номера трассы.
+import { Rng, hash, noise1, sat, smooth } from '../rng.js';
+import { MOOD, SHAPE } from './plan.js';
+
+const PLAIN = ['led', 'half', 'forest', 'mist', 'city'];
+const SPECIAL = ['touge', 'avenue', 'bridge', 'field'];
+const LONG = { avenue: [820, 1240], bridge: [700, 920], field: [720, 1050] };
+
+/** Кривизна и уклон шоссе: пологие дуги от 900 м радиусом */
+const bend = (s, seed) => 0.0008 * noise1(s / 420, seed + 1) + 0.00045 * noise1(s / 170, seed + 2);
+const hill = (s, seed) => 0.021 * noise1(s / 380, seed + 3) + 0.009 * noise1(s / 160, seed + 4);
+
+/** Ход одного поворота: плавный вход, дуга, плавный выход */
+const arc = (c, t) =>
+  t <= 0 || t >= c.len
+    ? 0
+    : c.k * smooth(0, 1, t < c.ease ? t / c.ease : t > c.len - c.ease ? (c.len - t) / c.ease : 1);
+
+/** Серпантин. Курс держится в пределах ±85° от спуска, поэтому ветви не пересекаются */
+function corners(seed) {
+  const r = new Rng(seed),
+    list = [],
+    deg = Math.PI / 180;
+  let s = 120,
+    course = 0;
+  const add = (R, angle, dir, tight = false) => {
+    const ease = Math.min(R * 0.62, 22),
+      k = dir / R,
+      len = angle * R + ease;
+    list.push({ s, len, ease, k, tight });
+    s += len;
+    course += dir * angle;
+  };
+  const first = r.next() < 0.5 ? -1 : 1;
+  add(r.range(42, 60), r.range(58, 72) * deg, first);
+  const n = 5 + r.int(4);
+  for (let i = 0; i < n; i++) {
+    s += r.range(46, 90);
+    if (r.next() < 0.62) {
+      // связка по пути к шпильке
+      const a = r.range(22, 40) * deg,
+        R = r.range(40, 74),
+        d = course > 0 ? -1 : 1;
+      add(R, a, d);
+      s += r.range(6, 26);
+      add(R * r.range(0.8, 1.2), a, -d);
+      s += r.range(24, 70);
+    }
+    const next = -Math.sign(course) * r.range(62, 80) * deg;
+    add(r.range(15.5, 20), Math.abs(next - course), Math.sign(next), true);
+  }
+  s += r.range(50, 90);
+  add(r.range(44, 70), Math.abs(course), -Math.sign(course));
+  return { list, len: Math.ceil(s + 130) };
+}
+
+/** Участок: кто он, где кончается, как вьётся и куда клонится */
+function build(type, mood, s0, seed, i) {
+  const own = (hash(seed, 7001, i) * 1e9) | 0,
+    q = { type, mood, s0, i, seed: own, shape: SHAPE[type], amb: MOOD[mood] };
+  if (type === 'hw') {
+    q.k = s => bend(s, seed) * smooth(150, 700, s);
+    q.g = s => hill(s, seed) * smooth(100, 600, s);
+    return q;
+  }
+  if (type === 'touge') {
+    const { list, len } = corners(own);
+    let j = 0;
+    q.turns = list;
+    q.s1 = s0 + len;
+    const at = t => {
+      while (j && t < list[j].s) j--;
+      while (j < list.length - 1 && t > list[j].s + list[j].len) j++;
+      return arc(list[j], t - list[j].s);
+    };
+    q.k = s => at(s - s0);
+    q.g = s => {
+      const t = s - s0,
+        tight = sat(Math.abs(at(t)) * 18);
+      return -(0.074 - 0.036 * tight + 0.012 * noise1(s / 60, own)) * smooth(0, 120, t) * smooth(0, 120, len - t);
+    };
+    return q;
+  }
+  const [a, b] = LONG[type],
+    len = Math.round(a + (b - a) * hash(own, 1));
+  q.s1 = s0 + len;
+  const edge = s => smooth(0, 90, s - s0) * smooth(0, 90, q.s1 - s);
+  if (type === 'field') {
+    q.k = s => edge(s) * (0.0085 * noise1(s / 74, own) + 0.004 * noise1(s / 31, own + 1));
+    q.g = s => edge(s) * (0.052 * noise1(s / 66, own + 2) + 0.02 * noise1(s / 27, own + 3));
+  } else if (type === 'bridge') {
+    q.k = () => 0;
+    q.g = s => 0.03 * edge(s) * Math.cos(((s - s0) / len) * Math.PI);
+  } else {
+    q.k = () => 0;
+    q.g = () => 0;
+  }
+  return q;
+}
+
+/** Выдаёт участки по порядку. Между особенными всегда есть кусок шоссе, чтобы разогнаться */
+export function* route(seed, only = null) {
+  let s = -1024,
+    i = 0,
+    bag = [],
+    prev = 'city',
+    last = '';
+  const put = (type, mood, len) => {
+    const q = build(type, mood, s, seed, i++);
+    if (len) q.s1 = s + len;
+    s = q.s1;
+    return q;
+  };
+  yield put('hw', 'city', 1024 + 1300 + Math.round(hash(seed, 1) * 400));
+  for (let n = 0; ; n++) {
+    if (only !== 'hw') {
+      if (!bag.length) {
+        bag = [...SPECIAL];
+        for (let j = bag.length - 1; j > 0; j--) {
+          const q = (hash(seed, 7100 + n, j) * (j + 1)) | 0;
+          [bag[j], bag[q]] = [bag[q], bag[j]];
+        }
+        if (bag[0] === last) bag.push(bag.shift());
+      }
+      last = only || bag.shift();
+      yield put(last, last);
+    }
+    for (let j = 0; j < 2; j++) {
+      const rest = PLAIN.filter(m => m !== prev),
+        m = rest[(hash(seed, 7200 + n * 7 + j, s) * rest.length) | 0];
+      prev = m;
+      yield put('hw', m, 700 + Math.round(hash(seed, 7300 + j, n) * 900));
+    }
+  }
+}

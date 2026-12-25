@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Build } from './build.js';
 import { SIGN } from '../draw/textures.js';
-import { LANES } from './plan.js';
+import { HW } from './plan.js';
 import { sat, clamp } from '../rng.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z),
@@ -192,7 +192,7 @@ export class Works {
       w.view.livery(0, 0.62, 0.24, 0.02);
       w.view.u.uDirt.value = 0.75;
       w.s = z[0] + 84;
-      w.x = LANES[z[2]];
+      w.x = HW[z[2]];
       w.v = 0;
       w.yaw = 0;
       w.state = 'parked';
@@ -317,14 +317,14 @@ export class Works {
     const T = this.kit.track,
       d = bs - sc;
     if (d > -30 && d < 900) {
-      T.bend(d, bd);
-      li.push({ x: bx + bd.x, y: by + 4.7 + bd.y, z: -d, k: 0, r: 760, g: 720, b: 620, d: Math.abs(d) });
+      T.place(bx, by + 4.7, d, bd);
+      li.push({ x: bd.x, y: bd.y, z: bd.z, k: 0, r: 760, g: 720, b: 620, d: Math.abs(d) });
     }
     const aw = w ? w.s - w.L / 2 - sc : 1e4,
       up = w?.state === 'loose' ? w.body.R.elements[4] : 1;
     if (aw > -5 && aw < 500 && up > 0.8 && w.state !== 'off' && (this.kit.shared.uTime.value * 1.25) % 1 > 0.4) {
-      T.bend(aw, bd);
-      li.push({ x: w.x + bd.x, y: w.H + 0.62 + bd.y, z: -aw, k: 0, r: 150, g: 68, b: 6, d: aw });
+      T.place(w.x, w.H + 0.62, aw, bd);
+      li.push({ x: bd.x, y: bd.y, z: bd.z, k: 0, r: 150, g: 68, b: 6, d: aw });
     }
     return { x: bx, y: by + 4.7, d, w: 9.5, c: [1, 0.94, 0.82] };
   }

@@ -1,7 +1,7 @@
 // Оторванная деталь: коробка, которая кувыркается по асфальту, отскакивает от отбойников и замирает.
 import { Vector3 } from 'three';
 import { Rigid, GRAVITY } from './rigid.js';
-import { WALL_L, WALL_R } from '../road/plan.js';
+import { FLAT } from './surface.js';
 
 const r = new Vector3(),
   u = new Vector3(),
@@ -22,6 +22,7 @@ export class Debris extends Rigid {
     this.disc = disc;
     this.bounce = bounce;
     this.on = null;
+    this.surface = FLAT;
     this.t = 0;
   }
   step(dt, n = 4) {
@@ -30,11 +31,16 @@ export class Debris extends Rigid {
       k = this.m * 2600,
       d = this.m * 34 * (1 - this.bounce),
       e = this.R.elements,
-      [a, b, c] = this.size;
+      [a, b, c] = this.size,
+      S = this.surface,
+      wl = S.left(-this.p.z),
+      wr = S.right(-this.p.z),
+      slope = S.slope(-this.p.z);
     this.t += dt;
     let hit = 0;
     for (let i = 0; i < n; i++) {
       this.begin(GRAVITY);
+      this.F.z += this.m * GRAVITY * slope;
       const sp = this.v.length(),
         up = Math.abs(e[4]);
       this.F.addScaledVector(this.v, -this.drag * sp * (0.3 + 0.7 * up));
@@ -63,8 +69,8 @@ export class Debris extends Rigid {
           this.force(r, f.set(-u.x * s, N, -u.z * s));
           if (this.on && vt > 6) this.on('drag', X, 0.03, this.p.z + r.z, vt, u);
         }
-        const L = WALL_L - X,
-          Q = X - WALL_R;
+        const L = wl - X,
+          Q = X - wr;
         if ((L > 0 || Q > 0) && Y < 1.1 && Math.max(L, Q) < 0.8) {
           this.velocityAt(r, u);
           const s = L > 0 ? 1 : -1,
