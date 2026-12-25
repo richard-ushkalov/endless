@@ -246,6 +246,18 @@ export class Path {
     p.TR[j] = tr;
   }
   /** Курс дороги в начале участка: у серпантина это направление спуска */
+  /** Под каким углом к полотну видна дорога через d метров: туда и смотрит водитель */
+  bearing(s, d) {
+    const n = 6,
+      h = d / n;
+    let turn = 0,
+      sum = 0;
+    for (let i = 0; i < n; i++) {
+      turn += this.curv(s + (i + 0.5) * h) * h;
+      sum += turn;
+    }
+    return sum / n;
+  }
   course(q) {
     return (q.h0 ??= this.val('H', q.s0));
   }

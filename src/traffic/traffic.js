@@ -107,6 +107,7 @@ export class Traffic {
     c.body = c.fit = null;
   }
   reset(seed) {
+    this.face = 1; // −1 — игрок едет против потока: машины появляются с той стороны, куда он смотрит
     this.seed = seed;
     this.r = new Rng(seed * 7 + 3);
     this.n = 0;
@@ -204,11 +205,12 @@ export class Traffic {
   fill(p, first) {
     const r = this.r,
       road = this.road,
+      F = this.face,
       N = this.density(p.s);
     let live = 0;
     for (const c of this.cars) {
       if (c.state === 'off') continue;
-      const d = c.s - p.s;
+      const d = (c.s - p.s) * F;
       if (c.state === 'onc' ? d < -150 || d > 640 : d < (c.cop === 2 ? -480 : -110) || d > 620) this.hide(c);
       else if (c.state !== 'onc' && c.dir > 0) live++;
     }
@@ -218,7 +220,8 @@ export class Traffic {
     for (const c of this.cars) {
       if (live >= Math.round(N)) break;
       if (c.state !== 'off') continue;
-      const s = first ? p.s + 42 + r.next() * 440 : p.vS < 24 && r.next() < 0.5 ? p.s - 95 : p.s + 430 + r.next() * 130,
+      const s =
+          p.s + (first ? 42 + r.next() * 440 : p.vS < 24 && F > 0 && r.next() < 0.5 ? -95 : (430 + r.next() * 130) * F),
         lanes = road.lanes(s),
         lane = lanes[r.int(lanes.length)];
       if (!shut(lane, s) && this.free(s, lane, first ? 20 : 17) && Math.abs(s - p.s) >= 30 && this.scarce(s, N, 1)) {
@@ -244,11 +247,11 @@ export class Traffic {
       if (c.state !== 'off') continue;
       n++;
       const far = first ? -80 + r.next() * 620 : 470 + r.next() * 160,
-        s = p.s + far;
+        s = p.s + far * this.face;
       const L = [0, 1, 2, 3].find(i => road.lane(i, s) < 0);
       if (L !== undefined) {
         // встреча должна случиться уже на серпантине, а не на въезде
-        if (road.on(s).s0 + 130 < p.s + 0.6 * far && this.free(s, L, 34) && this.scarce(s, WAY, -1))
+        if (road.on(s).s0 + 130 < p.s + 0.6 * far && this.face > 0 && this.free(s, L, 34) && this.scarce(s, WAY, -1))
           this.spawn(c, s, L, -1);
         continue;
       }

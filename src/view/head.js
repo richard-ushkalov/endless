@@ -10,7 +10,7 @@ const pull = (o, k, goal, w, z, dt) => {
   o.p[k] += o.v[k] * dt;
 };
 //        вбок  вверх  вдоль  взгляд  наклон  кивок
-const LIM = [0.17, 0.09, 0.26, 0.62, 0.34, 0.42];
+const LIM = [0.17, 0.09, 0.26, 0.85, 0.34, 0.42];
 
 // Человек не замирает никогда. Частота, Гц, и размах: рыскание, кивок, наклон — в радианах
 const LIFE = [
@@ -41,11 +41,13 @@ export class Head {
     this.idle = 3;
     this.gx = this.gy = 0;
     this.pick = 0;
+    this.road = 0;
   }
 
   /** Сто двадцать раз в секунду. key — куда игрок просит руль, fear — авария: водитель уже не держится */
-  step(dt, c, key, fear) {
+  step(dt, c, key, fear, road = 0) {
     this.t += dt;
+    this.road = damp(this.road, road, 5, dt); // где дорога впереди: в шпильке голова уходит в поворот раньше машины
     const e = c.R.elements,
       A = c.acc;
     const lx = e[0] * A.x + e[1] * A.y + e[2] * A.z,
@@ -114,7 +116,8 @@ export class Head {
       -0.36,
       0.36,
     );
-    return (this.look = damp(this.look, way * back + mir * 0.165 + this.gx, 7, dt));
+    const into = clamp((this.road - c.psi * 0.3) * 0.8 * sat(Math.abs(this.road) * 6 - 0.3), -0.5, 0.5);
+    return (this.look = damp(this.look, clamp(way + into, -0.75, 0.75) * back + mir * 0.165 + this.gx, 7, dt));
   }
 
   /** Поза головы: сдвиг в метрах, углы в радианах (yaw вправо, pitch вверх, roll — голова клонится вправо) */

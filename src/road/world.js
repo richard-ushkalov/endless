@@ -138,19 +138,21 @@ export class World {
   reset() {
     this._b = NaN; // другая трасса: расставить всё заново
   }
-  update(track, s) {
+  update(track, s, face = 1) {
     const base = Math.floor(s / 2048) * 2048;
-    const rb = base !== this._b;
+    const rb = base !== this._b || face !== this.face;
     this._b = base;
+    this.face = face;
     this.base.value = s - base;
     for (const p of this.pools) {
-      const k0 = Math.floor((s - p.behind) / p.spacing);
+      const [fore, aft] = face > 0 ? [p.ahead, p.behind] : [p.behind, p.ahead],
+        k0 = Math.floor((s - aft) / p.spacing);
       if (!rb && k0 === p.k0) continue;
       p.k0 = k0;
       const A = p.a.array,
         B = p.b.array;
       let n = 0;
-      const k1 = Math.ceil((s + p.ahead) / p.spacing);
+      const k1 = Math.ceil((s + fore) / p.spacing);
       for (let k = k0; k <= k1; k++)
         for (let j = 0; j < p.per; j++) {
           const v = p.fn(track, k, j);
@@ -166,8 +168,8 @@ export class World {
       p.a.needsUpdate = p.b.needsUpdate = true;
       p.m.visible = n > 0;
     }
-    const t = track.nextTunnel(s),
-      on = t && t[0] - s < 870;
+    const t = track.seenTunnel(s),
+      on = t && t[0] - s < 870 && t[1] - s > -870;
     for (const m of this.tunnel) m.visible = !!on;
     const P = this.portal;
     P.m.visible = !!on;

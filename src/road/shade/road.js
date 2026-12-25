@@ -18,8 +18,10 @@ float anchor(float c,float x,vec4 W,vec4 K,float ox){
   if(c<7.5)return x+K.x;
   return x+K.y;
 }
-// линии полосы стоят на целых метрах дороги, а не едут вместе с машиной
-float line(float z,float st){ return -z-mod(uRd.z,st); }
+// линии полосы стоят на целых метрах дороги, а не едут вместе с машиной. uFace=-1 — игрок развернулся и едет обратно:
+// длинный конец полосы смотрит туда
+uniform float uFace;
+float line(float z,float st){ return -z*uFace-mod(uRd.z,st); }
 `;
 export const roadVS =
   VERT +

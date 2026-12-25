@@ -144,6 +144,10 @@ export class Game {
       spray: 0,
       rum: 0,
       eyeY: 1,
+      face: 1,
+      turnT: 0,
+      rev: 0,
+      revT: 0,
     });
     this.osd.clear();
     this.osd.pop.length = 0;
@@ -212,6 +216,18 @@ export class Game {
     )
       this.finish();
   }
+  /** Куда едет игрок. Развернулся или долго сдаёт задом — дорога и поток строятся в ту сторону */
+  heading(dt) {
+    const c = this.car,
+      nose = Math.cos(c.psi),
+      back = this.face > 0 ? nose < -0.35 || c.vS < -2.5 : nose > 0.35 && c.vS > -0.5;
+    this.turnT = back ? this.turnT + dt : 0;
+    if (this.turnT > 0.9 && this.state === 'run') {
+      this.face = -this.face;
+      this.turnT = 0;
+    }
+    this.tr.face = this.face;
+  }
   /** Кто держит руль: игрок, автопилот заставки или никто */
   steerBy(inp) {
     const c = this.car,
@@ -234,6 +250,7 @@ export class Game {
       tr = this.tr,
       run = this.state === 'run';
     this.steerBy(inp);
+    this.heading(dt);
     const kappa = T.curv(c.s),
       tn = T.tunnelAt(c.s);
     tr.z = sat(c.s / 14000) * 0.8;
@@ -257,7 +274,7 @@ export class Game {
     tr.follow();
     this.feel(dt);
     this.shove(dt);
-    this.head.step(dt, c, this.inp.steer, !!c.wreck);
+    this.head.step(dt, c, this.inp.steer, !!c.wreck, this.face > 0 ? T.bearing(c.s, clamp(c.vS * 1.1, 6, 60)) : 0);
     if (!c.asleep) this.fit.step(dt);
     for (const o of loose) if (!o.body.asleep || (o.fit.open && o.body.still < 3)) o.fit.step(dt);
     this.impact.step(dt, loose);

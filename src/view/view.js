@@ -28,12 +28,14 @@ export function present(G, dt) {
     t = G.t,
     wreck = !!c.wreck,
     vs = c.vS;
+  T.face(G.face);
   T.update(sc);
   sh.uS.value = ((sc % 4096) + 4096) % 4096;
   sh.uTime.value = t % 3600;
   flicker(sh.tLamp.value, sh.uTime.value);
   sh.uTun.value.set(T.tun[0], T.tun[1]);
-  W.update(T, sc);
+  sh.uFace.value = G.face;
+  W.update(T, sc, G.face);
   W.wear(k.surface, sc);
   const lit = T.lampNear(0),
     tn = T.tunNear(0),

@@ -4,6 +4,7 @@ const run = require('../run.cjs');
 const [, , out, js, inp = '{}', times = '0.2,0.4,0.6,0.8', dbg = 'null'] = process.argv;
 run(
   async p => {
+    await p.evaluate(require('fs').readFileSync(__dirname + '/../bot.js', 'utf8'));
     await p.evaluate(() => {
       document.getElementById('ui').style.display = 'none';
       __resize(1440, 810, 1);

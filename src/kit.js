@@ -65,6 +65,7 @@ export async function makeKit(canvas, seed) {
     tRoad: F(track.tex),
     tRel: F(track.rel),
     uRd: F(track.rd),
+    uFace: F(1),
     tNoise: F(makeNoise(THREE)),
     tLamp: F(lampTable()),
     uCam: F(new THREE.Vector3()),

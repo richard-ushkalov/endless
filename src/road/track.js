@@ -5,7 +5,7 @@ import { PAGE, BANDS } from './path.js';
 import { Road } from './road.js';
 
 export const RN = 1280; // сколько метров дороги видят шейдеры
-export const BACK = 200; // из них позади
+const BACK = 200; // из них позади. Развернулся и едешь обратно — впереди и позади меняются местами
 const ROW = {
   P: 0, // место оси; w — курс относительно машины
   R: 1, // вправо; w — кривизна
@@ -40,6 +40,7 @@ export class Track extends Road {
     this.relData = new Float32Array(LAND * NB * 4);
     this.rel = near(this.relData, NB * 2, LAND, THREE.RGFormat);
     this.rd = new THREE.Vector4(BACK, 0, 0, 0); // сдвиг строки, сдвиг земли, путь по модулю 16 м, курс
+    this.back = BACK;
     this.up = new THREE.Vector3(0, 1, 0); // настоящий верх в осях машины
     this.tun = [1e6, 1e6];
     this.first = null;
@@ -47,15 +48,25 @@ export class Track extends Road {
   reset(seed) {
     this.start(seed);
     this.first = null;
+    this.back = BACK;
+  }
+  /** Куда смотрит длинный конец окна: 1 — вперёд по дороге, −1 — назад */
+  face(f) {
+    const back = f > 0 ? BACK : RN - BACK;
+    if (back !== this.back) {
+      this.back = back;
+      this.first = null;
+    }
   }
 
   /** Подготовить всё, что видно с метра s */
   update(s) {
-    const i0 = Math.floor(s) - BACK,
+    const back = this.back,
+      i0 = Math.floor(s) - back,
       f = s - Math.floor(s);
     this.s = s;
     this.ahead(s + 1130);
-    this.rd.x = BACK + f;
+    this.rd.x = back + f;
     this.rd.z = ((s % 16) + 16) % 16;
     if (this.first !== i0) {
       this.fixed(i0);
@@ -64,7 +75,7 @@ export class Track extends Road {
     this.axisRows(s, i0);
     this.haze();
     this.tex.needsUpdate = true;
-    const t = this.nextTunnel(s);
+    const t = this.seenTunnel(s);
     this.tun = t ? [t[0] - s, t[1] - s] : [1e6, 1e6];
   }
   /** Строки, которые не зависят от машины: пересчитываются раз в метр */
@@ -178,7 +189,7 @@ export class Track extends Road {
     const fill = (i, n, v) => {
       for (let q = 0; q < n; q++) d.set(v, h + (i + q) * 4);
     };
-    const i0 = BACK;
+    const i0 = this.back;
     for (const dir of [1, -1]) {
       let tau = 0,
         T = 1;
@@ -247,6 +258,13 @@ export class Track extends Road {
     }
     out.z = -d;
     return out;
+  }
+  /** Тот туннель, что впереди по взгляду */
+  seenTunnel(s) {
+    if (this.back === BACK) return this.nextTunnel(s);
+    let t = null;
+    for (const q of this.dig(s)) if (q[0] < s + 200 && q[1] > s - 900) t = q;
+    return t;
   }
   lampNear(d) {
     return this.row(d, ROW.A, 2);
