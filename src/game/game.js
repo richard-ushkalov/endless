@@ -45,6 +45,8 @@ export class Game {
     this.impact = new Impact(this);
     this.head = new Head();
     this.ev = {};
+    this.subs = {};
+    this.mods = [];
     this.state = 'menu';
     this.cam = 0;
     this.t = 0;
@@ -70,10 +72,27 @@ export class Game {
   emit(n, ...a) {
     try {
       this.ev[n]?.(...a);
+      const l = this.subs[n];
+      if (l) for (const f of l) f(...a);
     } catch (e) {
       console.error(n, e);
     }
   } // звук и меню не должны ронять заезд
+  /** Подписаться на событие заезда, не трогая общий список в main.js */
+  on(n, f) {
+    (this.subs[n] ||= []).push(f);
+    return this;
+  }
+  /**
+   * Подключить подсистему. Всё по желанию: reset(G, seed, menu) — новый заезд; step(G, dt) — такт физики до расчёта
+   * машин, after(G, dt) — после него; draw(G, ds, cam) — раз в кадр перед рендером; hud(h) — дописать надписи.
+   * Порядок подключения и есть порядок вызова: от него зависит повторяемость заезда.
+   */
+  use(m) {
+    this.mods.push(m);
+    m.reset?.(this, this.seed, this.state === 'menu');
+    return m;
+  }
 
   reset(seed, menu) {
     const k = this.kit,
@@ -130,6 +149,7 @@ export class Game {
     this.osd.clear();
     this.osd.pop.length = 0;
     this.placeGhost();
+    for (const m of this.mods) m.reset?.(this, seed, !!menu);
   }
   /** Разбитая машина лучшего заезда стоит там, где он кончился */
   placeGhost() {
@@ -215,6 +235,7 @@ export class Game {
     k.works.step(dt, c, tr, this);
     tr.step(dt, c, this.ctl);
     k.cop.step(dt, c, tr, this);
+    for (const m of this.mods) m.step?.(this, dt);
     this.ctl.flash = this.flashT > 0;
     this.ctl.horn = this.hornT > 0;
     this.meet(dt);
@@ -239,6 +260,7 @@ export class Game {
     if (run && this.state === 'run') points(this, dt);
     this.air(dt);
     if (this.state !== 'crash') photo(this, dt, run);
+    for (const m of this.mods) m.after?.(this, dt);
     if (this.state === 'menu' && c.dmg > 3) this.reset(this.seed, true);
   }
   /** Звуки подвески и коробки: колесо ударилось о край ямы, рычаг вошёл в передачу */
