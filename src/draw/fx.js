@@ -1,7 +1,7 @@
 // Дождь и частицы: водяная пыль из-под колёс, искры, стёкла, пар.
 import * as THREE from 'three';
 import { FRAG, LIGHT, VERT } from './glsl.js';
-import { KEEP_ALPHA } from './carmat.js';
+import { KEEP_ALPHA } from './car/index.js';
 
 const quad = () => {
   const g = new THREE.InstancedBufferGeometry();
@@ -103,7 +103,7 @@ void main(){
     float pw=max(iP.w*uRes.y/max(c.w,.2),.7);
     c.xy+=(n*position.x*pw+d*position.y*pw)/uRes*2.*c.w;
     if(c2.w<.1)c=vec4(2.,2.,2.,0.);
-  } else if(iK.x>4.5){
+  } else if(iK.x>4.5&&iK.x<5.5){
     vec4 c2=toClip(p+iV.xyz*.022);
     float D=length(w-uCam);
     vC.a*=mix(.30,1.,smoothstep(2.,14.,D));
@@ -118,7 +118,7 @@ void main(){
     float a=iV.w;
     vec2 q=vec2(position.x*cos(a)-position.y*sin(a),position.x*sin(a)+position.y*cos(a));
     if(iK.x>1.5&&iK.x<3.5)q.y*=.35+.65*abs(cos(iV.w*2.3));
-    if(iK.x>3.5){
+    if(iK.x>3.5&&iK.x<4.5){
       vG=(p.y+q.y*iP.w)/(iP.w*.55+.10);
       float D=length(w-uCam);
       vC.a*=smoothstep(.6,1.2+iP.w*1.6,D);
@@ -137,7 +137,7 @@ void main(){
       E+=lampCol(Bb.x)*A.z*lampOn((k+float(j))*2.+float(f))*330.*l.y*.75/r2*(.45+1.6*pow(max(dot(-l,v),0.),4.));
     }
   }
-  vec3 be=(beamE(w)*(iK.x>3.5?.070:.42)+shotA(p)*.42)*smoothstep(.5,4.,length(w-uBeam.xyz));
+  vec3 be=(beamE(w)*(iK.x>3.5&&iK.x<5.5?.070:.42)+shotA(p)*.42)*smoothstep(.5,4.,length(w-uBeam.xyz));
   E+=be/(1.+dot(be,vec3(.33))*.30)+ambient(vec3(0.,1.,0.),A,Bb)*2.;
   vE=E;
 }`;
@@ -175,14 +175,19 @@ void main(){
     a=clamp(a,0.,.9);
     outC=vec4(clamp((vE*.34+vC.rgb)*a,0.,80.),1.-a);
   } // струи
-  else if(k==0){
+  else if(k==6){
+    if(r>1.)discard;
+    float n=texture(tNoise,vQ*.21+vK.z*7.).g,a=smoothstep(1.,.05,r+.9*(n-.5));
+    outC=vec4(mix(vC.rgb,vec3(30.,24.,17.),smoothstep(.62,1.,a)*.6)*a*a*vC.a,1.);
+  } // пламя
+  else if(k==0||k==7){
     if(r>1.)discard;
     vec4 n=texture(tNoise,vQ*.17+vK.z*7.),m=texture(tNoise,vQ*.45+vK.z*3.+vK.y*.12);
     vec4 q=texture(tNoise,vQ*.62-vK.z*5.-vK.y*.20);
     float er=smoothstep(.18+.35*vK.y,.80,m.g*.62+q.g*.45);
     float a=vC.a*smoothstep(1.,.10,r+.75*(n.g-.5))*smoothstep(1.,.62,r)*(.15+1.25*er);
     a=clamp(a,0.,.95);
-    outC=vec4(clamp((vE*.30+vC.rgb)*a,0.,80.),1.-a);
+    outC=vec4(clamp((vE*(k==7?.035:.21)+vC.rgb)*a,0.,80.),1.-a);
   } else if(k==1){
     float a=(1.-vQ.x*vQ.x)*smoothstep(1.,.2,abs(vQ.y));
     outC=vec4(vC.rgb*vC.a*a,1.);
@@ -392,7 +397,7 @@ export class Fx {
         j = i * 4,
         k = p.t / p.life,
         f =
-          p.kind === 0
+          p.kind === 0 || p.kind === 7
             ? Math.min(1, k * 7) * (1 - k) ** 1.4
             : p.kind === 4
               ? Math.min(1, k * 6) * (1 - k) ** 1.25

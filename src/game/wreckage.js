@@ -1,7 +1,7 @@
 // Оторванные детали. Деталь забирает у машины свой кусок модели вместе с вмятинами и дальше летит сама:
 // капот планирует, колесо катится, бампер скребёт по асфальту.
 import * as THREE from 'three';
-import { makeCarMaterials } from '../draw/carmat.js';
+import { makeCarMaterials } from '../draw/car/index.js';
 import { Debris } from '../sim/debris.js';
 import { crushUniforms } from '../draw/crushtex.js';
 import { Rng } from '../rng.js';
@@ -120,7 +120,6 @@ export class Wreckage {
       'uTrack',
       'uAx5',
       'uDirt',
-      'uStyle',
       'uSeed',
       'uPlate',
       'uLivery',
@@ -131,9 +130,12 @@ export class Wreckage {
       'uPlateY',
       'uTailX',
       'uTailY',
+      'uBig',
+      'uBadge',
+      'uGlassH',
     ])
       U[k].value = S[k].value;
-    for (const k of ['uAx', 'uColor', 'uColor2', 'uEmb', 'uBelt', 'uDet']) U[k].value.copy(S[k].value);
+    for (const k of ['uAx', 'uColor', 'uColor2', 'uEmb', 'uFuel', 'uTone']) U[k].value.copy(S[k].value);
     for (let i = 0; i < 4; i++) {
       U.uWh.value[i].copy(S.uWh.value[i]);
       U.uWo.value[i].copy(S.uWo.value[i]);
@@ -144,7 +146,7 @@ export class Wreckage {
     }
     U.uLights.value.set(0, 0, 0, 0);
     U.uBroken.value.set(1, 1, 1, 1);
-    U.uHeadOn.value = 0;
+    U.uBeams.value.set(0, 0, 0, 0);
     U.uOpen.value = 0;
     U.uBuckle.value = id === 1 ? S.uBuckle.value : 0;
     U.uSpinV.value = 0;

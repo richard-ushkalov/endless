@@ -453,8 +453,15 @@ export class Traffic {
         if (c.hurt) v.damage(c.body, c.fit);
       }
       const h = c.haz && c.dim > 0.3 ? blink : 0;
-      u.uLights.value.set(tail, c.brk || 0, c.bl < 0 ? blink : h, c.bl > 0 ? blink : h);
-      u.uHeadOn.value = c.hl > 0 && Math.sin(this.t * 26) > -0.2 ? 2.6 : head;
+      v.lights(
+        tail,
+        c.brk || 0,
+        c.bl < 0 ? blink : h,
+        c.bl > 0 ? blink : h,
+        head,
+        c.hl > 0 && Math.sin(this.t * 26) > -0.2 ? 1 : 0,
+      );
+      v.weather(dt, this.kit.shared.uAir.value.w, c.v);
     }
   }
 }

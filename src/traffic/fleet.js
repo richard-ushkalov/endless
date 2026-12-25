@@ -1,6 +1,6 @@
 // Внешний вид машин: модель + свои uniforms. Один CarView — одна машина на экране.
 import * as THREE from 'three';
-import { makeCarMaterials } from '../draw/carmat.js';
+import { makeCarMaterials } from '../draw/car/index.js';
 import { hash } from '../rng.js';
 import { CrushTex, unbind } from '../draw/crushtex.js';
 
@@ -32,29 +32,27 @@ const OLDP = [
 ];
 const CARGO = [C(0.6, 0.61, 0.62), C(0.62, 0.62, 0.6), C(0.32, 0.36, 0.42), C(0.5, 0.47, 0.4)];
 
+const HALOGEN = [1, 0.8, 0.52],
+  XENON = [0.82, 0.92, 1],
+  LED = [0.95, 0.98, 1];
+/* tones — какой свет у фар; v — насколько модель быстрее или медленнее потока; emb — высота эмблемы спереди и
+   сзади; badge — номер шильдика в атласе; fuel — лючок бака: где стоит и половина стороны */
 export const TYPES = {
-  sedan: {
-    belt: [0.958, 0.02, 0.3, 0],
-    det: [1.03, 0.905],
-    emb: [0.63, 0.91],
-    mass: 1450,
-    styles: [1, 2, 0],
-    v: [0, 9],
-  },
+  sedan: { tones: [HALOGEN, XENON], emb: [-9, 0.93], badge: 1, fuel: [1.5, 0.86, 0.075], mass: 1450, v: [0, 9] },
   hatch: {
-    belt: [0.985, 0.033, 0.295, 1],
-    det: [9, 0.935],
+    tones: [HALOGEN, HALOGEN, XENON],
     emb: [0.66, 0.935],
+    badge: 2,
+    fuel: [1.62, 0.87, 0.075],
     mass: 1180,
-    styles: [0, 2, 1],
     v: [-1, 6],
   },
-  suv: { belt: [1.127, 0.028, 0.395, 2], det: [1.02, 1.02], emb: [0.78, 1.025], mass: 1950, styles: [1, 2], v: [0, 8] },
-  old: { belt: [0.935, 0, 0.275, 3], det: [0.8, 0.885], emb: [0.685, -9], mass: 1080, styles: [0], v: [-5, 0] },
-  van: { belt: [1.3, 0, 0.335, 4], det: [9, 1.42], emb: [0.83, 1.3], mass: 2300, styles: [0, 3], v: [-4, 2] },
-  truck: { mass: 15000, styles: [3], v: [-6, -2], axles: [-6.95, -3.42, 4.05, 5.36, 6.67], big: true, tr: 1.03 },
-  bus: { mass: 11500, styles: [3], v: [-5, -1], axles: [-3.35, 2.55], big: true, tr: 1.05 },
-  hero: { belt: [0.92, 0.018, 0.285, 5], det: [1.0, 0.87], emb: [0.6, 0.87], mass: 1480, styles: [1], v: [0, 0] },
+  suv: { tones: [HALOGEN, XENON, LED], emb: [0.78, 1.025], badge: 3, fuel: [1.62, 1.0, 0.08], mass: 1950, v: [0, 8] },
+  old: { tones: [HALOGEN], emb: [0.685, -9], badge: 4, fuel: [1.42, 0.78, 0.065], mass: 1080, v: [-5, 0] },
+  van: { tones: [HALOGEN, LED], emb: [0.83, 1.3], badge: 5, mass: 2300, v: [-4, 2] },
+  truck: { tones: [HALOGEN], mass: 15000, v: [-6, -2], axles: [-6.95, -3.42, 4.05, 5.36, 6.67], big: true, tr: 1.03 },
+  bus: { tones: [HALOGEN, LED], mass: 11500, v: [-5, -1], axles: [-3.35, 2.55], big: true, tr: 1.05 },
+  hero: { tones: [XENON], emb: [-9, 0.93], badge: 6, fuel: [1.62, 0.88, 0.075], mass: 1480, v: [0, 0] },
 };
 const T1 = new THREE.Matrix4(),
   T2 = new THREE.Matrix4(),
@@ -82,6 +80,9 @@ export class CarView {
     this.metal = null;
     this.hidden = 0;
     this.taxi = 0;
+    this.fog = 0;
+    this.wipeT = 0;
+    this.wipeOn = true;
   }
 
   setType(type, seed) {
@@ -106,9 +107,19 @@ export class CarView {
     u.uTailX.value = me.tailX;
     u.uTailY.value = me.tailY;
     u.uEmb.value.set(...(T.emb || [-9, -9]));
-    u.uBelt.value.set(...(T.belt || [0, 0, 0, 9]));
-    u.uDet.value.set(...(T.det || [9, -9]), me.ws || 0.8);
-    u.uStyle.value = T.styles[(h(1) * T.styles.length) | 0];
+    u.uFuel.value.set(...(T.fuel || [0, 0, 0]));
+    u.uBadge.value = T.badge || 0;
+    u.uBig.value = T.big ? 1 : 0;
+    u.uGlassH.value = me.ws || 0.8;
+    u.uTone.value.set(...T.tones[(h(1) * T.tones.length) | 0]);
+    this.fog = h(10) < 0.3 ? 1 : 0;
+    this.half = (me.lampX ?? 0.38 * me.W) || 0.6;
+    this.lampY = me.lampY ?? 0.65;
+    const w = me.wipers;
+    if (w) {
+      u.uWipeP.value.forEach((q, i) => q.set(...w.at[i]));
+      u.uWipe.value.set(0, ...w.axis);
+    }
     u.uSeed.value = h(2);
     u.uPlate.value = (h(3) * 16) | 0;
     u.uLivery.value = (h(4) * 6) | 0;
@@ -146,8 +157,8 @@ export class CarView {
     for (const w of u.uWo.value) w.set(0, 0);
     u.uPane.value = u.uOpen.value = u.uBuckle.value = u.uHide.value = u.uRev.value = 0;
     u.uBroken.value.set(0, 0, 0, 0);
-    u.uLights.value.set(1, 0, 0, 0);
-    u.uHeadOn.value = 1;
+    this.lights(1, 0, 0, 0, 1);
+    u.uHot.value = 0;
     this.hidden = 0;
     this.inside.visible = false;
     if (this.metal) {
@@ -164,6 +175,26 @@ export class CarView {
       k = this.metal || ppm > 62 ? 0 : ppm > 10 ? 1 : 2;
     this.lod = k;
     this.mesh.geometry = cabin && this.nose && !this.metal ? M.nose : M[DETAIL[k]];
+  }
+
+  // ---------- огни
+  /** Габариты, стоп, поворотники, ближний, дальний и задний ход */
+  lights(run, stop, left, right, low, high = 0, rev = 0) {
+    const u = this.u;
+    u.uLights.value.set(run, stop, left, right);
+    u.uBeams.value.set(low, high, low * this.fog, run);
+    u.uRev.value = rev;
+  }
+  /** Дворники машут, вода стекает: w — сила дождя, v — скорость */
+  weather(dt, w, v) {
+    const u = this.u,
+      f = u.uFlow.value;
+    f.x = (f.x + dt * 0.11 * w) % 64;
+    f.y = (f.y + dt * Math.min(0.9, 0.012 * Math.abs(v)) * w) % 64;
+    if (!this.wipeOn) return;
+    this.wipeT = (this.wipeT + dt * (0.45 + 0.75 * w)) % 1;
+    const k = this.wipeT / 0.72;
+    u.uWipe.value.x = w > 0.2 && k < 1 ? (0.5 - 0.5 * Math.cos(k * TAU)) * 1.62 : 0;
   }
 
   // ---------- место на дороге

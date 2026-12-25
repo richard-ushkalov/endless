@@ -14,6 +14,8 @@ import { points, photo, zero } from './score.js';
 import { BAG } from '../cabin/bag.js';
 import { clamp, damp, sat, seedToText } from '../rng.js';
 import { Osd } from '../ui/osd.js';
+import { Tracks } from '../view/tracks.js';
+import { Exhaust } from '../view/exhaust.js';
 
 const V = () => new THREE.Vector3(),
   H = 1 / 120,
@@ -43,6 +45,8 @@ export class Game {
     this.parts = new Wreckage(kit);
     this.impact = new Impact(this);
     this.head = new Head();
+    this.tracks = new Tracks(kit);
+    this.exhaust = new Exhaust(kit);
     this.ev = {};
     this.subs = {};
     this.mods = [];
@@ -110,6 +114,8 @@ export class Game {
     this.fit.reset(seed + (this.runs = (this.runs || 0) + 1));
     this.impact.reset();
     this.head.reset();
+    this.tracks.reset(this);
+    this.exhaust.reset();
     this.hero.repair();
     k.cockpit.g.uGone.value.set(0, 0);
     k.cockpit.glass[0].visible = true;
@@ -148,6 +154,8 @@ export class Game {
       turnT: 0,
       rev: 0,
       revT: 0,
+      hot: 0,
+      mud: 0.2,
     });
     this.osd.clear();
     this.osd.pop.length = 0;
@@ -181,7 +189,7 @@ export class Game {
       g.fit.step(H);
     }
     g.fit.hide |= 1 << ARMS;
-    g.view.u.uHeadOn.value = 0;
+    g.view.lights(0, 0, 0, 0, 0);
     t.setType(p, 'sedan', 12);
     p.view.livery(2, 0.56, 0.57, 0.58);
     Object.assign(p, parked, { s: b.dist - 13, x: this.kit.track.wallR(b.dist - 13) - 1.2, yaw: -0.05, haz: 1 });

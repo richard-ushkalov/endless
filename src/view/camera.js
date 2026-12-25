@@ -109,7 +109,7 @@ export function aim(G, dt, ds, all) {
   } else if (mode === HOOD) {
     G.hoodY = G.cut ? G.eyeY : damp(G.hoodY || 1, G.eyeY, 7, ds);
     const rear = Math.abs(ly) > 2.4 ? 1 : 0; // взгляд назад — уже камера на крышке багажника
-    eye.set(0, G.hoodY * (1 - rear) + 1.02 * rear, -0.98 + (c.c.L * 0.5 + 0.86) * rear).applyMatrix4(body);
+    eye.set(0, G.hoodY * (1 - rear) + 1.02 * rear, -1.34 + (c.c.L * 0.5 + 1.22) * rear).applyMatrix4(body);
     q.setFromRotationMatrix(body).normalize();
     turn(-0.075 + hx * 1.4 - G.head.jit * 0.0006 + lp * 0.6, hy * 1.4 - p.yaw * 0.25 - ly, hr);
   } else if (mode === CHASE) {

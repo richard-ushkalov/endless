@@ -2,11 +2,14 @@
 import { flicker } from '../draw/lamps.js';
 import * as THREE from 'three';
 import { clamp, damp, sat } from '../rng.js';
+import { KIND } from '../road/plan.js';
 import { BAG } from '../cabin/bag.js';
 import { PART } from '../draw/assets.js';
 import { aim, CHASE, WITNESS } from './camera.js';
 import { lamps, behind, glints } from './light.js';
 import { spray } from './spray.js';
+import { shafts } from './shafts.js';
+import { mutual } from './mutual.js';
 
 const dq = new THREE.Quaternion(),
   iq = new THREE.Quaternion(),
@@ -44,7 +47,7 @@ export function present(G, dt) {
   G.rain = clamp(T.rainAt(sc), 0.25, 1);
   bridge(G, ds, sc);
   const rain = G.rain * (1 - tn) * (1 - G.und);
-  hero(G, sc, t, wreck);
+  hero(G, sc, t, wreck, ds);
   tr.draw(sc, ds);
   for (const v of k.views) if (v.mesh.visible) T.frame(-v.mesh.matrix.elements[14], v.u.uFr.value);
   G.parts.draw(sc);
@@ -66,7 +69,11 @@ export function present(G, dt) {
   const om = spin(G, ds, cam.still ? 0 : T.curv(sc) * vs);
   G.vel.set(cam.still ? 0 : c.v.x, 0, cam.still ? 0 : c.v.z);
   const po = lamps(G, ds, rain, all);
+  mutual(G, all);
   spray(G, ds, all, 1 - tn, mode === CHASE ? 1.1 : 0.5);
+  G.tracks.draw(G, ds);
+  G.exhaust.draw(G, ds, all, !cabin);
+  shafts(G, all, mode === CHASE || mode === WITNESS, rain, fog);
   k.fx.update(ds, sc, null, G.vel, rain);
   const rear = behind(G, ds, all, po, Math.min(1, lit + tn));
   glints(G, all, po, cabin);
@@ -164,7 +171,7 @@ function bridge(G, ds, sc) {
 }
 
 /** Своя машина: кузов, колёса, вмятины, огни и ближний свет */
-function hero(G, sc, t, wreck) {
+function hero(G, sc, t, wreck, ds) {
   const c = G.car,
     H = G.hero,
     u = H.u,
@@ -183,10 +190,24 @@ function hero(G, sc, t, wreck) {
     G.kit.cockpit.glass[0].visible = !p.some(q => q.kind === 'front' && q.st === 2);
   }
   const bl = (wreck || c.dmg > 85) && Math.sin(t * 9.4) > 0 ? 1 : 0;
-  u.uLights.value.set(1, d.brake > 0.08 || (wreck && c.ctl.brake > 0.3) ? 1 : 0, bl, bl);
-  u.uRev.value = !wreck && d.gear < 0 ? 1 : 0;
   const hi = G.flashT > 0 && Math.sin(t * 30) > -0.35 ? 1 : 0,
-    br = u.uBroken.value,
+    stop = d.brake > 0.08 || (wreck && c.ctl.brake > 0.3) ? 1 : 0;
+  H.lights(1, stop, bl, bl, 1, hi, !wreck && d.gear < 0 ? 1 : 0);
+  H.weather(ds, G.rain * (1 - G.und), c.vS);
+  // диски греются от торможения и остывают на ветру
+  G.hot = clamp(
+    (G.hot || 0) + ds * (stop * d.brake * Math.abs(c.vS) * 0.012 - (G.hot || 0) * (0.05 + Math.abs(c.vS) * 0.0022)),
+    0,
+    1,
+  );
+  u.uHot.value = G.hot;
+  // шоссе покрывает кузов серой плёнкой за километры, грунт пачкает сразу, ливень держит машину чище
+  const soft = G.kit.track.int('KIND', sc) === KIND.DIRT,
+    v = sat(Math.abs(c.vS) / 40),
+    aim = soft ? 1 : 0.72 - 0.3 * sat(G.rain - 0.6);
+  G.mud += (aim - G.mud) * Math.min(1, ds * v * (soft ? 0.09 : aim > G.mud ? 0.0045 : 0.012));
+  u.uDirt.value = G.mud;
+  const br = u.uBroken.value,
     fx = u.uFwdX.value,
     fz = u.uFwdZ.value,
     M = H.mesh.matrix.elements;
@@ -199,14 +220,15 @@ function hero(G, sc, t, wreck) {
   G.eyeY = damp(G.eyeY, hoodTop(G), 6, 1 / 60);
 }
 /** Камера на капоте едет поверх смятого металла, а не под ним */
-const o3 = new Float32Array(3);
+const o3 = new Float32Array(3),
+  HOOD_Y = 1.13; // чуть выше капота у самого стекла
 function hoodTop(G) {
   const c = G.car.crush,
     h = G.fit.hood;
-  if (h.st === 2 || !c.depth) return 1;
+  if (h.st === 2 || !c.depth) return HOOD_Y;
   let m = 0;
   for (const x of [-0.4, 0, 0.4]) for (const z of [-1.1, -1.45, -1.8]) m = Math.max(m, c.at(x, 0.85, z, o3)[1]);
-  return Math.min(1.36, 1 + m + 0.22 * h.buckle + Math.sin(Math.min(h.a, 0.3)) * 0.5);
+  return Math.min(HOOD_Y + 0.36, HOOD_Y + m + 0.22 * h.buckle + Math.sin(Math.min(h.a, 0.3)) * 0.5);
 }
 
 /** Прямоугольники машин для теней, отсветов и фар на асфальте */

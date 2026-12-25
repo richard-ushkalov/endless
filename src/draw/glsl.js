@@ -208,7 +208,7 @@ float beamPattern(vec3 p,out float reach){
   reach=dot(d,d);
   float ec=-.011+.085*smoothstep(.0,.30,a)*smoothstep(.75,.35,a);
   float v=smoothstep(ec+.020,ec-.018,e)*(exp(-sq((e-ec)/.055))+.42*exp(-sq((e-ec)/.20)));
-  float lo=v*(exp(-sq((a-.02)/.15))+.50*exp(-sq(a/.52)))+.014*exp(-sq(a/.7)-sq(e/.4));
+  float lo=v*(exp(-sq((a-.02)/.15))+.50*exp(-sq(a/.52))+.17*exp(-sq(a/1.2)))+.014*exp(-sq(a/.7)-sq(e/.4));
   float hi=exp(-sq(a/.17)-sq((e-.004)/.055))*2.6+exp(-sq(a/.4)-sq(e/.14))*.35;
   return (lo+hi*uBeamI.y)*uBeamI.x;
 }

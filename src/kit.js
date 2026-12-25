@@ -16,6 +16,8 @@ import { Surface } from './sim/surface.js';
 import { chassis } from './sim/specs.js';
 import { shapeOf } from './sim/shape.js';
 import { Fx } from './draw/fx.js';
+import { Marks } from './draw/marks.js';
+import { Shafts } from './draw/shafts.js';
 import { addBags } from './cabin/bag.js';
 import { lampTable } from './draw/lamps.js';
 
@@ -101,6 +103,8 @@ export async function makeKit(canvas, seed) {
     tree = treeAtlas();
   kit.world = new World(scene, shared, { sign, tree, line: treeLine(tree.canvasSrc) });
   kit.fx = new Fx(scene, shared);
+  kit.marks = new Marks(scene, shared);
+  kit.shafts = new Shafts(scene, shared);
   kit.works = new Works(kit);
   kit.cop = new Cop(kit);
   kit.flare = new Flares(scene, shared);
