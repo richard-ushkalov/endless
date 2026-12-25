@@ -1,0 +1,7 @@
+# Строки везде LF: prettier и сборка одинаковы на любой системе
+* text=auto eol=lf
+*.bin binary
+*.glb binary
+*.jpg binary
+*.png binary
+*.woff2 binary
