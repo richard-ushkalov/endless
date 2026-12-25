@@ -31,6 +31,7 @@ uniform float uFlash,uFill;
 uniform vec4 uShot;
 uniform vec4 uShotC,uGas;
 uniform vec2 uOver;
+uniform vec4 uAir; // ветер: вправо и назад по дороге, м/с; порыв 0…1; сила дождя
 const float LP=32., PI=3.14159265;
 #define sq(x) ((x)*(x))
 float sat(float x){ return clamp(x,0.,1.); }

@@ -80,6 +80,7 @@ export async function makeKit(canvas, seed) {
     uGas: F(new THREE.Vector4(0, 0, 0, 0)),
     uOver: F(new THREE.Vector2(1e6, 0)),
     uFill: F(0),
+    uAir: F(new THREE.Vector4(0, 0, 0, 1)), // ветер: вправо и назад по дороге, м/с; порыв 0…1; сила дождя
   };
   const scene = new THREE.Scene(),
     kit = {
