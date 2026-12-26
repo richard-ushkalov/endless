@@ -58,6 +58,7 @@ const js = r.outputFiles[0].text.replaceAll('</script', '<\\/script');
 const licenses = [
   ['three.js', 'node_modules/three/LICENSE'],
   ['Кисть руки: @webxr-input-profiles/assets', 'blender/hand/LICENSE.md'],
+  ['Люди: MakeHuman', 'blender/human/LICENSE.md'],
 ].map(([name, file]) => `${name}\n${readFileSync(root + file, 'utf8').trim()}`);
 const html = readFileSync(root + 'src/ui/index.html', 'utf8')
   .replace('/*LICENSES*/', () => licenses.join('\n\n'))

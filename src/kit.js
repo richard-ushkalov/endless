@@ -26,6 +26,7 @@ import { lampTable } from './draw/lamps.js';
 import { shopTable } from './draw/street.js';
 import { plateAtlas } from './draw/plates.js';
 import { SPOTS, Spots } from './view/spots.js';
+import { Crowd } from './people/crowd.js';
 
 export async function makeKit(canvas, seed) {
   const renderer = new THREE.WebGLRenderer({
@@ -64,7 +65,7 @@ export async function makeKit(canvas, seed) {
       };
       console.error('SHADER', gl.getProgramInfoLog(p), '\nVS', log(v), '\nFS', log(f));
     };
-  const [models, pic] = await Promise.all([loadModels(), loadPictures(['flora'])]);
+  const [models, pic] = await Promise.all([loadModels(), loadPictures(['flora', 'people'])]);
   addBags(models.hero.geo, 18);
   for (const t of ['hero', 'sedan', 'hatch', 'suv', 'old', 'van', 'truck', 'bus']) shapeOf(chassis(t, models[t].meta)); // формы кузовов считаем заранее, чтобы первый удар не дёрнул кадр
   const track = new Track(seed),
@@ -132,6 +133,7 @@ export async function makeKit(canvas, seed) {
   kit.police = new Police(kit);
   kit.flare = new Flares(scene, shared);
   kit.taxi = new Taxi(kit);
+  kit.crowd = new Crowd(scene, shared, models, pic.people);
   kit.pipe = new Pipeline(renderer, kit);
   kit.cockpit = new Cockpit(models, shared, kit.pipe.cabScene, scene);
   return kit;

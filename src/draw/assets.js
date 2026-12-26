@@ -296,7 +296,7 @@ function decode(buf, m) {
   return g;
 }
 
-/** Рука: к координатам и развёртке добавлены краски кожи и четыре кости с весами */
+/** Рука и люди: к координатам и развёртке добавлены краски и четыре кости с весами */
 function skinned(buf, m) {
   const n = m.v,
     at = k => m.base + m.off[k],
@@ -319,7 +319,7 @@ function skinned(buf, m) {
   put('tone', new Uint8Array(buf, at('tone'), n * 4), 4, true);
   put('si', new Uint8Array(buf, at('si'), n * 4), 4);
   put('sw', new Uint8Array(buf, at('sw'), n * 4), 4, true);
-  put('mat', new Uint8Array(buf, at('mat'), n), 1);
+  if (m.off.mat !== undefined) put('mat', new Uint8Array(buf, at('mat'), n), 1);
   g.setIndex(new THREE.BufferAttribute(new Uint16Array(buf, at('idx'), m.i), 1));
   return g;
 }

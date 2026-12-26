@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const MODELS = ['hero', 'sedan', 'hatch', 'suv', 'old', 'van', 'truck', 'bus', 'cockpit', 'arm'];
+const MODELS = ['hero', 'sedan', 'hatch', 'suv', 'old', 'van', 'truck', 'bus', 'cockpit', 'arm', 'people'];
 const AT_ONCE = 3;
 const MAC = '/Applications/Blender.app/Contents/MacOS/Blender';
 const blender = process.env.BLENDER || (existsSync(MAC) ? MAC : 'blender');

@@ -1,5 +1,6 @@
 node_modules/
 dist/
+blender/human/src/
 shots/
 __pycache__/
 .DS_Store

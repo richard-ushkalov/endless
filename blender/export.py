@@ -5,6 +5,7 @@ import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 import cargen as G
+from bake import bake_ao
 from sheet import Soup, soup
 
 name, out = sys.argv[sys.argv.index('--') + 1:][:2]
@@ -15,26 +16,6 @@ rng = np.random.default_rng(7)
 
 def attr(me, n, dom=None):
     a = np.zeros(len(me.polygons), np.int32); me.attributes[n].data.foreach_get('value', a); return a
-
-
-def hemi(n):
-    """Направления полусферы вокруг +Z с косинусным весом."""
-    i = np.arange(n) + .5; r = np.sqrt(i / n); p = i * 2.399963
-    return np.stack([r * np.cos(p), r * np.sin(p), np.sqrt(1 - i / n)], 1)
-
-
-def bake_ao(co, tri, pos, nrm, rays=36, dist=1.2, ground=True, off=.004):
-    """Затенение точек: доля неба над ними. co и tri — сетка, которая его загораживает."""
-    H = hemi(rays); ao = np.ones(len(pos)); ray = BVHTree.FromPolygons(co.tolist(), tri.tolist(), all_triangles=True).ray_cast
-    a = np.where(np.abs(nrm[:, 2:3]) < .9, [[0, 0, 1.]], [[1., 0, 0]]); T = np.cross(a, nrm); T /= np.linalg.norm(T, axis=1, keepdims=True) + 1e-9; B = np.cross(nrm, T)
-    for k in range(len(pos)):
-        D = H[:, :1] * T[k] + H[:, 1:2] * B[k] + H[:, 2:] * nrm[k]; o = pos[k] + nrm[k] * off; ov = Vector(o); occ = 0.
-        for d in D:
-            h = ray(ov, Vector(d), dist)[3]
-            if h is not None: occ += 1 - .55 * h / dist
-            elif ground and d[2] < -.02 and -o[2] / d[2] < dist: occ += .8 * (1 - .6 * (-o[2] / d[2]) / dist)
-        ao[k] = 1 - occ / rays
-    return np.clip(ao, 0, 1)
 
 
 def shade(S, pos, nrm, part, hid, rays, dist, ground):
@@ -115,7 +96,10 @@ def pack_arm(parts):
 
 
 res, meta = [], {}
-if name == 'arm':
+if name == 'people':
+    import human
+    res, meta = human.export(os.path.join(out, 'img'))
+elif name == 'arm':
     import arm
     parts, meta = arm.build(); res.append(pack_arm(parts))
 elif name == 'cockpit':
@@ -139,6 +123,7 @@ else:
     import cars, fit
     C = cars.CARS[name]; S, K, info = fit.car(C, 1. if name == 'hero' else 1.45); res.append(pack(S, name)); far = fit.car(C, 2.4, False)[0]; res.append(pack(lod(far, 11000), name + '_lod', rays=14)); res.append(pack(lod(far, 3400), name + '_far', rays=14))
     meta = {k: C[k] for k in ('L', 'W', 'H', 'wheel_r', 'axle_f', 'axle_r', 'track')}; meta.update(info)
+    (x, y, z), w = G.seat(C['cabin']); meta['seat'] = [x, z, -y]; meta['rim'] = [w[0], w[2], -w[1], w[3], -w[4]]
 blob = b''; man = []
 for h, b in res: h['base'] = len(blob); blob += b; man.append(h)
 open(os.path.join(out, name + '.bin'), 'wb').write(blob); json.dump(dict(meta=meta, meshes=man), open(os.path.join(out, name + '.json'), 'w'))

@@ -275,6 +275,10 @@ export class Pipeline {
     this.frame++;
     this.inside = f.cabin;
     r.info.reset();
+    // картинки, которые меняются на ходу, грузим до проходов: посреди прохода загрузка рвёт его надвое,
+    // а на тайловых видеокартах это лишняя запись и чтение всего кадра
+    for (const t of [k.track.tex, k.track.rel, k.shared.tTramp.value, k.crowd.tex]) if (t) r.initTexture(t);
+    for (const v of k.views) if (v.metal) r.initTexture(v.metal.tex);
     const F = this.frame;
     W.road.tRefl.value = null;
     // чем дальше ближняя граница, тем точнее глубина вдали: щит в полукилометре не мерцает своей обратной стороной

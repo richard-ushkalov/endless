@@ -169,6 +169,35 @@ module.exports = {
       after: () => !again && a({ s: 668, x: 3.2, v: 0 }),
     };
   },
+  // люди: зебра на красный, остановка и тротуар, дорожники за конусами, инспекторы у заслона
+  zebra: h => {
+    const at = h.red;
+    h.start(34034, at.s - 13.1 - 5, 1.65, 0, at.t - 1);
+    return { len: 9, shots: [3.0, 4.5, 6.0, 8.0], before: (t, i) => (i.hb = 1) };
+  },
+  walkway: h => {
+    h.start(34034, 11500, 4.95, 9);
+    return { len: 6, shots: [1.0, 2.5, 4.0, 5.5], before: h.keep(4.95, 9) };
+  },
+  works: h => {
+    const w = h.T.nextWork(4000);
+    h.start(34034, (w[0] + w[1]) / 2 - 62, 1.8, 14);
+    return { len: 6, shots: [1.0, 2.2, 3.2, 4.2], before: h.keep(1.2, 14) };
+  },
+  block: h => {
+    const P = h.G.police;
+    for (let s = 100; s < 9000 && !P.block.zone; s += 200) {
+      h.start(34034, s, 1.8, 0);
+      P.start(h.G, 'start');
+      P.setLevel(4);
+      P.block.build(h.G);
+    }
+    const z = P.block.zone;
+    P.block.step = () => {};
+    P.step = () => {};
+    h.c.start(z.gx, z.s - 46, 11);
+    return { len: 4, shots: [0.8, 1.8, 2.6, 3.4], before: h.keep(z.gx, 11) };
+  },
   // просто дорога: город, лес, поле, снаружи и с капота
   town: h => {
     h.start(34034, 640, 1.8, 36, 0, 9, 20);

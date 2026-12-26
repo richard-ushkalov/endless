@@ -15,6 +15,7 @@ import { shafts } from './shafts.js';
 import { flats } from './flats.js';
 import { movers } from './motion.js';
 import { mutual } from './mutual.js';
+import { drivers } from '../people/drivers.js';
 
 const dq = new THREE.Quaternion(),
   iq = new THREE.Quaternion(),
@@ -89,6 +90,8 @@ export function present(G, dt) {
   const po = lamps(G, ds, rain, all);
   movers(G, all, sc);
   mutual(G, all);
+  k.crowd.begin();
+  drivers(G, all, ds, cam);
   spray(G, ds, all, 1 - tn, mode === CHASE ? 1.1 : 0.5);
   G.tracks.draw(G, ds);
   G.trample.draw(G, ds);
@@ -156,6 +159,7 @@ export function present(G, dt) {
   u.uA.value = cabin ? (G.lens ?? 0.95) : 0.84;
   const hid = G.hidden;
   for (const m of G.mods) m.draw?.(G, ds, cam);
+  k.crowd.end();
   P.render({
     eye: G.eye,
     quat: G.q,

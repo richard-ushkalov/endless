@@ -20,6 +20,7 @@ import { Exhaust } from '../view/exhaust.js';
 import { Bolt } from '../view/bolt.js';
 import { Clutter } from './clutter.js';
 import { Forks } from './forks.js';
+import { Street } from '../people/street.js';
 
 const V = () => new THREE.Vector3(),
   H = 1 / 120,
@@ -80,6 +81,7 @@ export class Game {
     this.bd = {};
     kit.police.bind(this.tr);
     this.police = this.use(kit.police);
+    this.use(new Street());
     this.use(new Forks(kit)); // последним: дорога меняется, когда такт уже посчитан
     this.reset(store.seed, true);
   }

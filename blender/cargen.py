@@ -182,33 +182,30 @@ def quad(p, name, mat, part, uv=((0, 0), (1, 0), (1, 1), (0, 1))):
 def cabin(P):
     """Салон-силуэт для вида снаружи: кресла, водитель, руль, торпедо."""
     c = P['cabin']; o = []
-    def seat(x, y, w=.50):
+    def chair(x, y, w=.50):
         bm = rbox(w, .50, .16, (x, y, c['seat_z']), .05, 3); merge_bm(bm, rbox(w, .14, .62, (x, y - .30, c['seat_z'] + .33), .05, 3, ('X', .24)))
         merge_bm(bm, rbox(.27, .10, .17, (x, y - .42, c['seat_z'] + .75), .045, 3)); return bm
-    for x in (-.37, .37): o.append(from_bm(seat(x, c['front_y']), 'seat', INNER, CABIN))
+    for x in (-.37, .37): o.append(from_bm(chair(x, c['front_y']), 'seat', INNER, CABIN))
     if c.get('rear_y') is not None:
         bm = rbox(1.25, .50, .16, (0, c['rear_y'], c['seat_z']), .05, 3); merge_bm(bm, rbox(1.25, .14, .55, (0, c['rear_y'] - .30, c['seat_z'] + .30), .05, 3, ('X', .30)))
         for x in (-.38, .38): merge_bm(bm, rbox(.25, .09, .14, (x, c['rear_y'] - .42, c['seat_z'] + .64), .04, 3))
         o.append(from_bm(bm, 'rear', INNER, CABIN))
     o.append(from_bm(rbox(1.42, .42, .26, (0, c['dash_y'], c['dash_z']), .08, 3), 'dash', INNER, CABIN))
-    # водитель: голова с волосами, шея, плечи, руки к рулю
-    hx, hy, hz = -.37, c['front_y'] - .22, c['seat_z'] + .80
-    def ball(sx, sy, sz, x, y, z, m, seg=18, cut=None):
-        bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=seg, v_segments=12, radius=1)
-        if cut: bmesh.ops.delete(bm, geom=[v for v in bm.verts if cut(v.co)], context='VERTS')
-        bmesh.ops.scale(bm, verts=bm.verts, vec=(sx, sy, sz)); bmesh.ops.translate(bm, verts=bm.verts, vec=(x, y, z)); o.append(from_bm(bm, 'man', m, CABIN))
-    if P['name'] == 'hero':                                                                                            # балаклава и щель для глаз
-        ball(.078, .097, .116, hx, hy, hz, BLACK, 24); ball(.070, .076, .078, hx, hy + .020, hz - .052, BLACK, 20); ball(.016, .024, .026, hx, hy + .088, hz - .018, BLACK, 12); ball(.052, .030, .017, hx, hy + .073, hz + .016, SKIN, 16)
-    else:
-        ball(.074, .094, .108, hx, hy, hz, SKIN, 20); ball(.064, .068, .072, hx, hy + .022, hz - .052, SKIN); ball(.012, .017, .024, hx, hy + .092, hz - .016, SKIN, 8)
-        ball(.084, .104, .116, hx, hy - .010, hz + .012, BLACK, 24, lambda v: v.y > .52 and v.z < .56 or v.z < -.60 or v.y > .05 and v.z < .0)                                                  # волосы
-    o.append(from_bm(rbox(.105, .11, .14, (hx, hy - .02, hz - .15), .045, 3), 'neck', BLACK if P['name'] == 'hero' else SKIN, CABIN))
-    ball(.225, .135, .30, hx, hy - .02, hz - .42, INNER); ball(.215, .095, .085, hx, hy - .025, hz - .225, INNER)
-    for sg in (1, -1):
-        for a, b, r in (((hx + sg * .20, hy, hz - .26), (hx + sg * .25, hy + .26, hz - .42), .050), ((hx + sg * .25, hy + .26, hz - .42), (hx + sg * .15, hy + .50, hz - .22), .042)):
-            a, b = Vector(a), Vector(b); d = b - a; bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radius1=r, radius2=r * .85, depth=d.length)
-            bmesh.ops.transform(bm, verts=bm.verts, matrix=Matrix.Translation((a + b) / 2) @ d.to_track_quat('Z', 'Y').to_matrix().to_4x4()); o.append(from_bm(bm, 'arm', INNER, ARMS))
-    return o
+    # руль: обод, ступица, три спицы, колонка. Водителя сажает игра: у него свой скелет (human.py)
+    x, y, z, R, tilt = seat(c)[1]; m = Matrix.Translation((x, y, z)) @ Matrix.Rotation(tilt, 4, 'X'); bm = bmesh.new(); n, k = 40, 8
+    ring = [[bm.verts.new(m @ Vector(((R + .0155 * math.cos(a)) * math.cos(t), -.0155 * math.sin(a), (R + .0155 * math.cos(a)) * math.sin(t)))) for a in (2 * math.pi * j / k for j in range(k))] for t in (2 * math.pi * i / n for i in range(n))]
+    for i in range(n):
+        for j in range(k): bm.faces.new((ring[i][j], ring[i][(j + 1) % k], ring[(i + 1) % n][(j + 1) % k], ring[(i + 1) % n][j]))
+    def bar(w, d, h, at, rot=0.):
+        b = rbox(w, d, h, (0, 0, 0), .012, 2); bmesh.ops.transform(b, verts=b.verts, matrix=m @ Matrix.Rotation(rot, 4, 'Y') @ Matrix.Translation(at)); merge_bm(bm, b)
+    bar(.15, .045, .13, (0, .02, 0)); bar(.075, .30, .075, (0, .17, 0))
+    for r in (0, math.pi, math.pi / 2): bar(R - .06, .016, .034, ((R + .06) / 2, .008, 0), r)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces); o.append(from_bm(bm, 'rim', BLACK, CABIN)); return o
+
+
+def seat(c):
+    """Где сидит водитель: точка между тазобедренными суставами и руль — центр, радиус, наклон. Те же числа едут в игру."""
+    x, y, z = -.37, c['front_y'] - .10, c['seat_z'] + .165; return (x, y, z), (x, y + .415, z + .325, .185, -math.radians(26))
 
 
 def engine(P, surf):
