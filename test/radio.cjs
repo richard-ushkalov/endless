@@ -157,5 +157,6 @@ run(
     console.log(bad ? `НЕ ПРОШЛО: ${bad}` : 'всё прошло');
     if (bad) process.exitCode = 1;
   },
-  { w: 640, h: 360 },
+  // станции, которые молчат и не разрешают доступ, — часть проверки
+  { w: 640, h: 360, known: /ERR_EMPTY_RESPONSE|ERR_FAILED|blocked by CORS policy/ },
 );

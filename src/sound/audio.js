@@ -4,6 +4,7 @@
 import { sat } from '../rng.js';
 import { setting } from '../game/settings.js';
 import { Bank } from './bank.js';
+import { hall } from './synth.js';
 import { Engine } from './engine.js';
 import { Foley } from './foley.js';
 import { Mixer } from './mixer.js';
@@ -63,7 +64,7 @@ export class Audio {
   async load() {
     if (!this.mx.open()) return false;
     const { ctx } = this.mx;
-    this.bank.get(ctx, 'hall').then(b => (this.mx.hall.buffer = b));
+    this.mx.hall.buffer = hall(ctx); // свёртка принимает только частоту самого устройства, поэтому не из банка
     // по одному, чтобы первые кадры меню не дёргались
     for (const m of [this.engine, this.foley, this.road, this.radio, this.near, this.sirens]) {
       await m.load();
@@ -124,7 +125,7 @@ export class Audio {
     const ajar = cab ? sat(G.start.door * 1.6) : 0;
     mx.set(mx.cab.frequency, cab ? 2600 + 7000 * ajar : view === 'walk' ? 12000 : 8000, 0.08);
     mx.set(mx.lp.frequency, ts < 0.9 ? 1100 + 5000 * ts : 11000, 0.08); // замедление слышно, как под водой
-    mx.set(mx.rv.gain, 0.05 + Math.max(tunnel * 0.55, under * 0.42), under ? 0.03 : 0.2);
+    mx.set(mx.rv.gain, 0.05 + Math.max(tunnel * 1.3, under * 0.42), under ? 0.03 : 0.2);
     for (const m of [this.engine, this.road, this.near, this.foley, this.radio, this.sirens]) m.update(G, q);
   }
 }

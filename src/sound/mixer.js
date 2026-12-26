@@ -58,11 +58,11 @@ export class Mixer {
       this.mst,
       c.destination,
     );
-    this.hall = c.createConvolver();
-    this.rv = this.G(0);
-    this.chain(this.rv, this.hall, this.G(0.9), this.bus);
     this.cab = this.F('lowpass', 2600, 0.5);
     this.cab.connect(this.bus);
+    this.hall = c.createConvolver();
+    this.rv = this.G(0);
+    this.chain(this.rv, this.hall, this.G(0.9), this.cab); // эхо приходит снаружи, как и всё за стеклом
     this.out = this.G(1);
     this.out.connect(this.cab);
     this.out.connect(this.rv);

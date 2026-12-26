@@ -1,5 +1,6 @@
 // Открывает dist/dev.html в headless Chromium и отдаёт страницу сценарию. Нужен всем тестам в браузере.
 // o.still: игра не рисует сама ни одного кадра, сценарий шагает физику вызовом G.update.
+// o.known: ошибки, которые сценарий вызывает нарочно.
 const launch = require('./browser.cjs');
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -23,7 +24,7 @@ module.exports = async function (fn, o = {}) {
   dead.catch(() => {});
   p.on('console', m => {
     const t = m.text();
-    if (launch.noise(t)) return;
+    if (launch.noise(t) || o.known?.test(t)) return;
     if (m.type() === 'error' || m.type() === 'warning' || o.log) {
       const k = t.slice(0, 160);
       seen[k] = (seen[k] || 0) + 1;
