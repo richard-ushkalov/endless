@@ -11,6 +11,7 @@ import { Matrix4, Vector3 } from 'three';
 
 let made = 0;
 const RPM = 9.5493,
+  HUB = 0.16, // колесо оторвало — стойка ложится на тормозной диск
   clamp = (x, a, b) => (x < a ? a : x > b ? b : x),
   sat = x => (x < 0 ? 0 : x > 1 ? 1 : x);
 const m4 = new Matrix4(),
@@ -274,7 +275,7 @@ export class Vehicle extends Rigid {
       w.rz = e[2] * lx + e[5] * ly + e[8] * lz;
       w.yd = p.y + w.ry;
       w.vd = v.y + om.z * w.rx - om.x * w.rz;
-      if (!upright || w.lost) {
+      if (!upright) {
         w.y = w.yd;
         w.v = w.vd;
       }
@@ -282,7 +283,7 @@ export class Vehicle extends Rigid {
     }
     for (const w of W) {
       w.fx = w.fy = w.rho = w.slide = 0;
-      if (!upright || w.lost) {
+      if (!upright) {
         w.load = 0;
         w.torque = 0;
         continue;
@@ -300,7 +301,7 @@ export class Vehicle extends Rigid {
       const x = p.x + w.rx,
         z = p.z + w.rz,
         hg = this.surface.height(x, -z) + (w.egg ? w.egg * Math.sin(w.spin) : 0),
-        defl = w.free - 0.052 * w.flat - (w.y - hg);
+        defl = (w.lost ? HUB : w.free - 0.052 * w.flat) - (w.y - hg);
       const N = (w.load = defl > 0 ? Math.max(0, c.kt * defl - c.ct * w.v) : 0);
       // часть боковой силы и тяги передают рычаги, минуя пружины: меньше крен и клевок
       const link = (-w.side * w.py * c.hrc[f]) / c.track + (w.front ? -0.09 : 0.15) * w.px || 0;
@@ -308,6 +309,10 @@ export class Vehicle extends Rigid {
       w.y += w.v * h;
       w.bump = Math.max(w.bump, Math.abs(rate));
       this.force(spot.set(w.rx, w.ry, w.rz), push.set(0, Fs + link, 0));
+      if (w.lost) {
+        this.drag(w, N, hg - p.y);
+        continue;
+      }
       // пятно контакта
       const st = (w.front ? u.steer * (1 + w.side * u.steer * 0.12) : 0) + w.toe,
         cs = Math.cos(st),
@@ -388,6 +393,14 @@ export class Vehicle extends Rigid {
       w.abs = abs < 0.9 && u.brake > 0.2;
       w.spin = (w.spin + w.om * h) % 6.283185307;
     }
+  }
+
+  /** Ступица без колеса: скребёт железом по дороге, куда бы ни ехала машина */
+  drag(w, N, ry) {
+    this.velocityAt(spot.set(w.rx, ry, w.rz), at);
+    at.y = 0;
+    w.px = w.py = w.torque = 0;
+    this.force(spot, at.multiplyScalar((-0.5 * N) / (at.length() + 0.3)));
   }
 
   /** Мотор → сцепление → коробка → дифференциал повышенного трения → задние колёса */

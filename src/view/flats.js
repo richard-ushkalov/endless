@@ -1,4 +1,4 @@
-// Спущенные колёса: диск скребёт по асфальту и искрит, от клочьев резины идёт дым.
+// Спущенные и оторванные колёса: диск или голая ступица скребёт по асфальту и искрит, от клочьев резины идёт дым.
 import { sat } from '../rng.js';
 
 export function flats(G, ds, all) {
@@ -9,12 +9,18 @@ export function flats(G, ds, all) {
 function one(G, b, ds, mine) {
   const fx = G.kit.fx,
     v = Math.hypot(b.v.x, b.v.z);
-  if (v < 6) return;
+  if (v < 1.5) return;
   for (const w of b.wheels) {
-    if (w.flat < 0.8 || w.lost) continue;
     const x = b.p.x + w.rx,
-      z = b.p.z + w.rz,
-      k = sat((v - 6) / 34) * (1 - 0.6 * G.rain * 0.5);
+      z = b.p.z + w.rz;
+    if (w.lost) {
+      if (w.load < 300) continue; // угол в воздухе
+      if (Math.random() < ds * 50 * sat(v / 14)) fx.sparks(x, 0.03, z, 3, b.v.x * 0.8, b.v.z * 0.8, 0.8);
+      if (mine) G.sc = Math.max(G.sc, 0.12);
+      continue;
+    }
+    if (w.flat < 0.8 || v < 6) continue;
+    const k = sat((v - 6) / 34) * (1 - 0.6 * G.rain * 0.5);
     if (Math.random() < ds * 60 * k) fx.sparks(x, 0.03, z, 2, b.v.x * 0.8, b.v.z * 0.8, 0.8);
     if (Math.random() < ds * 12 * k) fx.smoke(x, 0.12, z, 1, b.v.x * 0.35, b.v.z * 0.35);
     if (!mine) continue;

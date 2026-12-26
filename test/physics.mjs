@@ -235,6 +235,16 @@ const wall = s => Object.assign(body('bus', 0, s, 0), { m: 1e8, I: [1e9, 1e9, 1e
   );
 }
 
+// ---------- оторвало колесо: угол ложится на ступицу, а не проваливается
+for (const i of [0, 3]) {
+  const v = body('hero', 0, 0, 20);
+  v.wheels[i].lost = true;
+  let t = 0;
+  for (; t < 60 && !v.asleep; t += STEP) v.step(STEP);
+  between(`без колеса ${i}: наклон`, Math.acos(v.R.elements[4]) * DEG, 0.5, 8, '°');
+  between('   с 72 км/ч без тормоза ступица остановила через', -v.p.z, 100, 400, 'м');
+}
+
 // ---------- место рекорда: разбитая машина сохраняется и возвращается такой же
 {
   const a = body('hero', 7, 0, 45, 0.6);
