@@ -2,6 +2,7 @@
 // это сделано — в parts/, чем светится — в view/roadside.js. Предмет: { kind, x, y, s, a — поворот, k — случайное, flip }.
 import { hash } from '../rng.js';
 import { SIDE } from './plan.js';
+import { THING } from './things.js';
 
 /** Повороты серпантина на дороге: начало, конец, середина, радиус, наружная сторона, номер шпильки */
 export function bends(q) {
@@ -71,11 +72,51 @@ function touge(road, q, put) {
   }
 }
 
-const MAKE = { touge };
+/** Поле */
+function field(road, q, put) {
+  const h = (a, i = 0) => hash(q.seed, 940 + a, i),
+    at = (kind, side, s, off, a = 0, more) => {
+      const x = side * ((side > 0 ? road.val('BR', s) : -road.val('BL', s)) + off);
+      put({ kind, x, y: road.ground(x, s), s, a, k: h(1, Math.round(s)), ...more });
+    };
+  at('farm', 1, q.s0 + 40, 1.7, -0.25);
+  at('deer', -1, q.s1 - 130, 0.9, 0.12);
+  // линия столбов вдоль колеи: провод тянется от столба к следующему
+  const side = h(2) < 0.5 ? -1 : 1,
+    n = Math.floor((q.s1 - q.s0 - 60) / 46);
+  for (let i = 0; i <= n; i++) {
+    const s = q.s0 + 30 + i * 46;
+    at('pole', side, s, 4.6, 0, { solid: [0.15, 8] });
+    if (i < n) at('wire', side, s, 4.6);
+  }
+  const mid = q.s0 + (q.s1 - q.s0) * (0.4 + 0.2 * h(3));
+  at('house', -side, mid, 41, -side * 0.85);
+  at('scarecrow', -side, mid - 120, 2.6, 0, { thing: true });
+  // в начале и в конце поле скошено: стерня, тюки и покосившийся забор
+  for (const [s0, d] of [
+    [q.s0 + 14, 1],
+    [q.s1 - 14, -1],
+  ]) {
+    for (let i = 0; i < 5; i++)
+      at('bale', h(4, i) < 0.5 ? -1 : 1, s0 + d * (6 + 11 * i + 6 * h(5, i)), 7 + 17 * h(6, i), h(7, i) * 6, {
+        solid: [0.75, 1.4],
+      });
+    for (let i = 0; i < 12; i++) if (h(8, i) < 0.86) at('fence', -side, s0 + d * i * 2.4, 2.2, Math.PI / 2);
+  }
+}
+
+const MAKE = { touge, field };
 
 /** Предметы участка q, один раз на участок: их клетки по 32 м раздаёт road.decor() */
 export function decor(road, q) {
   const o = [];
-  MAKE[q.type]?.(road, q, e => o.push(e));
+  MAKE[q.type]?.(road, q, e => {
+    // то, что сбивается, живёт по тем же правилам, что городская мелочь
+    if (e.thing) {
+      const { r, h, hold } = THING[e.kind];
+      Object.assign(e, { r, h, hold, turn: 0, gone: false });
+    }
+    o.push(e);
+  });
   return o;
 }

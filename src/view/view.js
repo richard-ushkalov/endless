@@ -72,6 +72,7 @@ export function present(G, dt) {
   mutual(G, all);
   spray(G, ds, all, 1 - tn, mode === CHASE ? 1.1 : 0.5);
   G.tracks.draw(G, ds);
+  G.trample.draw(G, ds);
   G.exhaust.draw(G, ds, all, !cabin);
   G.clutter.draw(G, ds);
   shafts(G, all, mode === CHASE || mode === WITNESS, rain, fog);

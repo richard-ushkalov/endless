@@ -15,6 +15,7 @@ import { BAG } from '../cabin/bag.js';
 import { clamp, damp, sat, seedToText } from '../rng.js';
 import { Osd } from '../ui/osd.js';
 import { Tracks } from '../view/tracks.js';
+import { Trample } from '../view/trample.js';
 import { Exhaust } from '../view/exhaust.js';
 import { Clutter } from './clutter.js';
 
@@ -47,6 +48,7 @@ export class Game {
     this.impact = new Impact(this);
     this.head = new Head();
     this.tracks = new Tracks(kit);
+    this.trample = new Trample(kit.shared);
     this.exhaust = new Exhaust(kit);
     this.clutter = new Clutter(kit);
     this.ev = {};
@@ -117,6 +119,7 @@ export class Game {
     this.impact.reset();
     this.head.reset();
     this.tracks.reset(this);
+    this.trample.reset(this);
     this.exhaust.reset();
     this.clutter.reset();
     this.hero.repair();

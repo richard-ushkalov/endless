@@ -90,6 +90,7 @@ export async function makeKit(canvas, seed) {
     uFlash: F(0),
     uShot: F(new THREE.Vector4(0, 6, 0, 0)),
     uShotC: F(new THREE.Vector4(1, 1, 1, 9)),
+    tTramp: F(null),
     uSpotN: F(0),
     uSpot: F(Array.from({ length: SPOTS }, () => new THREE.Vector4())),
     uSpotC: F(Array.from({ length: SPOTS }, () => new THREE.Vector4())),

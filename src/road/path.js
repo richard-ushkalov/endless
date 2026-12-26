@@ -211,8 +211,11 @@ export class Path {
     p.WL[j] = EL - mix('wl');
     p.WR[j] = ER + mix('wr');
     p.OX[j] = p.WL[j] - 1 - 62 * ox * ox;
-    p.BL[j] = Math.min(p.AL[j] - 0.02, p.WL[j] - 0.15);
-    p.BR[j] = Math.max(p.AR[j] + 0.02, p.WR[j] + 0.15);
+    const land = T => (q.type === T ? smooth(0, 60, s - q.s0) * smooth(0, 60, q.s1 - s) : 0);
+    // в поле стена далеко, а земля начинается сразу за колеёй
+    const rye = land('field');
+    p.BL[j] = lerp(Math.min(p.AL[j] - 0.02, p.WL[j] - 0.15), p.AL[j] - 0.02, rye);
+    p.BR[j] = lerp(Math.max(p.AR[j] + 0.02, p.WR[j] + 0.15), p.AR[j] + 0.02, rye);
     p.KERB[j] = 0.15 * ((S.tl === SIDE.KERB) * smooth(0, 14, s - q.s0) * smooth(0, 14, q.s1 - s) * this.dip(q, s));
     p.GRIP[j] = mix('grip');
     p.PACE[j] = mix('pace');
@@ -225,9 +228,8 @@ export class Path {
       wl = smooth(0, 50, s - q.s0);
     for (const k of ['led', 'fog', 'town', 'wood']) p[k][j] = lerp(pr.amb[k], q.amb[k], w);
     p.lamp[j] = lerp(pr.amb.lamp, q.amb.lamp, wl);
-    const land = T => (q.type === T ? smooth(0, 60, s - q.s0) * smooth(0, 60, q.s1 - s) : 0);
     p.CITY[j] = land('avenue');
-    p.RYE[j] = land('field');
+    p.RYE[j] = rye;
     p.WATER[j] = land('bridge');
     p.HILLS[j] = land('touge');
     if (q.type === 'touge') {
@@ -446,7 +448,7 @@ export class Path {
             2.2 * rough * smooth(4, 16, w) * (1 - t * t);
           y = lerp(y, h, hills);
         }
-        if (rye > 0) y = lerp(y, 0.12 * rough * smooth(0, 6, w) + (rough * 5.5 + 1.5) * smooth(18, 160, w), rye);
+        if (rye > 0) y = lerp(y, 0.03 * rough * smooth(0, 6, w) + (rough * 5.5 + 1.5) * smooth(34, 190, w), rye);
         if (city > 0) y = lerp(y, kerb, city);
         if (wtr > 0) y = lerp(y, -16 - (py - this.val('Y', q.s0)), smooth(0.05, 0.6, wtr) * smooth(0, 1, w));
         D[i] = x;

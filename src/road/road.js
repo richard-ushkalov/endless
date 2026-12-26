@@ -184,7 +184,11 @@ export class Road extends Path {
   }
   /** Столбы, о которые можно сложить машину, в клетке номер k по 32 м */
   posts(k) {
-    return this.once('posts', k, () => posts(this, k * 32, k * 32 + 32));
+    return this.once('posts', k, () => {
+      const o = posts(this, k * 32, k * 32 + 32);
+      for (const e of this.decor(k)) if (e.solid) o.push({ x: e.x, s: e.s, r: e.solid[0], h: e.solid[1] });
+      return o;
+    });
   }
   /** Всё, что можно сбить, в клетке номер k по 32 м: { kind, x, y, s, r, h, turn, k, gone } */
   things(k) {
@@ -195,6 +199,7 @@ export class Road extends Path {
       if (q.cross?.length)
         for (let i = Math.floor((a - q.cross[0]) / BLOCK) - 1, n = i + 2; i <= n; i++)
           if (i >= -1 && i < q.cross.length) o.push(...litter(q, i).filter(e => e.s >= a && e.s < a + 32));
+      for (const e of this.decor(k)) if (e.thing) o.push(e);
       return o;
     });
   }

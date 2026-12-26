@@ -99,6 +99,7 @@ function signs(W) {
   W.decor('bends', board(PLATE.bends, 0.95, 0.95, 2.35), 1, 260);
   W.decor('rocks', board(PLATE.rocks, 0.95, 0.95, 2.35), 2, 260);
   W.decor('slip', board(PLATE.slip, 0.95, 0.95, 2.35), 2, 260);
+  W.decor('deer', board(PLATE.deer, 0.95, 0.95, 2.35), 1, 260);
   W.decor('post', board(PLATE.post, 0.6, 0.6, 1.5), 2, 200);
   W.decor('map', board(PLATE.map, 2.6, 1.3, 1.9, { legs: 2, pole: [0.12, 0.07, 0.04, 31] }), 1, 260);
   // буква шпильки: у каждой своя клетка, поэтому и свой набор

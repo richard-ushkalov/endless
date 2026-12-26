@@ -12,6 +12,7 @@ in vec4 aS;
 out vec3 vP,vN;
 out vec4 vA,vB,vL;
 out float vD; // метры от края полотна
+out float vTop; // земля поднята до колосьев: вдали отдельные стебли уже не видны
 vec2 rel(int k,float d){
   float r=clamp((d+uRd.x+uRd.y)*.25,0.,319.99);
   int i=int(r);
@@ -29,12 +30,14 @@ void main(){
   vN=normalize(cross(vec3(t1.x,side==1?r.y-l.y:l.y-r.y,0.),t2));
   if(vN.y<0.)vN=-vN;
   vec3 p=vec3(q,-d);
+  vL=rd(d,9);
+  vTop=vL.y*smoothstep(3.,9.,abs(q.x-(side==1?K.y:K.x)))*smoothstep(13.,30.,length(p.xz-uBeam.xz));
+  p.y+=1.36*vTop;
   vP=p;
   vD=abs(q.x-(side==1?K.y:K.x));
   vA=rd(d,3);
   vA.w=0.;
   vB=rd(d,4);
-  vL=rd(d,9);
   gl_Position=stand(p);
 }`;
 export const landFS =
@@ -42,7 +45,7 @@ export const landFS =
   /* glsl */ `
 in vec3 vP,vN;
 in vec4 vA,vB,vL;
-in float vD;
+in float vD,vTop;
 void main(){
   vec3 n=normalize(vN),v=vV;
   float dist=length(v),s=uS-vP.z,D=-vP.z;
@@ -80,6 +83,14 @@ void main(){
     float row=.5+.5*sin(vP.x*8.2+.6*g2.g);
     vec3 so=mix(vec3(.040,.030,.018),vec3(.105,.080,.036),row*.5+.5*g1.r)*(.5+.6*g3.r);
     alb=mix(alb,so,vL.y);
+    if(vTop>.01){
+      // верх поля: колосья, тени между рядами и волны от порывов
+      vec4 e1=texture(tNoise,q*vec2(.9,.55)),e2=texture(tNoise,q*vec2(.21,.13)),wv=texture(tNoise,(q+uAir.xy*vec2(-1.,1.)*uTime)*.011);
+      float ear=smoothstep(.30,.80,e1.g*.65+e1.r*.35),wave=smoothstep(.35,.75,wv.r);
+      vec3 top=mix(vec3(.055,.040,.016),vec3(.42,.31,.135),ear)*(.55+.55*e2.g)*(.72+.5*wave);
+      alb=mix(alb,top,vTop);
+      nn=normalize(mix(nn,normalize(normalize(vH)*.55+vec3((e1.r-.5)*.7,.75,(e1.b-.5)*.7)),vTop));
+    }
   }
   if(vL.x>.01){
     // двор между домами: асфальт поперечных улиц и плитка

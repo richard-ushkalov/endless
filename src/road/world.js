@@ -12,6 +12,7 @@ import { highway } from './parts/highway.js';
 import { land, houses, forest } from './parts/nature.js';
 import { city } from './parts/city.js';
 import { pass } from './parts/pass.js';
+import { field } from './parts/field.js';
 
 const F = v => ({ value: v });
 
@@ -55,6 +56,7 @@ export class World {
     tunnel(this);
     city(this, sh);
     pass(this);
+    field(this, sh, tex);
     houses(this, sh);
     forest(this, sh, tex);
   }

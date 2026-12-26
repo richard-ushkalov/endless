@@ -6,8 +6,8 @@ import { BANDS } from '../path.js';
 import { relief, sst, HILL } from '../strip.js';
 import { landVS, landFS } from '../shade/land.js';
 import { bldVS, bldFS } from '../shade/building.js';
-import { treeVS, treeFS, COVER } from '../shade/tree.js';
-import { card, cells, cross, pick } from '../../draw/flora.js';
+import { plants } from '../shade/tree.js';
+import { card, cross, pick } from '../../draw/flora.js';
 
 /** Земля: высоты приходят текстурой */
 export function land(W, sh) {
@@ -105,22 +105,7 @@ const TALL = {
   };
 
 export function forest(W, sh, tex) {
-  const mat = defines =>
-    new THREE.ShaderMaterial({
-      glslVersion: THREE.GLSL3,
-      uniforms: {
-        ...sh,
-        uCell: { value: cells() },
-        tFlora: { value: tex.pic.flora },
-        tFloraN: { value: tex.pic['flora-n'] },
-      },
-      vertexShader: treeVS,
-      fragmentShader: treeFS,
-      defines,
-      side: THREE.DoubleSide,
-      ...COVER,
-    });
-  const mt = mat({});
+  const mt = plants(sh, tex.pic);
   /** Край полотна со стороны side, за которым начинается земля */
   const brim = (t, side, s) => (side > 0 ? t.val('BR', s) : -t.val('BL', s));
   W.pool(
@@ -198,7 +183,7 @@ export function forest(W, sh, tex) {
   // за ближними рядами — сплошная тёмная стена леса
   W.pool(
     card(),
-    mat({ BACK: 1 }),
+    plants(sh, tex.pic, { BACK: 1 }),
     24,
     640,
     80,

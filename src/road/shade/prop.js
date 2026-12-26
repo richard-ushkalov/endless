@@ -304,6 +304,17 @@ void main(){
     vec4 a=texture(tNoise,vec2((abs(n.x)>.6?s:vP.x)*2.2,vP.y*.16)),b=texture(tNoise,vec2((abs(n.x)>.6?s:vP.x)*9.,vP.y*.5+.4));
     alb*=.45+.7*a.g+.35*(b.r-.5);
     rough=mix(.8,.4,uWet);
+  } else if(k==32){ // солома: спираль намотки и торчащие стебли
+    vec4 a=texture(tNoise,vec2(s*.9+vP.y*.4,vP.y*1.7)),b=texture(tNoise,vec2(s*4.,vP.y*5.+vP.x*3.));
+    alb*=.35+.8*a.g+.5*(b.r-.4);
+    n=normalize(n+vec3(b.r-.5,b.g-.5,a.b-.5)*.7);
+    rough=.9;
+  } else if(k==33){ // сруб: круглые венцы один на другом
+    float y=fract(vP.y/.24)*2.-1.;
+    vec4 a=texture(tNoise,vec2((abs(n.x)>.6?s:vP.x)*.5,floor(vP.y/.24)*.37));
+    n=normalize(n+vec3(0.,y*.9,0.));
+    alb*=(.4+.8*a.g)*(1.-.75*pow(abs(y),6.));
+    rough=mix(.85,.45,uWet);
   } else if(k==13){
     float d=mix(smoothstep(.46,.20,length(fract(vUv*vec2(6.,5.))-.5)),.42,sat(dist/16.));
     em=vec3(1.,.045,.012)*1.5*d+vec3(.86,.93,1.)*uShot.w*d*step(abs(vP.x-uShot.x),1.7)*3.;
