@@ -3,6 +3,7 @@
 // на глубину: у летящей мимо машины смазан и край, а сосед на той же скорости остаётся резким.
 import * as THREE from 'three';
 import { setting } from '../../game/settings.js';
+import { Q } from '../quality.js';
 import { Pass } from './pass.js';
 
 setting({
@@ -126,7 +127,7 @@ void main(){
     vec2 v0=q0.xy;
     float l0=length(v0),W=.001,A=0.;
     vec3 B=c*W,F=vec3(0.);
-    int N=ln>30.?12:ln>12.?8:4;
+    int N=ln>30.?PAIRS:ln>12.?PAIRS*2/3:PAIRS/3;
     for(int i=0;i<N;i++){
       float t=(float(i)+jt)/float(N)-.5;
       // то, что пролетело перед пикселем: закрывало его, пока было не дальше половины своего пути
@@ -203,6 +204,7 @@ export class Motion {
       uFrame: 0,
       uRes: new THREE.Vector2(),
     });
+    this.gather.m.defines = { PAIRS: Q.defs.PAIRS };
     this.cap = 0.09; // длиннее этой доли высоты кадра штрих не бывает
   }
   passes() {

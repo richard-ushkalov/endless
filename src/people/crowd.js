@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Body, Pose, BONES } from './pose.js';
 import { VERT, STAND } from '../draw/glsl.js';
 import { KEEP_ALPHA } from '../draw/car/index.js';
+import { Q } from '../draw/quality.js';
 import { peopleVS, peopleFS, WIDTH } from './shade.js';
 import { hash } from '../rng.js';
 
@@ -174,19 +175,23 @@ export class Crowd {
     });
     this.sets = {};
     for (const who of ['man', 'woman'])
-      this.sets[who] = ['', '_lod', '_far'].map(k => {
-        const g = m[who + k],
-          i = new THREE.InstancedBufferGeometry(),
-          row = new THREE.InstancedBufferAttribute(new Float32Array(ROWS), 1);
-        for (const a in g.attributes) i.setAttribute(a, g.attributes[a]);
-        i.setIndex(g.index);
-        i.setAttribute('row', row.setUsage(THREE.DynamicDrawUsage));
-        i.instanceCount = 0;
-        const o = new THREE.Mesh(i, mat);
+      this.sets[who] = ['', '_lod', '_far'].map((k, at, all) => {
+        const row = new THREE.InstancedBufferAttribute(new Float32Array(ROWS), 1).setUsage(THREE.DynamicDrawUsage),
+          body = like => {
+            const i = new THREE.InstancedBufferGeometry();
+            for (const a in like.attributes) i.setAttribute(a, like.attributes[a]);
+            i.setIndex(like.index);
+            i.setAttribute('row', row);
+            i.instanceCount = 0;
+            return i;
+          },
+          full = body(m[who + k]),
+          o = new THREE.Mesh(full, mat);
         o.frustumCulled = false;
         o.renderOrder = 3;
         scene.add(o);
-        return { o, i, row, n: 0 };
+        // те же люди попроще: для зеркал и отражения в дороге
+        return { o, full, plain: body(m[who + all[Math.min(at + 1, 2)]]), row, n: 0 };
       });
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
@@ -209,6 +214,10 @@ export class Crowd {
     scene.add(this.feet);
     this.n = this.steps = 0;
   }
+  /** Вид для зеркала или отражения: люди там мелкие и размытые, хватает модели проще */
+  plain(on) {
+    for (const k in this.sets) for (const s of this.sets[k]) s.o.geometry = on ? s.plain : s.full;
+  }
   begin() {
     this.n = this.steps = 0;
     for (const k in this.sets) for (const s of this.sets[k]) s.n = 0;
@@ -223,7 +232,7 @@ export class Crowd {
     if (this.n >= ROWS) return;
     const r = this.n++,
       D = this.data,
-      s = this.sets[who.woman ? 'woman' : 'man'][dist < NEAR ? 0 : dist < FAR ? 1 : 2];
+      s = this.sets[who.woman ? 'woman' : 'man'][dist * Q.lod < NEAR ? 0 : dist * Q.lod < FAR ? 1 : 2];
     let o = r * WIDTH * 4;
     pose.write(D, o, m, who.k);
     o += BONES * 8;
@@ -257,7 +266,7 @@ export class Crowd {
     if (this.steps) this.at.needsUpdate = true;
     for (const k in this.sets)
       for (const s of this.sets[k]) {
-        s.i.instanceCount = s.n;
+        s.full.instanceCount = s.plain.instanceCount = s.n;
         s.o.visible = s.n > 0;
         if (s.n) s.row.needsUpdate = true;
       }

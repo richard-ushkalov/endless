@@ -6,11 +6,14 @@ import { LOT, PARKED, lotNear } from '../road/lot.js';
 import { hash } from '../rng.js';
 import { parkedVS, parkedFS, shadeVS, shadeFS } from '../road/shade/parked.js';
 import { KEEP_ALPHA } from '../draw/car/index.js';
+import { Q } from '../draw/quality.js';
 import { paintOf } from './fleet.js';
 
 const NEAR = [-10, 34], // метры от игрока, где машины настоящие
   AHEAD = 300,
   SHARP = 45, // ближе — подробная модель
+  DIM = 120, // дальше — самая простая
+  SIMPLER = { lod: 'far', far: 'tiny', tiny: 'tiny' }, // чем заменить в зеркале и в отражении
   KINDS = ['sedan', 'hatch', 'suv', 'van', 'old'],
   N = 40; // копий на модель
 
@@ -34,17 +37,17 @@ export class Kerb {
       fragmentShader: parkedFS,
       side: THREE.DoubleSide,
     });
-    this.rows = { far: {}, lod: {} };
-    for (const d of ['far', 'lod'])
-      for (const t of KINDS) {
-        const src = kit.models[t][d],
-          r = (this.rows[d][t] = this.copies({ ...src.attributes }, src.index, mat, N, 1, 0));
-        r.g.setDrawRange(0, src.groups[0].count + src.groups[1].count); // без того, что видно лишь у открытой машины
-      }
-    const quad = new THREE.Float32BufferAttribute([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], 3);
+    this.rows = { lod: {}, far: {}, tiny: {} };
+    for (const d in this.rows)
+      for (const t of KINDS) this.rows[d][t] = this.copies(kit.models[t][d], mat, N, 1, 0, kit.models[t][SIMPLER[d]]);
+    kit.plain.push(on => {
+      for (const r of this.sets) r.m.geometry = on ? r.plain : r.g;
+    });
+    const quad = new THREE.BufferGeometry();
+    quad.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], 3));
+    quad.setIndex([0, 2, 1, 0, 3, 2]);
     this.shade = this.copies(
-      { position: quad },
-      [0, 2, 1, 0, 3, 2],
+      quad,
       new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
         uniforms: { ...kit.shared, uBase: this.base },
@@ -57,27 +60,31 @@ export class Kerb {
       1,
     );
   }
-  copies({ position, normal, ids }, index, mat, n, order, layer) {
-    const g = new THREE.InstancedBufferGeometry(),
-      put = name => {
-        const a = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
-        a.setUsage(THREE.DynamicDrawUsage);
-        g.setAttribute(name, a);
-        return a;
+  /** n копий модели src одним вызовом; simple — чем её заменить в мелких видах */
+  copies(src, mat, n, order, layer, simple = src) {
+    const row = () => new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage),
+      a = row(),
+      c = row(),
+      body = like => {
+        const g = new THREE.InstancedBufferGeometry();
+        for (const k of ['position', 'normal', 'ids']) if (like.attributes[k]) g.setAttribute(k, like.attributes[k]);
+        g.setAttribute('iA', a);
+        g.setAttribute('iC', c);
+        g.setIndex(like.index);
+        // без того, что видно лишь у открытой машины
+        if (like.groups.length) g.setDrawRange(0, like.groups[0].count + like.groups[1].count);
+        return g;
       },
+      g = body(src),
       m = new THREE.Mesh(g, mat);
-    g.setAttribute('position', position);
-    if (normal) g.setAttribute('normal', normal);
-    if (ids) g.setAttribute('ids', ids);
-    g.setIndex(index);
     m.frustumCulled = m.visible = false;
     m.renderOrder = order;
     m.layers.set(layer);
     this.kit.scene.add(m);
-    return { m, g, a: put('iA'), c: put('iC'), n: 0 };
+    return { m, g, plain: simple === src ? g : body(simple), a, c, n: 0 };
   }
   get sets() {
-    return [...Object.values(this.rows.far), ...Object.values(this.rows.lod), this.shade];
+    return [...Object.values(this.rows).flatMap(r => Object.values(r)), this.shade];
   }
   reset() {
     this.key = NaN;
@@ -176,11 +183,11 @@ export class Kerb {
       put(this.shade, o, me.W / 2, me.L / 2, 0, 0);
       if (o.near && this.fine) continue;
       const c = paintOf(o.type, o.seed),
-        close = Math.abs(o.s - sc) < SHARP;
-      put(this.rows[close ? 'lod' : 'far'][o.type], o, c.r, c.g, c.b, hash(o.seed, 2, 77));
+        away = Math.abs(o.s - sc) * Q.lod;
+      put(this.rows[away < SHARP ? 'lod' : away < DIM ? 'far' : 'tiny'][o.type], o, c.r, c.g, c.b, hash(o.seed, 2, 77));
     }
     for (const r of this.sets) {
-      r.g.instanceCount = r.n;
+      r.g.instanceCount = r.plain.instanceCount = r.n;
       r.a.needsUpdate = r.c.needsUpdate = true;
       r.m.visible = r.n > 0;
     }

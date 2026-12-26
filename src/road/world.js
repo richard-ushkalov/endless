@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { sheet, TO } from './strip.js';
 import { BLOCK } from './plan.js';
 import { dress, paint } from '../draw/street.js';
+import { Q } from '../draw/quality.js';
 import { propVS, propFS } from './shade/prop.js';
 import { roadVS, roadFS, CRACKS, HOLES } from './shade/road.js';
 import { skyFS } from './shade/sky.js';
@@ -116,7 +117,6 @@ export class World {
       uCarB: F(Array.from({ length: 16 }, () => new THREE.Vector4())),
       uCarV: F(new Float32Array(16)),
       uCarN: F(0),
-      uCheap: F(0),
       uProjK: F(new THREE.Vector2(1, 1)),
       uCrk: F(Array.from({ length: CRACKS }, () => new THREE.Vector4(1e4, 0, 0, 0))),
       uHol: F(Array.from({ length: HOLES }, () => new THREE.Vector4(0, 1e4, 1, 1))),
@@ -128,6 +128,7 @@ export class World {
         uniforms: { ...sh, ...this.road },
         vertexShader: roadVS,
         fragmentShader: roadFS,
+        defines: { ...Q.defs },
         side: THREE.DoubleSide,
       }),
       10,
@@ -157,7 +158,7 @@ export class World {
         uniforms: { ...sh, ...this.road, uYard: F(new THREE.Vector4()) },
         vertexShader: roadVS,
         fragmentShader: roadFS,
-        defines: { YARD: 1 },
+        defines: { YARD: 1, ...Q.defs },
         side: THREE.DoubleSide,
       }),
       11,

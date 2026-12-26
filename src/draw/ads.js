@@ -2,7 +2,7 @@
 // и узкие, и широкие, края обрезаются.
 import { Rng } from '../rng.js';
 import { DASH } from '../ui/font.js';
-import { cv, tex } from './textures.js';
+import { atlas, cv } from './textures.js';
 
 const S = '"Avenir Next","Segoe UI","Helvetica Neue",Arial,sans-serif',
   T = 'Didot,"Bodoni 72","Playfair Display",Georgia,serif';
@@ -495,5 +495,5 @@ export function adAtlas() {
     const p = h.getImageData(0, 0, 1, 1).data;
     mean.push([0, 1, 2].map(k => (p[k] / 255) ** 2));
   });
-  return { tex: tex(c, false, 16), mean };
+  return { tex: atlas(c, false, 16), mean };
 }

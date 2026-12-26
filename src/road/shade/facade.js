@@ -150,6 +150,7 @@ void main(){
     vec3 wc=mat==2?mix(vec3(.80,.92,1.),vec3(1.,.90,.74),step(.5,fl*5.-floor(fl*5.))):t<.60?vec3(1.,.66,.33):t<.86?vec3(1.,.84,.62):t<.93?vec3(1.,.42,.30):vec3(.42,.62,1.);
     float br=mat==2?.55:.10+.9*sq(hash2(hid+3.));
     vec3 room_=vec3(0.);
+    if(uCheap>.5)far=1.;
     if(lit>.5&&far<.98){
       vec3 sz=vec3(mat==2?P.x*4.:P.x*1.5,P.y,4.6),nr,o=vec3(mat==2?mod(u,P.x*4.):(g1.x+.25)*P.x,clamp(g1.y,.0,1.)*P.y,0.);
       vec3 p=room(o,e,sz,nr);
@@ -200,7 +201,7 @@ void main(){
       gy=max(gy,box(vec2(o_,y),vec4(2.6,.05,4.0,3.22),vec2(s)));
       float mul=max(smoothstep(.055+s,.055-s,abs(abs(o_-3.3)-.75)),max(smoothstep(.05+s,.05-s,abs(abs(o_-3.3)-2.6)),smoothstep(.05+s,.05-s,abs(y-2.55))));
       gy*=1.-mul;
-      vec3 in_=shopIn(vec3(o_,y,0.),e,m+b.x*10.+side*50.,S.rgb,S.a-1.);
+      vec3 in_=uCheap>.5?S.rgb*.55:shopIn(vec3(o_,y,0.),e,m+b.x*10.+side*50.,S.rgb,S.a-1.);
       em=in_*gy*.95;
       em+=S.rgb*1.7*box(vec2(o_,y),vec4(.9,.75,2.2,1.25),vec2(s))*step(.62,hash1(m*3.+b.x+side))*(.6+.4*step(.5,fract(y*9.))); // плакат в окне
       glass=gy;
@@ -235,7 +236,7 @@ void main(){
     E+=screenCol(b.x,side,uTime)*.30*exp(-sq((y-11.)/9.));
   }
   vec3 c=alb*E/PI+em+L.s*spec;
-  if(glass>.02){
+  if(glass>.02&&uCheap<.5){
     vec3 r=reflect(-v,nn);
     float F=.035+.965*pow(1.-sat(dot(nn,v)),5.);
     vec3 en=sky(vec3(r.x,abs(r.y),r.z),vB.z)*1.5+envLamps(vP,r,.12,on,led);

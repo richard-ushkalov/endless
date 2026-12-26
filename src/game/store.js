@@ -9,7 +9,7 @@ export class Store {
     } catch {
       d = {};
     }
-    this.d = { runs: 0, best: null, seed: HOME, vol: 1, music: 1, grain: 1, sway: 1, help: 1, ...d };
+    this.d = { runs: 0, best: null, seed: HOME, ...d };
     const h = decodeURIComponent(((typeof location === 'object' && location.hash) || '').slice(1));
     const s = textToSeed(h);
     if (s !== null) this.d.seed = s;

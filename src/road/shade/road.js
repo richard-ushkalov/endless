@@ -87,7 +87,7 @@ uniform sampler2D tRefl,tReflV;
 uniform vec4 uCarA[16],uCarB[16];
 uniform float uCarV[16]; // скорость: по ней тянется след колёс в воде
 uniform int uCarN;
-uniform float uCheap,uXoff; // uXoff — у ветвей развилки узор асфальта общий, хотя оси разные
+uniform float uXoff; // uXoff — у ветвей развилки узор асфальта общий, хотя оси разные
 uniform vec2 uProjK;
 uniform vec4 uCrk[CRACKS],uHol[HOLES];
 float bx(vec2 d,vec2 h,float s){
@@ -527,8 +527,8 @@ void main(){
     float spread=.016*uProjK.y;
     vec3 rf=vec3(0.);
     float ws=0.;
-    for(int i=0;i<5;i++){
-      float t=(float(i)+jt)/5.*2.-1.;
+    for(int i=0;i<TAPS;i++){
+      float t=(float(i)+jt)/float(TAPS)*2.-1.;
       float w=exp(-t*t*2.);
       vec2 o=vec2(sl.x*.30,t*spread+sl.y*uProjK.y*.45);
       vec3 z=textureLod(tRefl,clamp(uv+o,vec2(.002),vec2(.998)),.7).rgb;

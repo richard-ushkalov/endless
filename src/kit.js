@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { loadModels } from './draw/assets.js';
 import { makeNoise } from './draw/glsl.js';
+import { use } from './draw/quality.js';
 import { makePuddles } from './draw/water.js';
 import { Works } from './road/works.js';
 import { Police } from './police/police.js';
@@ -30,7 +31,8 @@ import { SPOTS, Spots } from './view/spots.js';
 import { Crowd } from './people/crowd.js';
 import { loadFonts } from './ui/font.js';
 
-export async function makeKit(canvas, seed) {
+/** level(gl) — на каком уровне качества собирать картинку */
+export async function makeKit(canvas, seed, level) {
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: false,
@@ -39,6 +41,7 @@ export async function makeKit(canvas, seed) {
     stencil: false,
     powerPreference: 'high-performance',
   });
+  use(level(renderer.getContext()));
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.sortObjects = true;
@@ -85,6 +88,7 @@ export async function makeKit(canvas, seed) {
     uS: F(0),
     uTime: F(0),
     uMirror: F(1),
+    uCheap: F(0),
     uWet: F(1),
     uRes: F(new THREE.Vector2(1, 1)),
     uTun: F(new THREE.Vector2(1e6, 1e6)),
@@ -115,6 +119,7 @@ export async function makeKit(canvas, seed) {
       shared,
       scene,
       views: [],
+      plain: [], // f(on): перейти на модели попроще, пока рисуем зеркало или отражение, и вернуться
       decal: decalAtlas(),
       surface: new Surface(track),
       pud: makePuddles(shared.tNoise.value, track),
@@ -139,6 +144,7 @@ export async function makeKit(canvas, seed) {
   kit.flare = new Flares(scene, shared);
   kit.taxi = new Taxi(kit);
   kit.crowd = new Crowd(scene, shared, models, pic.people);
+  kit.plain.push(on => kit.crowd.plain(on));
   kit.pipe = new Pipeline(renderer, kit);
   kit.cockpit = new Cockpit(models, shared, kit.pipe.cabScene, scene);
   return kit;

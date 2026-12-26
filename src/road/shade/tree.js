@@ -83,9 +83,9 @@ flat in float vDeep;
 #endif
 uniform sampler2D tFlora,tFloraN;
 void main(){
-  vec2 dx=dFdx(vUv)*vec2(4096.,2048.),dy=dFdy(vUv)*vec2(4096.,2048.);
+  vec2 size=vec2(textureSize(tFlora,0)),dx=dFdx(vUv)*size,dy=dFdy(vUv)*size;
   float lod=max(.5*log2(max(max(dot(dx,dx),dot(dy,dy)),1e-6)),0.);
-  vec2 m=.6*exp2(min(lod,6.))/vec2(4096.,2048.); // уменьшенные копии не должны захватывать соседние клетки
+  vec2 m=.6*exp2(min(lod,6.))/size; // уменьшенные копии не должны захватывать соседние клетки
 #ifdef BACK
   vec2 uv=vec2(vUv.x,clamp(vUv.y,vRect.y+m.y,vRect.w-m.y));
 #else

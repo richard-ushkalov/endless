@@ -65,6 +65,7 @@ uniform float uS, uTime, uWet;
 uniform vec2 uRes, uTun;
 uniform vec4 uBeamI; // яркость, дальний, наклон, обе ли лампы целы
 uniform float uFlash,uFill;
+uniform float uCheap; // 1 — вид для зеркала или мокрой дороги: он мелкий и размытый, подробности там не видны
 uniform vec4 uShot;
 uniform vec4 uShotC;
 uniform vec2 uOver;
@@ -103,6 +104,9 @@ vec3 sky(vec3 d,float town){
   return c*(.45+1.15*n);
 }
 
+#ifndef LAMPS
+#define LAMPS 4
+#endif
 float smithV(float nl,float nv,float a2){ return .5/(nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2)+1e-4); }
 float farRow=1.; // есть ли третий ряд светильников, над встречным полотном
 vec3 lampStreaks(vec3 p,vec3 v,vec3 n,float al,float on,float led){
@@ -110,7 +114,7 @@ vec3 lampStreaks(vec3 p,vec3 v,vec3 n,float al,float on,float led){
   float s=uS-p.z,a2=al*al,nv=max(dot(n,v),.004),k0=floor(s/LP),dir=v.z>=0.?1.:-1.,side=smoothstep(.88,.45,abs(v.z));
   vec3 c=vec3(0.); // при взгляде поперёк дороги нужен и фонарь за точкой, иначе блик обрезан посередине кадра
   // дальше четвёртого фонаря на блик приходится меньше двух процентов света, третий ряд виден только вблизи
-  for(int j=-1;j<4;j++)for(int f=0;f<3;f++){
+  for(int j=-1;j<LAMPS;j++)for(int f=0;f<3;f++){
     if((j<0&&side<.01)||(f==2&&(farRow<.5||j>1)))continue;
     float off=f==1?.5:0.,k=k0+(dir>0.?float(j)+(f==1?0.:1.):-float(j));
     if(f==1&&j==0&&(s-(k+.5)*LP)*dir>LP*.5)continue;

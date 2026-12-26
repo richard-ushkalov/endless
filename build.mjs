@@ -63,6 +63,7 @@ const licenses = [
   ['three.js', 'node_modules/three/LICENSE'],
   ['Кисть руки: @webxr-input-profiles/assets', 'blender/hand/LICENSE.md'],
   ['Люди: MakeHuman', 'blender/human/LICENSE.md'],
+  ['Увеличение кадра: FidelityFX Super Resolution 1.0', 'src/draw/post/FSR-LICENSE.txt'],
   ['Шрифты: Sofia Sans Condensed и JetBrains Mono', 'assets/fonts/LICENSE.md'],
   ['Звуки и музыка', 'assets/snd/LICENSE.md'],
 ].map(([name, file]) => `${name}\n${readFileSync(root + file, 'utf8').trim()}`);

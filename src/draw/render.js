@@ -1,4 +1,5 @@
-// Конвейер кадра: зеркала → отражение → улица → свет в дымке → смаз → салон → bloom → оптика → экспозиция → «камера».
+// Конвейер кадра: зеркала → отражение → улица → свет в дымке → смаз → салон → bloom → оптика → экспозиция → увеличение
+// → «камера». Всё до увеличения считается в разрешении сцены (W, H), после — в разрешении экрана (ow, oh).
 // Здесь только порядок и цели рендера, сами проходы лежат в post/.
 import * as THREE from 'three';
 import { HEAD, rt } from './post/pass.js';
@@ -10,6 +11,8 @@ import { opticsPass } from './post/optics.js';
 import { smearPass } from './post/smear.js';
 import { GRID, expoPass, meterPass } from './post/expo.js';
 import { filmPass } from './post/film.js';
+import { easuPass } from './post/fsr.js';
+import { Q, fresh } from './quality.js';
 
 export class Pipeline {
   constructor(renderer, kit) {
@@ -36,9 +39,9 @@ export class Pipeline {
     this.sc.layers.enable(3);
     this.sc.layers.enable(5);
     this.ccam = new THREE.PerspectiveCamera(71.5, 16 / 9, 0.02, 12);
-    this.mir = rt(440, 124, { depthBuffer: true, samples: 4 });
-    this.mL = rt(208, 140, { depthBuffer: true });
-    this.mR = rt(208, 140, { depthBuffer: true });
+    // сглаживать HDR умеет не всякая видеокарта: спрашиваем про сам формат, а не про общий предел
+    const gl = renderer.getContext();
+    this.most = Math.max(0, ...(gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) ?? []));
     this.ex = [
       rt(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }),
       rt(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }),
@@ -57,6 +60,8 @@ export class Pipeline {
     this.meter = meterPass();
     this.expo = expoPass();
     this.fin = filmPass(N);
+    this.easu = easuPass(this.fin.u);
+    this.fsr = true; // увеличивать кадр FSR, а не растягивать
     this.bg = new THREE.Mesh(
       g,
       new THREE.ShaderMaterial({
@@ -81,13 +86,40 @@ export class Pipeline {
     this._q = new THREE.Quaternion();
     kit.world.road.uProjK.value.set(1, 1);
     renderer.info.autoReset = false;
+    this.level();
+  }
+  /** Уровень качества сменился: зеркала пересоздаём сразу, остальное — при следующем size() */
+  level() {
+    const m = Q.mirror;
+    this.samples = Math.min(Q.msaa, this.most);
+    for (const k of ['mir', 'mL', 'mR']) this[k]?.dispose();
+    this.mir = rt(440 * m, 124 * m, { depthBuffer: true, samples: this.samples });
+    this.mL = rt(208 * m, 140 * m, { depthBuffer: true });
+    this.mR = rt(208 * m, 140 * m, { depthBuffer: true });
+    this.w = 0;
   }
   size(w, h, scale) {
     // w,h — размер canvas в пикселях, scale — качество сцены
     const W = Math.round((w * scale) / 2) * 2,
       Hh = Math.round((h * scale) / 2) * 2;
     if (W === this.w && Hh === this.h && w === this.ow && h === this.oh) return;
-    for (const k of ['out', 'refl', 'rv0', 'rv1', 'hal', 'scn', 'cab', 'glo', 'sme', 'vel', 'row', 'cel', 'ngb', 'cbl'])
+    for (const k of [
+      'big',
+      'out',
+      'refl',
+      'rv0',
+      'rv1',
+      'hal',
+      'scn',
+      'cab',
+      'glo',
+      'sme',
+      'vel',
+      'row',
+      'cel',
+      'ngb',
+      'cbl',
+    ])
       this[k]?.dispose();
     this.out?.depthTexture?.dispose();
     for (const b of this.blm || []) b.dispose();
@@ -97,14 +129,17 @@ export class Pipeline {
     this.ow = w;
     this.oh = h;
     this.r.setSize(w, h, false);
-    this.out = rt(W, Hh, { depthBuffer: true, samples: 4 });
+    // увеличенный кадр сжат в 0…1, десяти бит на цвет ему хватает
+    this.big = rt(w, h, { type: 'UNSIGNED_INT_2_10_10_10_REV', internalFormat: 'RGB10_A2' });
+    this.easu.u.uSrc.value.set(W, Hh);
+    this.out = rt(W, Hh, { depthBuffer: true, samples: this.samples });
     this.out.depthTexture = new THREE.DepthTexture(W, Hh, THREE.UnsignedIntType);
-    this.refl = rt(W * 0.5, Hh * 0.5, { depthBuffer: true, mips: true });
+    this.refl = rt(W * Q.refl, Hh * Q.refl, { depthBuffer: true, mips: true });
     this.rv0 = rt(W / 4, Hh / 8);
     this.rv1 = rt(W / 4, Hh / 8);
     this.hal = rt(W / 4, Hh / 4);
     this.scn = rt(W, Hh, { mips: true });
-    this.cab = rt(W, Hh, { depthBuffer: true, samples: 4 });
+    this.cab = rt(W, Hh, { depthBuffer: true, samples: this.samples });
     this.cbl = rt(W, Hh);
     this.blm = [];
     this.blu = [];
@@ -140,9 +175,9 @@ export class Pipeline {
   get focal() {
     return (0.5 * (this.h || 810)) / Math.tan((this.cam.fov * Math.PI) / 360);
   }
-  pass(p, target) {
+  pass(p, target, m = p.m) {
     this.r.setRenderTarget(target);
-    this.q.material = p.m;
+    this.q.material = m;
     this.r.render(this.qs, this.qc);
   }
   // прогрев: все шейдеры собираются до первого кадра и в фоне, иначе при первом запуске страница стоит секунд пять
@@ -165,21 +200,60 @@ export class Pipeline {
       this.smear,
       this.meter,
       this.expo,
+      this.easu,
       this.fin,
+      { m: this.fin.fsr },
     ]) {
       this.q.material = p.m;
       take(this.qs, this.qc, this.hal);
     }
     r.setRenderTarget(null);
-    const P = r.info.programs,
+    await this.ready(step);
+  }
+  async ready(step) {
+    const P = this.r.info.programs,
       n = P.length,
       t0 = performance.now();
     for (;;) {
       const k = P.filter(p => p.isReady()).length;
-      step(k / n);
+      step?.(k / n);
       if (k === n || performance.now() - t0 > 2e4) return;
       await new Promise(f => setTimeout(f, 40));
     }
+  }
+  /** Сменились числа внутри шейдеров. Новые программы собираются в фоне на копиях материалов, старые рисуют, пока
+   *  те не готовы, поэтому кадр не замирает */
+  async retune() {
+    const next = new Map(),
+      look = m => {
+        const d = !next.has(m) && fresh(m);
+        if (!d) return;
+        const u = m.uniforms;
+        m.uniforms = {}; // копировать числа и текстуры незачем, они общие
+        const q = m.clone();
+        q.uniforms = m.uniforms = u;
+        q.defines = d;
+        next.set(m, q);
+      };
+    this.kit.scene.traverse(o => o.material && [o.material].flat().forEach(look));
+    for (const p of this.motion.passes()) look(p.m);
+    if (!next.size) return;
+    const r = this.r,
+      was = r.getRenderTarget();
+    r.setRenderTarget(this.out);
+    for (const q of next.values()) {
+      this.q.material = q;
+      r.compile(this.qs, this.qc);
+    }
+    r.setRenderTarget(was);
+    await this.ready();
+    for (const [m, q] of next)
+      if (fresh(m)) {
+        m.defines = q.defines;
+        m.needsUpdate = true;
+      }
+    // копии держат программы, пока их не взяли сами материалы
+    setTimeout(() => next.forEach(q => q.dispose()), 3000);
   }
   /** Смаз за выдержку и ореолы поверх: скорость пикселей → самая быстрая рядом → сборка */
   smooth(f, inv, R3) {
@@ -229,7 +303,8 @@ export class Pipeline {
     s.uRes.value.set(target.width, target.height);
     W.invP.value.copy(cam.projectionMatrixInverse);
     W.camW.value.copy(cam.matrixWorld);
-    W.road.uCheap.value = cheap ? 1 : 0;
+    s.uCheap.value = cheap || mirror < 0 ? 1 : 0;
+    for (const f of k.plain) f(cheap || mirror < 0);
     W.road.uProjK.value.set(
       0.5 / Math.tan((cam.fov * Math.PI) / 360) / cam.aspect,
       0.5 / Math.tan((cam.fov * Math.PI) / 360),
@@ -241,7 +316,7 @@ export class Pipeline {
       for (const v of k.views)
         if (v.mesh.visible) {
           const m = v.mesh.matrixWorld.elements;
-          v.detail(k0 / Math.max(1, Math.hypot(m[12] - e[12], m[14] - e[14]) - v.L * 0.4), main);
+          v.detail(k0 / Math.max(1, Math.hypot(m[12] - e[12], m[14] - e[14]) - v.L * 0.4), main, cheap);
         }
     }
     this.r.setRenderTarget(target);
@@ -252,9 +327,7 @@ export class Pipeline {
   }
   /** Боковое зеркало. Пока рисуем его, в самих зеркалах машины картинки нет */
   side(f, hu, left) {
-    const c = this.sc,
-      ml = hu.tMirL.value,
-      mr = hu.tMirR.value;
+    const c = this.sc;
     hu.tMirL.value = hu.tMirR.value = this.ex[0].texture;
     c.position.set(left ? -0.93 : 0.93, 0.98, -0.52).applyMatrix4(f.car);
     this._m.lookAt(
@@ -264,8 +337,6 @@ export class Pipeline {
     );
     c.quaternion.setFromRotationMatrix(this._m);
     this.view(c, left ? this.mL : this.mR, 1, true);
-    hu.tMirL.value = ml;
-    hu.tMirR.value = mr;
   }
   // f: { eye:Vector3, quat, fov, near, car:Matrix4 (кузов), cabin:bool, vel:Vector3, omega:Vector3, tau, dt, time, hero:CarView, hideMain, hideMir }
   render(f) {
@@ -306,10 +377,16 @@ export class Pipeline {
       );
       m.quaternion.setFromRotationMatrix(this._m);
       W.road.tRefl.value = this.ex[0].texture;
-      if (F & 1 || f.cut) this.view(m, this.mir, 1, true);
-      // боковые по очереди, а когда сзади мигает патруль — оба сразу: иначе вспышки в них запаздывают
-      if (!(F & 1) || f.cut) for (const left of f.quick || f.cut ? [true, false] : [!!(F & 2)]) this.side(f, hu, left);
+      // по кругу: правое, среднее, левое, среднее. Когда сзади мигает патруль, боковые рисуем оба сразу:
+      // иначе вспышки в них запаздывают
+      const turn = F % Q.rest ? 'rest' : 'RMLM'[(F / Q.rest) % 4],
+        both = f.cut || (f.quick && Q.rest < 2 && turn !== 'M');
+      if (turn === 'M' || f.cut) this.view(m, this.mir, 1, true);
+      if (turn === 'L' || both) this.side(f, hu, true);
+      if (turn === 'R' || both) this.side(f, hu, false);
     }
+    hu.tMirL.value = this.mL.texture;
+    hu.tMirR.value = this.mR.texture;
     W.road.tRefl.value = this.ex[0].texture;
     hu.uHide.value = f.hideMain;
     f.cabin ? this.rcam.layers.disable(3) : this.rcam.layers.enable(3);
@@ -344,7 +421,7 @@ export class Pipeline {
       u.uDrift.value.set(air.x * at * 0.6, 0, -k.shared.uS.value - air.y * at * 0.4);
       let n = 0;
       for (const l of this.lights) {
-        if (n >= LIGHTS) break;
+        if (n >= Math.min(LIGHTS, Q.lights)) break;
         u.uL.value[n].set(l.x, l.y, l.z, l.k);
         u.uLc.value[n].set(l.r, l.g, l.b);
         n++;
@@ -428,15 +505,28 @@ export class Pipeline {
       this.pass(this.opt, this.glo);
     }
     const u = this.fin.u;
+    u.uTime.value = f.time % 1000;
+    u.uFrame.value = F;
+    u.tExp.value = this.ex[0].texture;
+    if (this.fsr) {
+      this.easu.u.t.value = src.texture;
+      this.pass(this.easu, this.big);
+      src = this.big;
+    }
     u.t.value = src.texture;
     u.tB.value = this.blu[0].texture;
     u.tL1.value = B[0].texture;
     u.tL2.value = B[1].texture;
     u.tW.value = this.blu[3].texture;
     u.tOpt.value = this.glo.texture;
-    u.tExp.value = this.ex[0].texture;
-    u.uTime.value = f.time % 1000;
-    u.uFrame.value = F;
-    this.pass(this.fin, null);
+    this.pass(this.fin, null, this.fsr ? this.fin.fsr : this.fin.m);
+    const gl = r.getContext();
+    gl.deleteSync(this.sent);
+    this.sent = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  }
+  /** Закончила ли видеокарта прошлый кадр. Спрашивать в начале следующего */
+  get idle() {
+    const gl = this.r.getContext();
+    return !this.sent || gl.getSyncParameter(this.sent, gl.SYNC_STATUS) === gl.SIGNALED;
   }
 }

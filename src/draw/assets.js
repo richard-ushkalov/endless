@@ -61,6 +61,7 @@ export async function loadModels() {
     if (out[name].lod && !/truck|bus/.test(name))
       out[name].meta.ws = Math.max(...['geo', 'lod', 'far'].map(k => glassEdges(out[name][k])));
     if (out[name].lod) Object.assign(out[name].meta, lampSpot(out[name].lod));
+    if (out[name].far) out[name].tiny = clump(out[name].far, 0.17);
     if (out[name].geo) {
       const g = out[name].geo,
         P = g.attributes.position,
@@ -125,6 +126,47 @@ function subset(g, want) {
   for (const k in g.attributes) r.setAttribute(k, g.attributes[k]);
   r.setIndex(new THREE.BufferAttribute(new I.constructor(idx), 1));
   g.groups.forEach((q, i) => r.addGroup(start[i], (start[i + 1] ?? idx.length) - start[i], q.materialIndex));
+  r.boundingSphere = g.boundingSphere;
+  r.userData = g.userData;
+  return r;
+}
+const FINE = new Set([MAT.HEAD, MAT.TAIL, MAT.AMBER, MAT.PLATE, MAT.STOP3]);
+/** Машина в два десятка пикселей: соседние точки сетки слипаются в одну, если они ближе cell метров. Огни держатся
+ *  мельче, их видно дальше всего. Атрибуты те же, что у модели g, свой только индекс */
+function clump(g, cell) {
+  const P = g.attributes.position,
+    D = g.attributes.ids,
+    I = g.index.array,
+    head = new Map(),
+    to = new Uint32Array(P.count);
+  for (let i = 0; i < P.count; i++) {
+    const mat = D.getX(i),
+      part = D.getY(i),
+      s = FINE.has(mat) ? cell / 2.4 : cell,
+      wheel = part >= PART.WFL && part <= PART.WRR ? part : 0,
+      key = [mat, wheel, Math.round(P.getX(i) / s), Math.round(P.getY(i) / s), Math.round(P.getZ(i) / s)].join();
+    if (!head.has(key)) head.set(key, i);
+    to[i] = head.get(key);
+  }
+  const r = new THREE.BufferGeometry(),
+    idx = [],
+    seen = new Set();
+  for (const q of g.groups) {
+    const start = idx.length;
+    if (q.materialIndex < 2)
+      for (let i = q.start; i < q.start + q.count; i += 3) {
+        const a = to[I[i]],
+          b = to[I[i + 1]],
+          c = to[I[i + 2]],
+          key = [a, b, c].sort((x, y) => x - y).join();
+        if (a === b || b === c || a === c || seen.has(key)) continue;
+        seen.add(key);
+        idx.push(a, b, c);
+      }
+    r.addGroup(start, idx.length - start, q.materialIndex);
+  }
+  for (const k in g.attributes) r.setAttribute(k, g.attributes[k]);
+  r.setIndex(new THREE.BufferAttribute(new I.constructor(idx), 1));
   r.boundingSphere = g.boundingSphere;
   r.userData = g.userData;
   return r;

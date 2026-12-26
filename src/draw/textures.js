@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Rng } from '../rng.js';
 import { DASH } from '../ui/font.js';
+import { Q } from './quality.js';
 
 export const cv = (w, h, opt) => {
   const c = document.createElement('canvas');
@@ -15,6 +16,22 @@ export function tex(c, srgb = false, aniso = 8) {
   t.anisotropy = aniso;
   t.generateMipmaps = true;
   t.minFilter = THREE.LinearMipmapLinearFilter;
+  return t;
+}
+/** Готовая картинка, которая больше не меняется: на лёгком уровне — в половину, а копия в памяти браузера не нужна */
+export function atlas(c, srgb, aniso) {
+  if (Q.atlas < 1) {
+    const [d, g] = cv(c.width * Q.atlas, c.height * Q.atlas);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(c, 0, 0, d.width, d.height);
+    c.width = c.height = 0;
+    c = d;
+  }
+  const t = tex(c, srgb, aniso);
+  t.onUpdate = () => {
+    c.width = c.height = 0;
+    t.onUpdate = null;
+  };
   return t;
 }
 const fit = (g, s, w, px, font, wt = 700) => {
@@ -56,9 +73,10 @@ function plate(g, x, y, text) {
 export const OWN = 15;
 export class OwnPlate {
   constructor(renderer, atlas) {
-    [this.c, this.g] = cv(256, 64);
+    [this.c, this.g] = cv(256 * Q.atlas, 64 * Q.atlas);
+    this.g.scale(Q.atlas, Q.atlas);
     this.t = new THREE.CanvasTexture(this.c);
-    Object.assign(this, { renderer, atlas, at: new THREE.Vector2(1792, 1728), text: '' });
+    Object.assign(this, { renderer, atlas, at: new THREE.Vector2(1792, 1728).multiplyScalar(Q.atlas), text: '' });
   }
   write(text) {
     if (text === this.text) return;
@@ -217,8 +235,7 @@ export function decalAtlas() {
     g.fillText(s, 0, 0);
     g.restore();
   });
-  const t = tex(c, false, 16);
-  return t;
+  return atlas(c, false, 16);
 }
 
 export const SIGN = {}; // имя -> [u0,v0,u1,v1]
@@ -681,5 +698,5 @@ export function signAtlas() {
   g.fillStyle = '#1a1c1e';
   for (let i = 0; i < 4; i++) g.fillRect(16 + i * 24, 124, 14, 74);
   g.restore();
-  return tex(c, false, 16);
+  return atlas(c, false, 16);
 }

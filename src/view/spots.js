@@ -1,6 +1,7 @@
 // Местный свет: лампа на шпильке, автоматы с напитками, навес заправки, маячки. Источников вдоль дороги много,
-// шейдеры считают шесть самых заметных из тех, что рядом.
+// шейдеры считают несколько самых заметных из тех, что рядом.
 import * as THREE from 'three';
+import { Q } from '../draw/quality.js';
 
 export const SPOTS = 6;
 const v = new THREE.Vector3();
@@ -38,9 +39,9 @@ export class Spots {
     for (let i = this.n; i < L.length; i++) L[i].w = 0;
     L.sort((p, q) => q.w - p.w);
     // чем ближе источник к тому, кто уже не поместился, тем он слабее: иначе свет включался бы рывком
-    const edge = Math.max(L[SPOTS]?.w || 0, 0.004);
+    const edge = Math.max(L[Q.spots]?.w || 0, 0.004);
     let n = 0;
-    for (; n < SPOTS && L[n]?.w > edge; n++) {
+    for (; n < Q.spots && L[n]?.w > edge; n++) {
       const o = L[n],
         k = 1 - (edge / o.w) ** 2;
       this.at[n].set(o.x, o.y, o.z, o.size);

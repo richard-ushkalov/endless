@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { makeCarMaterials } from '../draw/car/index.js';
 import { hash } from '../rng.js';
+import { Q } from '../draw/quality.js';
 import { CrushTex, unbind } from '../draw/crushtex.js';
 import { OWN } from '../draw/textures.js';
 
@@ -73,7 +74,7 @@ export function paintOf(type, seed) {
   if (type === 'van') return h(6) < 0.6 ? PAINTS[0] : PAINTS[(h(6) * 10) | 0];
   return of(PAINTS);
 }
-const DETAIL = ['geo', 'lod', 'far']; // около 100, 10 и 3 тысяч треугольников
+const DETAIL = ['geo', 'lod', 'far', 'tiny']; // около 100, 10, 3 и меньше тысячи треугольников
 
 export class CarView {
   constructor(kit, layer = 0) {
@@ -171,11 +172,12 @@ export class CarView {
     }
     this.mesh.geometry = this.kit.models[this.type][DETAIL[this.lod]];
   }
-  /** Детализация под размер на экране: ppm — сколько пикселей в метре машины. Мятая машина всегда полная, а
-   *  из-за руля целиком видны только капот и крылья */
-  detail(ppm, cabin) {
+  /** Детализация под размер на экране: ppm — сколько пикселей в метре машины. Мятая машина всегда полная, из-за
+   *  своего руля (cabin) видны только капот и крылья, а в зеркале (glance) картинка мелкая: там хватает средней */
+  detail(ppm, cabin, glance) {
     const M = this.kit.models[this.type],
-      k = this.metal || ppm > 62 ? 0 : ppm > 10 ? 1 : 2;
+      m = ppm / Q.lod,
+      k = !glance && (this.metal || m > 62) ? 0 : this.metal || m > 10 ? 1 : m > 4 ? 2 : 3;
     this.lod = k;
     this.mesh.geometry = cabin && this.nose && !this.metal ? M.nose : M[DETAIL[k]];
   }

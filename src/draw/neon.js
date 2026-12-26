@@ -1,7 +1,7 @@
 // Вывески проспекта: сверху 16 вертикальных клеток 128×1024, снизу 24 надписи над витринами 512×128 и бегущие строки.
 import { SHOPS, BLADES } from '../road/city.js';
 import { DASH } from '../ui/font.js';
-import { cv, tex } from './textures.js';
+import { atlas, cv } from './textures.js';
 
 /** Стеклянная трубка: цветное свечение, цветной контур и белая сердцевина */
 function tube(g, text, x, y, px, color, sx = 1, sy = 1) {
@@ -133,5 +133,5 @@ export function neonAtlas() {
     g.restore();
     g.textAlign = 'center';
   });
-  return tex(c, false, 16);
+  return atlas(c, false, 16);
 }

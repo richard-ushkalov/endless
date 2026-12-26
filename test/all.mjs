@@ -60,6 +60,7 @@ const life = [
 const steps = [
   ['физика', ['test/physics.mjs']],
   ['мотор', ['test/tools/motor.mjs']],
+  ['разрешение', ['test/pace.mjs']],
   ...life.map(n => [`дорога: ${n}`, ['test/life.cjs', n]]),
 ];
 const pictures = [

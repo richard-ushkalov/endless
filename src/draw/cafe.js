@@ -1,7 +1,7 @@
 // Кафе «Шашки 24»: вывеска, меню, стела у дороги и бегущая строка с рекордом. Рисуем при старте.
 import { Rng } from '../rng.js';
 import { DASH } from '../ui/font.js';
-import { cv, tex } from './textures.js';
+import { atlas, cv, tex } from './textures.js';
 
 const S = 1024;
 /** имя → [u0, v0, u1, v1] */
@@ -153,7 +153,7 @@ export function cafeAtlas() {
       g.fillRect(0, y - 4, w, 6);
     }
   });
-  return tex(c, false, 16);
+  return atlas(c, false, 16);
 }
 
 /** Строка из светодиодов над входом: сюда выведен рекорд */

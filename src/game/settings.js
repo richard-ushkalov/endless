@@ -17,7 +17,8 @@ export const GROUPS = [
  *   label — подпись в меню, hint — строчка пояснения под ней;
  *   kind  — 'bool', 'pick' (options: [[значение, подпись], …]) или 'range' (min, max, step, unit);
  *   def   — значение по умолчанию;
- *   tiers — значения для готовых наборов качества: { low, mid, high, ultra };
+ *   at    — место в разделе: чем меньше, тем выше. Без него ручки идут, как подключились их модули;
+ *   more(v, ctx) — дописать к подписи значения то, что известно только на ходу;
  *   on(v, ctx) — донести значение до движка: зовётся один раз при запуске и при каждой смене;
  *   show(ctx)  — если есть и вернула false, ручку в меню не показываем (нет гироскопа — нет наклона).
  */
@@ -44,7 +45,9 @@ export class Settings {
   }
   /** Описания: все или одного раздела */
   defs(group) {
-    return [...DEFS.values()].filter(d => !group || d.id.startsWith(group + '.'));
+    return [...DEFS.values()]
+      .filter(d => !group || d.id.startsWith(group + '.'))
+      .sort((a, b) => (a.at ?? 50) - (b.at ?? 50));
   }
   def(id) {
     const d = DEFS.get(id);
@@ -76,17 +79,6 @@ export class Settings {
       this.set(id, d.options[(i + way + n) % n][0]);
     } else this.set(id, v + way * d.step);
   }
-  /** Готовый набор качества ставит сразу все настройки, у которых он описан */
-  tier(name) {
-    for (const d of DEFS.values()) if (d.tiers && name in d.tiers) this.set(d.id, d.tiers[name]);
-  }
-  /** Каким набором сейчас всё выставлено; null — настроено вручную */
-  tierNow() {
-    const ds = [...DEFS.values()].filter(d => d.tiers);
-    for (const n of ['low', 'mid', 'high', 'ultra'])
-      if (ds.length && ds.every(d => !(n in d.tiers) || this.get(d.id) === d.tiers[n])) return n;
-    return null;
-  }
   /** Вернуть раздел к значениям по умолчанию */
   reset(group) {
     for (const d of this.defs(group)) this.set(d.id, d.def);
@@ -105,7 +97,7 @@ export class Settings {
     const d = this.def(id),
       v = this.get(id);
     if (d.kind === 'bool') return v ? 'да' : 'нет';
-    if (d.kind === 'pick') return d.options.find(o => o[0] === v)[1];
+    if (d.kind === 'pick') return d.options.find(o => o[0] === v)[1] + ((this.ctx && d.more?.(v, this.ctx)) || '');
     return (d.fmt ? d.fmt(v) : String(+v.toFixed(2)).replace('.', ',')) + (d.unit ? ' ' + d.unit : '');
   }
 }

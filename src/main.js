@@ -6,6 +6,7 @@ import { onDoor } from './view/walk.js';
 import { Pace } from './view/pace.js';
 import { Store, SEEDS, HOME_SEED } from './game/store.js';
 import { Settings } from './game/settings.js';
+import { auto, remember } from './draw/quality.js';
 import { Input } from './ui/input.js';
 import { Ui } from './ui/ui.js';
 import { Clip } from './ui/clip.js';
@@ -25,13 +26,18 @@ const canvas = document.getElementById('c'),
   }
   const store = new Store(),
     set = new Settings(store),
-    kit = await makeKit(canvas, store.seed),
+    want = set.get('gfx.quality'),
+    kit = await makeKit(canvas, store.seed, gl => (want === 'auto' ? auto(store, gl) : want)),
     G = new Game(kit, store),
     inp = new Input(canvas),
     snd = new Audio(store),
     pace = new Pace(kit, G),
     clip = new Clip(canvas, snd, ui);
   ui.bind(set, store, snd.radio);
+  pace.down = name => {
+    remember(store, name);
+    ui.toast('видеокарта не успевает: картинка стала проще', 2600);
+  };
   cues(G, snd, inp);
   /** Клавиши подсистем: код клавиши → что сделать при нажатии и при отпускании. Основные живут ниже, в KEYS */
   const keys = {
@@ -179,7 +185,8 @@ const canvas = document.getElementById('c'),
     for (const m of G.mods) m.hud?.(h, G);
     return h;
   };
-  let last = 0;
+  let last = 0,
+    work = 0; // мс, которые занял на прошлом кадре процессор
   const frame = now => {
     requestAnimationFrame(frame);
     const raw = now - last;
@@ -187,7 +194,8 @@ const canvas = document.getElementById('c'),
     if (window.__manual || document.hidden) return;
     const dt = Math.min(0.05, raw / 1000 || 0.016);
     pace.lock = !!clip.rec;
-    if (raw < 200) pace.step(raw, dt);
+    const from = performance.now();
+    if (raw < 200) pace.step(raw, dt, kit.pipe.idle, work);
     G.look = inp.look();
     G.touch = !!inp.isTouch;
     G.update(dt, inp.read());
@@ -202,6 +210,7 @@ const canvas = document.getElementById('c'),
         console.error('звук', e);
       }
     }
+    work = performance.now() - from;
   };
   set.bind({ G, kit, snd, inp, store, ui, keys, set, pace });
   if (DEV) {

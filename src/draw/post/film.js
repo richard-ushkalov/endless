@@ -1,7 +1,9 @@
 // Последний проход — камера на груди водителя: линза, матрица, сжатие видео и надписи. Единственное место, где линейный
 // свет переводится в цвет экрана.
 import * as THREE from 'three';
-import { Pass, HASH, LUMA } from './pass.js';
+import { Pass, LUMA } from './pass.js';
+import { LENS } from './lens.js';
+import { PACK, RCAS } from './fsr.js';
 import { setting } from '../../game/settings.js';
 
 setting({
@@ -34,21 +36,19 @@ setting({
   },
 });
 
+// FSR: кадр уже увеличен и согнут линзой (fsr.js), остаются резкость и расхождение цветов
 const filmFS = /* glsl */ `
 uniform sampler2D t,tB,tL1,tL2,tW,tOpt,tExp,tOsd,tNoise;
 uniform vec2 uRes;
-uniform float uAsp,uA,uTime,uFrame,uCA,uBloom,uVeil,uSharp,uDead,uOsd,uLens,uFade,uDrops;
+uniform float uFrame,uCA,uBloom,uVeil,uSharp,uRcas,uOsd,uLens,uFade,uDrops;
 uniform float uBlackLift,uBlockStrength,uGrain,uChroma;
-uniform vec4 uShake;
 uniform vec3 uTint;
-${HASH}
+${LENS}
 ${LUMA}
-vec2 fish(vec2 q,float k){
-  float R=length(vec2(uAsp,1.));
-  float r=length(q)/R;
-  float f=tan(min(r*k,1.5)*uA)/max(r*tan(uA),1e-4);
-  return .5+.5*q*f/vec2(uAsp,1.);
-}
+#ifdef FSR
+${PACK}
+${RCAS}
+#endif
 // кривая камеры. У матрицы цвета смешиваются: очень яркий красный стоп в середине становится белым
 vec3 curve(vec3 x){
   x=max(x,vec3(0.));
@@ -82,34 +82,32 @@ vec4 lensDrop(vec2 q){
   return o;
 }
 void main(){
-  vec2 u=vQ;
-  float ln=(1.-u.y);
-  u.x+=uShake.x*(ln-.5)+uShake.z*sin(ln*21.+uTime*55.)*.0045;
-  u.y+=uShake.y*(ln-.5)*.6+uShake.z*sin(ln*13.+uTime*41.)*.003;
-  if(uDead>0.){
-    float b=floor(u.y*36.),n=hash(vec2(b,floor(uTime*17.)));
-    u.x+=(n-.5)*.09*step(1.-uDead*.55,hash(vec2(b*1.7,floor(uTime*11.))));
-  }
-  vec2 q=(u*2.-1.)*vec2(uAsp,1.);
+  vec2 u=lensAt(vQ),q=(u*2.-1.)*vec2(uAsp,1.);
   float rr=length(q)/length(vec2(uAsp,1.));
-  vec2 c0=fish(q,1.);
+  vec2 c0=fish(q);
   float ca=uCA*(.25+rr*rr*1.6);
-  vec2 cr=fish(q*(1.+ca),1.),cb=fish(q*(1.-ca),1.);
-  vec3 c=vec3(texture(t,cr).r,texture(t,c0).g,texture(t,cb).b);
-  vec3 l1=texture(tL1,c0).rgb,l2=texture(tL2,c0).rgb,b=texture(tB,c0).rgb*.21,wide=texture(tW,c0).rgb*.30;
+  vec3 l2=texture(tL2,c0).rgb,b=texture(tB,c0).rgb*.21,wide=texture(tW,c0).rgb*.30;
   vec3 E=texture(tExp,vec2(.5)).rgb;
   float ex=E.r;
-  c+=clamp((c-l1)*uSharp,-c*.22,c*.5+.004)*smoothstep(3.,.4,luma(c)*ex); // цифровая резкость
+#ifdef FSR
+  vec2 dc=q*ca*.5/vec2(uAsp,1.);
+  vec3 e=textureLod(t,vQ,0.).rgb;
+  vec3 c=vec3(textureLod(t,vQ+dc,0.).r,e.g,textureLod(t,vQ-dc,0.).b);
+  c=unpack(clamp(c+rcas(t,vQ,1./uRes,e,uRcas)-e,0.,.9995),ex);
+#else
+  vec3 c=vec3(texture(t,fish(q*(1.+ca))).r,texture(t,c0).g,texture(t,fish(q*(1.-ca))).b);
+  c+=clamp((c-texture(tL1,c0).rgb)*uSharp,-c*.22,c*.5+.004)*smoothstep(3.,.4,luma(c)*ex); // цифровая резкость
   c=max(c,vec3(0.));
+#endif
   if(uDrops>.01){
     vec4 D=lensDrop(q);
     if(D.z>0.){
       // капля в сантиметре от матрицы: своей картинки в ней не видно, она размывает и чуть сдвигает то, что под ней
       float dl=length(D.xy);
-      vec2 du=fish(q-D.xy*D.w*(.35+.55*dl*dl),1.);
-      vec3 dc=mix(textureLod(tL2,du,0.).rgb,textureLod(tB,du,0.).rgb*.21,.55)*1.08+b*.10*max(-D.y,0.);
-      c=mix(c,dc,D.z*.9);
-      l2=mix(l2,dc,D.z*.9);
+      vec2 du=fish(q-D.xy*D.w*(.35+.55*dl*dl));
+      vec3 wet=mix(textureLod(tL2,du,0.).rgb,textureLod(tB,du,0.).rgb*.21,.55)*1.08+b*.10*max(-D.y,0.);
+      c=mix(c,wet,D.z*.9);
+      l2=mix(l2,wet,D.z*.9);
     }
   }
   // стекло линз: узкое сияние, широкая вуаль вокруг яркого, лучи и отражения между линзами
@@ -153,8 +151,8 @@ void main(){
   o=vec4(clamp(g,0.,1.)*pow(uFade,1./2.2),1.);
 }`;
 
-export const filmPass = noise =>
-  new Pass(filmFS, {
+export function filmPass(noise) {
+  const p = new Pass(filmFS, {
     t: null,
     tB: null,
     tL1: null,
@@ -173,6 +171,7 @@ export const filmPass = noise =>
     uBloom: 0.085,
     uVeil: 0.012,
     uSharp: 0.34,
+    uRcas: 0.8,
     uChroma: 0.42,
     uDead: 0,
     uOsd: 1,
@@ -185,3 +184,9 @@ export const filmPass = noise =>
     uShake: new THREE.Vector4(),
     uTint: new THREE.Vector3(1, 1, 1),
   });
+  // тот же проход для кадра, который уже увеличил FSR: числа общие, собирается вместе с остальными
+  p.fsr = p.m.clone();
+  p.fsr.uniforms = p.u;
+  p.fsr.defines = { FSR: '' };
+  return p;
+}

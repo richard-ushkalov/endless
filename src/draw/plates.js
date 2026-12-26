@@ -1,7 +1,7 @@
 // Таблички вне города: буквы шпилек, предупреждающие знаки, автоматы с напитками, окна одинокого дома. Рисуем при старте.
 import { Rng } from '../rng.js';
 import { DASH } from '../ui/font.js';
-import { cv, tex } from './textures.js';
+import { atlas, cv } from './textures.js';
 
 const W = 2048,
   H = 1536;
@@ -647,5 +647,5 @@ export function plateAtlas() {
     g.stroke();
     for (const q of [-1, 1]) arrow(w / 2 + q * 46, h / 2 + 8, 0.92, Math.PI + q * -0.62);
   });
-  return tex(c, true, 8);
+  return atlas(c, true, 8);
 }

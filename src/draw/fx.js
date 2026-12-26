@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { FRAG, LIGHT, VERT } from './glsl.js';
 import { KEEP_ALPHA } from './car/index.js';
+import { Q } from './quality.js';
 
 const quad = () => {
   const g = new THREE.InstancedBufferGeometry();
@@ -214,7 +215,7 @@ export class Fx {
     const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
     for (let i = 0; i < a.length; i++) a[i] = r();
     g.setAttribute('iR', new THREE.InstancedBufferAttribute(a, 4));
-    g.instanceCount = rainN;
+    this.streaks = rainN;
     this.ru = { uOff: { value: new THREE.Vector3() }, uRel: { value: new THREE.Vector3() }, uAmt: { value: 0.8 } };
     this.rain = new THREE.Mesh(
       g,
@@ -372,6 +373,7 @@ export class Fx {
   // z частиц хранится как -s: камера едет, база вычитается при загрузке
   /** air — ветер: x — вправо, y — назад по дороге */
   update(dt, s, air, vel, rain) {
+    this.rain.geometry.instanceCount = this.streaks * Q.rain;
     const P = this.p,
       A = this.at;
     let n = 0;

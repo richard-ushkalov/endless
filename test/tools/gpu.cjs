@@ -1,21 +1,30 @@
 // Честная скорость видеокарты: пачка кадров подряд, ждём только последний — частоты не падают, как при ожидании
-// каждого. Включённое и выключенное меряем вперемежку. node test/tools/gpu.cjs [масштаб] [что,выключать]
-// AT=9900 — на каком метре трассы мерить, CAM=2 — какой камерой, HEAT=5 — с погоней такого уровня
+// каждого. Включённое и выключенное меряем вперемежку и берём быструю треть пачек: чужие программы на том же
+// компьютере только замедляют, и медиана от них плывёт. node test/tools/gpu.cjs [масштаб] [что,выключать]
+// AT=9900 — на каком метре трассы мерить, CAM=2 — какой камерой, HEAT=5 — с погоней такого уровня,
+// LEVEL=low — на каком уровне качества, W и H — размер кадра
 const run = require('../run.cjs'),
   K = +(process.argv[2] || 1),
   AT = +(process.env.AT || 600),
   CAM = +(process.env.CAM || 0),
   HEAT = +(process.env.HEAT || 0),
+  LEVEL = process.env.LEVEL || '',
+  W = +(process.env.W || 1440),
+  H = +(process.env.H || 810),
   LIST = process.argv[3]
     ? process.argv[3].split(',').filter(Boolean)
-    : 'street,refl,cabin,trim,arms,glass,water,mirror,side,halo,vel,gather,inner,smear,streak,bloom,meter,opt,film'.split(
+    : 'street,refl,cabin,trim,arms,glass,water,mirror,side,halo,vel,gather,inner,smear,streak,bloom,meter,opt,fsr'.split(
         ',',
       );
 run(async p => {
   const r = await p.evaluate(
-    async ([K, LIST, AT, CAM, HEAT]) => {
+    async ([K, LIST, AT, CAM, HEAT, LEVEL, W, H]) => {
       window.__manual = true;
-      __resize(1440, 810, K);
+      if (LEVEL) {
+        __set.set('gfx.quality', LEVEL);
+        await new Promise(f => setTimeout(f, 2500)); // шейдеры собираются в фоне
+      }
+      __resize(W, H, K);
       const G = __G,
         kit = __kit,
         P = kit.pipe,
@@ -59,7 +68,6 @@ run(async p => {
         [P.meter, 'meter'],
         [P.expo, 'meter'],
         [P.opt, 'opt'],
-        [P.fin, 'film'],
       ]);
       const water = C.water?.draw.bind(C.water);
       if (water) C.water.draw = r => off.has('water') || water(r);
@@ -90,31 +98,35 @@ run(async p => {
       const time = l => {
         off.clear();
         l.forEach(x => off.add(x));
+        P.fsr = !off.has('fsr');
         __present(G, 1e-6);
         sync();
         const t = performance.now();
-        for (let i = 0; i < 10; i++) __present(G, 1e-6);
+        for (let i = 0; i < 5; i++) __present(G, 1e-6);
         sync();
-        return (performance.now() - t) / 10;
+        return (performance.now() - t) / 5;
       };
-      for (let i = 0; i < 6; i++) time([]);
-      const med = a => a.sort((x, y) => x - y)[a.length >> 1],
+      for (let i = 0; i < 8; i++) time([]);
+      const low = a => {
+          a = a.sort((x, y) => x - y).slice(0, Math.ceil(a.length / 3));
+          return a.reduce((x, y) => x + y) / a.length;
+        },
         all = [];
       for (const x of LIST) {
         const a = [],
           b = [];
-        for (let i = 0; i < 5; i++) {
+        for (let i = 0; i < 12; i++) {
           a.push(time([]));
           b.push(time([x]));
         }
         all.push(...a);
-        out.push(x.padEnd(8) + (med(a) - med(b)).toFixed(1));
+        out.push(x.padEnd(8) + (low(a) - low(b)).toFixed(2).padStart(6));
         await new Promise(f => setTimeout(f, 0));
       }
-      if (!LIST.length) for (let i = 0; i < 12; i++) all.push(time([]));
-      return `весь кадр ${med(all).toFixed(1)} мс, масштаб ${K}\n` + out.join('\n');
+      if (!LIST.length) for (let i = 0; i < 40; i++) all.push(time([]));
+      return `весь кадр ${low(all).toFixed(1)} мс, масштаб ${K}\n` + out.join('\n');
     },
-    [K, LIST, AT, CAM, HEAT],
+    [K, LIST, AT, CAM, HEAT, LEVEL, W, H],
   );
   console.log(r);
 });
