@@ -17,7 +17,7 @@ const ROW = {
   E: 7, // краевые линии и маски рядов
   S: 8, // покрытие, стороны, встречное полотно
   L: 9, // земля вокруг: город, поле, вода, горы
-  K: 10, // край полотна слева и справа, высота тротуара
+  K: 10, // край полотна слева и справа, высота тротуара, близость шпильки
 };
 const ROWS = 11,
   NB = BANDS.length,
@@ -100,7 +100,7 @@ export class Track extends Road {
       put(ROW.E, p.EL[j], p.ER[j], p.M[j], p.O[j]);
       put(ROW.S, p.KIND[j], p.TL[j], p.TR[j], p.OX[j]);
       put(ROW.L, p.CITY[j], p.RYE[j], p.WATER[j], p.HILLS[j]);
-      put(ROW.K, p.BL[j], p.BR[j], p.KERB[j], 0);
+      put(ROW.K, p.BL[j], p.BR[j], p.KERB[j], p.HAIR[j]);
     }
     const r0 = Math.floor(i0 / 4);
     if (r0 !== this.r0) {

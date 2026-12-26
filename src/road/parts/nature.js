@@ -1,11 +1,13 @@
 // Земля по сторонам, лес и дома вдали.
 import * as THREE from 'three';
 import { hash } from '../../rng.js';
+import { SIDE } from '../plan.js';
 import { BANDS } from '../path.js';
 import { relief, sst, HILL } from '../strip.js';
 import { landVS, landFS } from '../shade/land.js';
 import { bldVS, bldFS } from '../shade/building.js';
 import { treeVS, treeFS, COVER } from '../shade/tree.js';
+import { card, cells, cross, pick } from '../../draw/flora.js';
 
 /** Земля: высоты приходят текстурой */
 export function land(W, sh) {
@@ -66,28 +68,63 @@ export function houses(W, sh) {
   );
 }
 
+/** Кто где растёт: доли пород */
+const TALL = {
+    hw: [
+      ['fir', 0.3],
+      ['fir2', 0.26],
+      ['pine', 0.18],
+      ['birch', 0.14],
+      ['bare', 0.08],
+      ['gold', 0.04],
+    ],
+    touge: [
+      ['fir2', 0.34],
+      ['maple', 0.19],
+      ['gold', 0.16],
+      ['oak', 0.12],
+      ['pine', 0.1],
+      ['bare', 0.09],
+    ],
+  },
+  LOW = {
+    hw: [
+      ['turf', 0.56],
+      ['reed', 0.16],
+      ['bush', 0.13],
+      ['hogweed', 0.1],
+      ['rowan', 0.05],
+    ],
+    touge: [
+      ['fern', 0.32],
+      ['turf', 0.27],
+      ['bush', 0.16],
+      ['rowan', 0.15],
+      ['reed', 0.1],
+    ],
+  };
+
 export function forest(W, sh, tex) {
-  const tg = new THREE.InstancedBufferGeometry();
-  tg.setAttribute(
-    'position',
-    new THREE.Float32BufferAttribute(
-      [-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0, 0, 0, -0.5, 0, 0, 0.5, 0, 1, 0.5, 0, 1, -0.5],
-      3,
-    ),
-  );
-  tg.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(24), 3));
-  tg.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1], 2));
-  tg.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
-  const mt = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3,
-    uniforms: { ...sh, tTree: { value: tex.tree } },
-    vertexShader: treeVS,
-    fragmentShader: treeFS,
-    side: THREE.DoubleSide,
-    ...COVER,
-  });
+  const mat = defines =>
+    new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      uniforms: {
+        ...sh,
+        uCell: { value: cells() },
+        tFlora: { value: tex.pic.flora },
+        tFloraN: { value: tex.pic['flora-n'] },
+      },
+      vertexShader: treeVS,
+      fragmentShader: treeFS,
+      defines,
+      side: THREE.DoubleSide,
+      ...COVER,
+    });
+  const mt = mat({});
+  /** Край полотна со стороны side, за которым начинается земля */
+  const brim = (t, side, s) => (side > 0 ? t.val('BR', s) : -t.val('BL', s));
   W.pool(
-    tg,
+    cross(),
     mt,
     9,
     620,
@@ -98,15 +135,16 @@ export function forest(W, sh, tex) {
         type = t.on(s).type;
       if (type === 'avenue' || type === 'bridge' || type === 'field') return null;
       const right = j % 2 === 0,
+        side = right ? 1 : -1,
         row = j >> 1,
-        ty = h(3) < 0.62 ? (h(3) < 0.31 ? 0 : 1) : h(3) < 0.8 ? 2 : 3,
-        H = 9 + h(4) * 9 + row * 1.6;
+        o = pick(TALL[type === 'touge' ? 'touge' : 'hw'], h(3)),
+        z = 0.74 + h(4) * 0.5 + row * 0.05;
       if (type === 'touge') {
         // на склоне лес подступает к самой дороге, но не заходит на соседнюю ветвь
-        const x = (right ? t.val('BR', s) : -t.val('BL', s)) + 2.4 + row * 4.4 + h(2) * 4.5,
-          X = right ? x : -x;
-        if (h(1) > 0.93 || x > t.room(right ? 1 : -1, s) - 1.5) return null;
-        return [X, t.ground(X, s) - 0.3, s, 0, H * 0.92, H, ty, h(5)];
+        const x = brim(t, side, s) + 2.6 + row * 4.4 + h(2) * 4.5;
+        if (h(1) > 0.93 || x > t.room(side, s) - 1.5) return null;
+        if (t.int(right ? 'TR' : 'TL', s) === SIDE.VALLEY && h(7) < t.vista(s) * 1.1) return null;
+        return [side * x, t.ground(side * x, s) - 0.25, s, o.i, o.w * z, o.h * z, h(6), h(5)];
       }
       const hd = t.inTunnel(s);
       if (hd > 58) return null;
@@ -114,33 +152,53 @@ export function forest(W, sh, tex) {
       if (h(1) > d * 1.05) return null;
       if ((right && t.nearGas(s, 33)) || t.nearBridge(s, 8.5)) return null;
       const ox = t.val('OX', s),
-        side = ox > t.val('BL', s) - 40 ? ox + 9.5 : t.val('BL', s) + 27.9;
+        far = ox > t.val('BL', s) - 40 ? ox + 9.5 : t.val('BL', s) + 27.9;
       const x = 15.5 + row * (hd > -44 ? 8.5 : 5.2) + h(2) * 6,
-        X = right ? x : side - x - 18.2;
+        X = right ? x : far - x - 18.2;
       const gy = hd > -44 ? HILL(x - 11.4, hd) - 1.2 * sst(0, 9, x - 11.4) * (1 - sst(-44, -20, hd) * 0.75) - 0.35 : 0;
-      return [X, gy > 0.2 ? gy : t.ground(X, s) - 0.25, s, 0, H * 0.92, H, ty, h(5)];
+      return [X, gy > 0.2 ? gy : t.ground(X, s) - 0.25, s, o.i, o.w * z, o.h * z, h(6), h(5)];
     },
     0,
     8,
   );
-  // за ближними рядами — сплошная тёмная стена леса
-  const lg = new THREE.InstancedBufferGeometry();
-  lg.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3));
-  lg.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(12), 3));
-  lg.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
-  lg.setIndex([0, 1, 2, 0, 2, 3]);
-  const ml = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3,
-    uniforms: { ...sh, tTree: { value: tex.line } },
-    vertexShader: treeVS,
-    fragmentShader: treeFS,
-    defines: { BACK: 1 },
-    side: THREE.DoubleSide,
-    ...COVER,
-  });
+  // трава, папоротник и кусты у обочины
+  const PER = 14;
   W.pool(
-    lg,
-    ml,
+    cross(),
+    mt,
+    3,
+    170,
+    40,
+    (t, k, j) => {
+      const h = a => hash(t.seed, 420 + j * 9 + a, k),
+        s = (k + h(0)) * 3,
+        type = t.on(s).type;
+      if (type === 'avenue' || type === 'bridge' || t.val('RYE', s) > 0.5 || t.val('WATER', s) > 0.2) return null;
+      const side = j % 2 ? 1 : -1,
+        steep = type === 'touge',
+        r = h(3),
+        o = pick(LOW[steep ? 'touge' : 'hw'], r),
+        z = 0.7 + h(4) * 0.6;
+      let x;
+      if (steep) {
+        x = brim(t, side, s) + 0.35 + (h(2) * (o.h > 1.5 ? 4 : 2.6) + (o.h > 1.5 ? 1.0 : 0));
+        if (x > t.room(side, s) - 0.4) return null;
+      } else {
+        if (t.inTunnel(s) > -8 || (side > 0 && t.nearGas(s, 33)) || t.nearBridge(s, 7)) return null;
+        x = brim(t, side, s) + 0.5 + h(2) * 6 + (o.h > 1.5 ? 1.4 : 0);
+        // слева за своей стеной сначала встречное полотно
+        const ox = t.val('OX', s);
+        if (side < 0 && ox > t.val('BL', s) - 40) x += t.val('BL', s) - ox + 19.8;
+      }
+      return [side * x, t.ground(side * x, s) - 0.06, s, o.i, o.w * z, o.h * z, h(6), h(5)];
+    },
+    0,
+    PER,
+  );
+  // за ближними рядами — сплошная тёмная стена леса
+  W.pool(
+    card(),
+    mat({ BACK: 1 }),
     24,
     640,
     80,

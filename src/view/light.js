@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { damp, lerp, sat } from '../rng.js';
 import { LAMP_P } from '../road/plan.js';
+import { roadside } from './roadside.js';
 
 const tall = o => o.type === 'suv' || o.type === 'van',
   flash = (o, tr) => o.hl > 0 && Math.sin(tr.t * 26) > -0.2;
@@ -46,10 +47,11 @@ export function lamps(G, ds, rain, all) {
     li.push({ x: bd.x, y: bd.y, z: bd.z, k: 2, r: 210, g: 190, b: 150, d: d + 26 });
   }
   const po = k.cop.draw(sc, li, bd, G.t, tr),
-    S1 = sh.uShot.value,
-    S2 = sh.uShotC.value;
+    S1 = sh.uShot.value;
   S1.w = 0;
-  // местный свет: шар дорожников или навес заправки — что ближе; вспышка и фары свидетеля важнее
+  k.spots.begin();
+  roadside(G, li);
+  // шар дорожников и навес заправки
   {
     const wl = k.works.draw(sc, li, bd),
       gs = T.nearGas(sc + 250, 600),
@@ -62,18 +64,26 @@ export function lamps(G, ds, rain, all) {
         T.place(25.5, 4.4, d, bd);
         li.push({ x: bd.x, y: bd.y, z: bd.z, k: 0, r: 250, g: 245, b: 225, d: Math.abs(d) + 14 });
       }
-    if (gs && (!wl || Math.abs(gd) < Math.abs(wl.d))) {
-      S1.set(25, 4.1, -gd, 38 * sat((640 - gd) / 120));
-      S2.set(1, 0.97, 0.9, 60);
-    } else if (wl) {
-      S1.set(wl.x, wl.y, -wl.d, wl.w);
-      S2.set(...wl.c, 9);
+    if (gs) {
+      const q = 1700 * sat((640 - gd) / 120);
+      k.spots.add(T, 25, 4.1, gd, q, q * 0.97, q * 0.9, 7.7);
     }
+    if (wl) k.spots.add(T, wl.x, wl.y, wl.d, wl.w * 46 * wl.c[0], wl.w * 46 * wl.c[1], wl.w * 46 * wl.c[2], 3);
   }
-  if (po && po.r + po.b > 0 && Math.abs(po.d) < 90 && (S1.w === 0 || Math.abs(po.d) < Math.abs(S1.z) * 0.6)) {
-    S1.set(po.x, po.y, -po.d, 4.2 * sat((90 - Math.abs(po.d)) / 25));
-    S2.set(po.r + 0.05 * po.b, 0.02 * po.r + 0.17 * po.b, 0.012 * po.r + 1.15 * po.b, 7);
+  if (po && po.r + po.b > 0 && Math.abs(po.d) < 90) {
+    const q = 193 * sat((90 - Math.abs(po.d)) / 25);
+    k.spots.add(
+      T,
+      po.x,
+      po.y,
+      po.d,
+      q * (po.r + 0.05 * po.b),
+      q * (0.02 * po.r + 0.17 * po.b),
+      q * (0.012 * po.r + 1.15 * po.b),
+      2.6,
+    );
   }
+  k.spots.end();
   li.sort((x, y) => x.d - y.d);
   storm(G, ds, rain, po);
   return po;

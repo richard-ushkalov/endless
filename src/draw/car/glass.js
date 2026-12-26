@@ -44,6 +44,7 @@ void lampCover(vec3 n,vec3 v,float dist,float on,float led){
   q.d=vec3(0.);
   q.s=vec3(0.);
   lamps(vP,n,v,.10,on,led,q);
+  if(uSpotN>0)spots(vW,mat3(uFr),n,v,.10,q);
   c+=gl*.05+q.s*.04+vec3(.5)*smoothstep(.10,.0,sh)*br*.02;
   c=fog(c,vP,dist,vA,vB);
   float ft=exp(-dist*vB.y);

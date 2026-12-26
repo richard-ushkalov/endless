@@ -302,7 +302,7 @@ void main(){
   m=Y+mix(ch,cl,.42)*.90;
   vec2 bk=floor(vQ*uRes/8.);
   float mb=hash(bk+floor(uTime*7.5))-.5;
-  m+=mb*.012*smoothstep(.34,.05,Y); // блоки сжатия в тенях
+  m+=mb*.0045*smoothstep(.34,.05,Y)*smoothstep(.0,.03,Y); // блоки сжатия в тенях
   m=mix(vec3(Y),m,mix(.86,1.,smoothstep(.02,.5,Y)));
   m+=vec3(.0055,.0075,.0085)*(1.-Y);
   float fr=floor(uTime*30.);

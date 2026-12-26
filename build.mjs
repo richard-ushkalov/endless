@@ -28,6 +28,10 @@ for (const n of names) {
 const packed = new Uint8Array(Buffer.concat(parts)).buffer;
 for (const n of names) for (const m of manifest[n].meshes) squeeze(packed, m);
 const blob = gzipSync(packed, { level: 9 }).toString('base64');
+// картинки растений и покрытий: WebP внутри файла
+const pictures = {};
+for (const f of readdirSync(root + 'assets/img').filter(f => f.endsWith('.webp')))
+  pictures[f.slice(0, -5)] = readFileSync(`${root}assets/img/${f}`).toString('base64');
 const w = await build({
   entryPoints: [root + 'src/sound/synthw.js'],
   bundle: true,
@@ -59,6 +63,7 @@ const html = readFileSync(root + 'src/ui/index.html', 'utf8')
   .replace('/*LICENSES*/', () => licenses.join('\n\n'))
   .replace('/*CSS*/', () => readFileSync(root + 'src/ui/style.css', 'utf8'))
   .replace('/*MANIFEST*/', () => JSON.stringify(manifest))
+  .replace('/*PICTURES*/', () => JSON.stringify(pictures))
   .replace('/*MODELS*/', () => blob)
   .replace('/*JS*/', () => js);
 mkdirSync(root + 'dist', { recursive: true });

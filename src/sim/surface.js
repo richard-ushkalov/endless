@@ -2,7 +2,6 @@
 // поэтому на одной и той же кочке вздрагивают все. Спектр неровностей — дорога класса B по ISO 8608.
 import { hash, sat, smooth } from '../rng.js';
 import { KIND } from '../road/plan.js';
-import { THING } from '../road/things.js';
 
 const CRACK_STEP = 21; // в среднем один поперечный шов на столько метров
 const HOLE_STEP = 90; // в среднем одна выбоина на столько метров
@@ -39,8 +38,7 @@ export class Surface {
     let o = null;
     for (let k = Math.floor((s - r) / 32); k <= Math.floor((s + r) / 32); k++) {
       for (const p of this.road.posts(k)) if (Math.abs(p.s - s) < r) (o ??= []).push(p);
-      for (const p of this.road.things(k))
-        if (!p.gone && THING[p.kind].hold && Math.abs(p.s - s) < r) (o ??= []).push(p);
+      for (const p of this.road.things(k)) if (!p.gone && p.hold && Math.abs(p.s - s) < r) (o ??= []).push(p);
     }
     return o;
   }

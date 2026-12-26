@@ -226,6 +226,7 @@ void main(){
   L.d=vec3(0.);
   L.s=vec3(0.);
   if(glass<.98||wall)lamps(vP,nn,v,mix(rough,.3,uWet*.3),on,led,L);
+  if(uSpotN>0)spots(vW,frameAt(-vP.z),nn,v,.4,L);
   vec3 bd=normalize(vH),hb=beamE(vW);
   vec3 E=L.d+ambient(nn,vA,vB)*1.4+hb*max(dot(nn,bd),0.)+shotE(vP,nn)+crossE(vP,nn);
   if(wall&&ave){ // свет вывески и витрин на своей же стене

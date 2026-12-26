@@ -60,7 +60,7 @@ void main(){
       E+=lampCol(Bb.x)*A.z*lampOn((k+float(j))*2.+float(f))*330.*l.y*.8/r2*ph;
     }
   }
-  E+=(beamE(p)+shotA(p))*.7;
+  E+=(beamE(p)+shotA(p)+spotA(p))*.7;
   vC=(E*.55+vec3(.01))*min(1.,w0/.80)*min(1.,14./max(L,1.)+.12);
   vK=smoothstep(26.,9.,length(p-uCam))*smoothstep(.5,1.6,length(p-uCam));
   vQ=position.xy;
@@ -137,7 +137,7 @@ void main(){
       E+=lampCol(Bb.x)*A.z*lampOn((k+float(j))*2.+float(f))*330.*l.y*.75/r2*(.45+1.6*pow(max(dot(-l,v),0.),4.));
     }
   }
-  vec3 be=(beamE(w)*(iK.x>3.5&&iK.x<5.5?.070:.42)+shotA(p)*.42)*smoothstep(.5,4.,length(w-uBeam.xyz));
+  vec3 be=(beamE(w)*(iK.x>3.5&&iK.x<5.5?.070:.42)+(shotA(p)+spotA(w))*.42)*smoothstep(.5,4.,length(w-uBeam.xyz));
   E+=be/(1.+dot(be,vec3(.33))*.30)+ambient(vec3(0.,1.,0.),A,Bb)*2.;
   vE=E;
 }`;

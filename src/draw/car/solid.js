@@ -240,6 +240,7 @@ void solidPass(vec3 n,vec3 v,float dist,bool back){
   L.d=vec3(0.);
   L.s=vec3(0.);
   lamps(vP,nb,v,max(m.rough,.12),on,led,L);
+  if(uSpotN>0)spots(vW,mat3(uFr),nb,v,max(m.rough,.12),L);
   float aoL=mix(.35,1.,m.ao);
   vec3 E=L.d*aoL+ambient(n,vA,vB)*PI*.55*m.ao;
   vec3 hb=beamE(vW),bd=normalize(vH),sd=normalize(uShot.xyz-vP),sa=shotA(vP),gl;

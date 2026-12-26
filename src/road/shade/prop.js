@@ -38,11 +38,11 @@ void main(){
   }
   p*=vec3(iB.x,iB.y,1.);
   if(iB.w>9.5){
-    // 10…13 — предмет повёрнут на столько четвертей; 20…23 — ещё и показывает свою клетку атласа вывесок
-    float a=(iB.w-(iB.w>19.5?20.:10.))*1.5707963,ca=cos(a),sa=sin(a);
+    // 10…13 — предмет повёрнут на столько четвертей; 20…23 — ещё и показывает свою клетку атласа вывесок; 30 — угол в iA.w
+    float a=iB.w>29.5?iA.w:(iB.w-(iB.w>19.5?20.:10.))*1.5707963,ca=cos(a),sa=sin(a);
     p.xz=vec2(p.x*ca+p.z*sa,p.z*ca-p.x*sa);
     vN.xz=vec2(vN.x*ca+vN.z*sa,vN.z*ca-vN.x*sa);
-    if(iB.w>19.5)vUv=uv+vec2(mod(iB.z,4.)*.25,-floor(iB.z*.25+.01)/16.);
+    if(iB.w>19.5&&iB.w<29.5)vUv=uv+vec2(mod(iB.z,4.)*.25,-floor(iB.z*.25+.01)/16.);
   }
   p+=vec3(iA.x,iA.y,-(iA.z-uBase));
   vI=vec4(iA.w,iB.z,iB.w,iA.z);
@@ -75,8 +75,8 @@ export const propFS =
 in vec3 vP,vN;
 in vec4 vC,fA,vB,vI;
 in vec2 vUv;
-uniform sampler2D tSign,tNeon,tAd;
-uniform float uHud;
+uniform sampler2D tSign,tNeon,tAd,tPlate;
+uniform float uHud,uOnc; // uOnc — сколько метров до ближайшей встречной
 // реклама на светодиодном экране: u — место, sz — размер в метрах, h — свой порядок показа. Широкий экран поделён на части
 vec3 advert(vec2 u,vec2 sz,float h){
   float n=max(1.,floor(sz.x/sz.y/1.15+.5)),x=u.x*n,part=floor(x),pa=sz.x/n/sz.y;
@@ -279,6 +279,31 @@ void main(){
     n=normalize(n+(texture(tNoise,vP.xy*1.7+vP.z*.9).rgb-.5)*1.3);
     alb=vC.rgb;
     rough=.22;
+  } else if(k==27)em=vC.rgb*mix(5.,75.,smoothstep(-.2,-.7,n.y)); // светильник, который светит вниз
+  else if(k==28){ // выпуклое зеркало на шпильке: в нём видны фары встречной раньше, чем она сама
+    vec2 q=vUv-.5;
+    n=normalize(n+vec3(q.x*1.1,q.y*1.1,0.));
+    alb=vec3(.86,.88,.9);
+    metal=1.;
+    rough=.06;
+    float rest=uOnc+vP.z,on1=smoothstep(110.,45.,rest)*step(-4.,rest);
+    vec2 e=q-vec2(.10,-.06);
+    em=vec3(1.,.93,.8)*on1*(exp(-dot(e,e)*900.)+exp(-dot(e-vec2(.05,.0),e-vec2(.05,.0))*900.)+.06*exp(-dot(e,e)*30.))*60.;
+  } else if(k==29){ // табличка со стеклошариками
+    vec3 t=texture(tPlate,vUv).rgb;
+    alb=t*.6;
+    retro=2.6;
+    rc=t;
+    rough=.4;
+  } else if(k==30){ // светится изнутри: автомат, бумажный фонарь, окно
+    vec3 t=texture(tPlate,vUv).rgb;
+    em=t*vC.r;
+    alb=t*.12;
+    rough=.25;
+  } else if(k==31){ // дерево: волокна вдоль, на торцах темнее
+    vec4 a=texture(tNoise,vec2((abs(n.x)>.6?s:vP.x)*2.2,vP.y*.16)),b=texture(tNoise,vec2((abs(n.x)>.6?s:vP.x)*9.,vP.y*.5+.4));
+    alb*=.45+.7*a.g+.35*(b.r-.5);
+    rough=mix(.8,.4,uWet);
   } else if(k==13){
     float d=mix(smoothstep(.46,.20,length(fract(vUv*vec2(6.,5.))-.5)),.42,sat(dist/16.));
     em=vec3(1.,.045,.012)*1.5*d+vec3(.86,.93,1.)*uShot.w*d*step(abs(vP.x-uShot.x),1.7)*3.;
@@ -289,6 +314,7 @@ void main(){
   L.d=vec3(0.);
   L.s=vec3(0.);
   lamps(vP,n,v,rough,on,led,L);
+  if(uSpotN>0)spots(vW,frameAt(-vP.z),n,v,rough,L);
   vec3 E=L.d+ambient(n,vA,vB)*1.7*tunK*(1.-.6*und(vP))+glow;
   vec3 bd=normalize(vH),hb=beamE(vW);
   E+=hb*max(dot(n,bd),0.)+shotE(vP,n)+shopE(vP,n)+crossE(vP,n);

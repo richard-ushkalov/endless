@@ -75,6 +75,7 @@ void main(){
   L.d=vec3(0.);
   L.s=vec3(0.);
   lamps(vP,n,v,max(rough,.22),on,led,L);
+  if(uSpotN>0)spots(vW,frameAt(-vP.z),n,v,max(rough,.22),L);
   vec3 bd=normalize(vH),hb=beamE(vW);
   vec3 E=L.d*mix(.35,1.,vAo)+ambient(n,vA,vB)*PI*.55*vAo+hb*max(dot(n,bd),0.)+(shotE(vP,n)+shopE(vP,n)+crossE(vP,n))*mix(.5,1.,vAo);
   float fr=pow(1.-sat(dot(n,v)),5.);

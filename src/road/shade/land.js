@@ -64,8 +64,14 @@ void main(){
     rock*=1.-.45*drip;
     float net=max(smoothstep(.46,.49,abs(fract((w.x+w.y)*1.6)-.5)),smoothstep(.46,.49,abs(fract((w.x-w.y)*1.6)-.5)));
     rock=mix(rock,vec3(.10,.10,.105),net*smoothstep(40.,12.,dist)*.6);
+    // местами склон держит бетонная решётка, в ячейках — трава
+    float zone=smoothstep(.50,.56,texture(tNoise,vec2(s/420.,.71)).g)*smoothstep(.4,.9,vD)*smoothstep(13.5,12.5,vD),aw=.05+dist*.0022;
+    vec2 g=abs(fract(vec2(s/2.4,vD/1.9))-.5)*vec2(2.4,1.9);
+    float beam=max(smoothstep(.98-aw,.98+aw,g.x),smoothstep(.74-aw,.74+aw,g.y))*zone;
+    vec3 conc=vec3(.150,.146,.136)*(.55+.6*r1.g)*(1.-.4*drip),sod=vec3(.026,.036,.013)*(.4+1.1*r2.r);
+    rock=mix(mix(rock,sod,zone*.85),conc,beam);
     alb=mix(alb,rock,steep);
-    nn=normalize(mix(nn,normalize(n+vec3(r2.r-.5,(r1.r-.5)*.8,r2.g-.5)*1.1),steep));
+    nn=normalize(mix(nn,normalize(n+vec3(r2.r-.5,(r1.r-.5)*.8,r2.g-.5)*mix(1.1,.12,beam)),steep));
     rough=mix(.95,mix(.62,.30,drip),steep);
     wet=steep*uWet;
   }
@@ -101,6 +107,7 @@ void main(){
   L.d=vec3(0.);
   L.s=vec3(0.);
   lamps(vP,nn,v,max(rough,.2),vA.z,vB.x,L);
+  if(uSpotN>0)spots(vW,frameAt(D),nn,v,max(rough,.2),L);
   vec3 bd=normalize(vH),hb=beamE(vW);
   vec3 E=L.d+ambient(nn,vA,vB)*1.7+hb*max(dot(nn,bd)*.9+.1,0.)+shotE(vP,nn)+crossE(vP,nn)*vL.x;
   vec3 c=alb*E/PI*mix(1.,.62,wet);

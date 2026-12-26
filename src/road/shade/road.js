@@ -30,7 +30,7 @@ export const roadVS =
   /* glsl */ `
 in vec4 col,aS;
 out vec3 vP;
-out float vOpp;
+out vec2 vOpp; // встречное ли полотно; близость шпильки
 out vec4 vA,vB,vL,vE,vR,vQ;
 void main(){
   float d=line(position.z,aS.z);
@@ -41,7 +41,7 @@ void main(){
     p.y-=.4;
   }
   vP=p;
-  vOpp=col.w;
+  vOpp=vec2(col.w,K.w);
   vA=A;
   vB=rd(d,4);
   vL=rd(d,9);
@@ -55,7 +55,7 @@ export const roadFS =
   `const int CRACKS=${CRACKS},HOLES=${HOLES};` +
   /* glsl */ `
 in vec3 vP;
-in float vOpp;
+in vec2 vOpp;
 in vec4 vA,vB,vL,vE,vR,vQ;
 uniform sampler2D tRefl,tReflV;
 uniform vec4 uCarA[16],uCarB[16];
@@ -77,7 +77,7 @@ void main(){
   farRow=1.-vL.x;
   float on=A.z,led=vB.x,tun=A.w;
   // поперёк рядов: 0 — левый край нулевого ряда. Встречное полотно — то же самое в зеркале
-  bool opp=vOpp>.5;
+  bool opp=vOpp.x>.5;
   float lw=opp?3.6:vE.y,u=opp?vQ.w-1.4-p.x:p.x-vE.x,
     e0=opp?0.:vE.z-vE.x,e1=opp?14.4:vE.w-vE.x,a0=opp?-1.4:vR.x-vE.x,a1=opp?17.8:vR.y-vE.x;
   vec2 q=vec2(p.x,s);
@@ -140,6 +140,13 @@ void main(){
       alb=mix(alb,vec3(.036,.044,.018)*(.5+nA.r),ed*.75);
       float lf=step(.78,texture(tNoise,q*vec2(2.3,2.3)).r)*step(.52,texture(tNoise,q/11.).g+ed*.4);
       alb=mix(alb,mix(vec3(.115,.045,.012),vec3(.13,.085,.02),nD.a),lf*near*.85);
+    }
+    if(vOpp.y>.01&&u>e0&&u<e1){
+      // перед шпилькой: красная шершавая заливка и сужающие полосы по краям ряда
+      float ed=min(abs(xl+lw*.5),abs(xl-lw*.5)),k=smoothstep(.30,.62,nA.g*.6+nD.r*.35+nC.r*.25)*vOpp.y;
+      alb=mix(alb,vec3(.150,.044,.030)*(.7+.6*nD.a),k*.72);
+      float bar=smoothstep(.16+as,.16-as,abs(fract(s/2.)-.5)*2.)*smoothstep(.62+aa,.62-aa,abs(ed-.30-.32))*min(1.,.32/as);
+      alb=mix(alb,vec3(.40,.39,.36),bar*.75*vOpp.y*smoothstep(.2,.5,nA.g*.7+nD.r*.35));
     }
     // разметка
     float ln_=0.,w=kd==0?.085:.065,per=kd==2?8.:16.;
@@ -326,6 +333,14 @@ void main(){
   E+=hb*(max(vH.y,0.)/bl+.140*(1.-.35*wet))+shotE(p,vec3(0.,1.,0.))*ao;
   vec3 c=alb*E/PI;
   c+=vec3(1.,.96,.86)*mark*hb*.055*mix(1.,.45,wet); // стеклошарики разметки
+  if(uSpotN>0){
+    Lit q;
+    q.d=vec3(0.);
+    q.s=vec3(0.);
+    vec3 nq=normalize(vec3((nD.r-.5)*.10+(nA.r-.5)*.05,1.,(nD.a-.5)*.09*near+(nC.r-.5)*.07)*vec3(mix(1.,.15,pud),1.,mix(1.,.15,pud)));
+    spots(vW,frameAt(D),nq,v,mix(.36,.12,pud),q);
+    c+=(alb*q.d/PI+q.s*.045*wet*road)*ao;
+  }
   // мокрое отражение: плоское, растянутое по вертикали, как на настоящем асфальте
   vec3 r0=vec3(-v.x,v.y,-v.z);
   float F=.022+.978*pow(1.-sat(v.y),5.);

@@ -216,7 +216,7 @@ float beamPattern(vec3 p,out float reach){
   float ec=-.011+.085*smoothstep(.0,.30,a)*smoothstep(.75,.35,a);
   float v=smoothstep(ec+.020,ec-.018,e)*(exp(-sq((e-ec)/.055))+.42*exp(-sq((e-ec)/.20)));
   float lo=v*(exp(-sq((a-.02)/.15))+.50*exp(-sq(a/.52))+.17*exp(-sq(a/1.2)))+.014*exp(-sq(a/.7)-sq(e/.4));
-  float hi=exp(-sq(a/.17)-sq((e-.004)/.055))*2.6+exp(-sq(a/.4)-sq(e/.14))*.35;
+  float hi=exp(-sq(a/.19)-sq((e-.008)/.062))*2.6+exp(-sq(a/.5)-sq((e-.03)/.19))*.62;
   return (lo+hi*uBeamI.y)*uBeamI.x;
 }
 // p — место в пространстве, а не на дороге: свет фар летит прямо и в повороте
@@ -237,8 +237,42 @@ vec3 shotA(vec3 p){
   vec3 q=uShot.xyz-p;
   return uShotC.rgb*(uShot.w*46./(dot(q,q)+uShotC.w));
 }
+// местный свет: лампа на шпильке, навес заправки, маячки. Место — в пространстве: ветви серпантина рядом, а по дороге далеко
+const int SPOTS=6;
+uniform int uSpotN;
+uniform vec4 uSpot[SPOTS]; // место; w — размер светильника
+uniform vec4 uSpotC[SPOTS]; // цвет с силой; w=1 — светит только вниз
+// оси дороги в d метрах от машины
+mat3 frameAt(float d){
+  vec3 R=rd(d,1).xyz,U=rd(d,2).xyz;
+  return mat3(R,U,cross(R,U));
+}
+// сколько света приходит в точку со всех сторон: для дыма, капель и листвы
+vec3 spotA(vec3 w){
+  vec3 c=vec3(0.);
+  for(int i=0;i<uSpotN;i++){
+    vec3 l=uSpot[i].xyz-w;
+    c+=uSpotC[i].rgb/(dot(l,l)+uSpot[i].w);
+  }
+  return c;
+}
+void spots(vec3 w,mat3 F,vec3 n,vec3 v,float rough,inout Lit o){
+  float a2=sq(rough*rough)+1e-4;
+  for(int i=0;i<uSpotN;i++){
+    vec3 l=(uSpot[i].xyz-w)*F;
+    float r2=dot(l,l);
+    vec3 C=uSpotC[i].rgb/(r2+uSpot[i].w);
+    l*=inversesqrt(r2);
+    C*=mix(1.,smoothstep(.0,.8,l.y),uSpotC[i].w);
+    float nl=dot(n,l);
+    o.d+=C*(max(nl,0.)*.93+.07);
+    vec3 h=normalize(l+v);
+    float nh=max(dot(n,h),0.),lh=max(dot(l,h),.05),q=nh*nh*(a2-1.)+1.;
+    o.s+=C*(max(nl,0.)*a2/(PI*q*q)*.25/(lh*lh));
+  }
+}
 vec3 ambient(vec3 n,vec4 A,vec4 B){
-  vec3 up=mix(vec3(.0046,.0051,.0062),vec3(.019,.0137,.0098),B.z),dn=lampCol(B.x)*.105*A.z+vec3(.004);
+  vec3 up=mix(vec3(.0056,.0068,.0094),vec3(.019,.0137,.0098),B.z),dn=lampCol(B.x)*.105*A.z+vec3(.004);
   vec3 a=mix(dn,up,n.y*.5+.5);
   return a+vec3(.62,.44,.235)*A.w*(.75+.35*n.y);
 }

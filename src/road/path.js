@@ -12,6 +12,7 @@ const F32 = [
   ...['L0', 'LW', 'EL', 'ER', 'AL', 'AR', 'WL', 'WR', 'OX', 'GRIP', 'PACE'], // ряды, краевые линии, асфальт, стены, встречная
   ...['BL', 'BR', 'KERB'], // край полотна, за которым начинается земля; высота тротуара
   ...['lamp', 'led', 'fog', 'town', 'wood', 'CITY', 'RYE', 'WATER', 'HILLS'], // настроение и земля вокруг
+  'HAIR', // подход к шпильке и она сама: там цветной асфальт и полосы торможения
 ];
 const U8 = ['M', 'O', 'KIND', 'TL', 'TR'];
 
@@ -229,6 +230,10 @@ export class Path {
     p.RYE[j] = land('field');
     p.WATER[j] = land('bridge');
     p.HILLS[j] = land('touge');
+    if (q.type === 'touge') {
+      p.fog[j] *= lerp(1, 0.45 + 1.5 * sat(0.5 + 0.8 * noise1(s / 85, q.seed + 3)), p.HILLS[j]); // туман лежит клочьями
+      p.HAIR[j] = this.hair(q, s);
+    }
     // стороны: у серпантина склон меняет сторону после каждой шпильки
     let tl = S.tl,
       tr = S.tr;
@@ -244,6 +249,15 @@ export class Path {
     }
     p.TL[j] = tl;
     p.TR[j] = tr;
+  }
+  /** Насколько близко шпилька: 0…1 */
+  hair(q, s) {
+    let k = 0;
+    for (const t of q.turns) {
+      const a = q.s0 + t.s;
+      if (t.tight) k = Math.max(k, smooth(a - 44, a - 40, s) * (1 - smooth(a + t.len - 6, a + t.len, s)));
+    }
+    return k;
   }
   /** На перекрёстке тротуар опускается до мостовой: 0 — опущен, 1 — нет */
   dip(q, s) {

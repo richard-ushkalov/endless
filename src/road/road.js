@@ -1,8 +1,9 @@
 // Дорога целиком: к оси и рядам добавлены туннели, ремонт, путепроводы, заправки и камеры. Всё это бывает только на шоссе.
-import { hash, lerp, noise1, sat } from '../rng.js';
+import { hash, lerp, noise1, sat, smooth } from '../rng.js';
 import { BLOCK, LAMP_P } from './plan.js';
 import { Path } from './path.js';
 import { litter, posts } from './city.js';
+import { decor } from './decor.js';
 
 const WORK_P = 3800; // раз в столько метров попадается ремонт, если есть место
 
@@ -194,6 +195,22 @@ export class Road extends Path {
       if (q.cross?.length)
         for (let i = Math.floor((a - q.cross[0]) / BLOCK) - 1, n = i + 2; i <= n; i++)
           if (i >= -1 && i < q.cross.length) o.push(...litter(q, i).filter(e => e.s >= a && e.s < a + 32));
+      return o;
+    });
+  }
+  /** Просвет в лесу над обрывом, 0…1: оттуда видно город внизу */
+  vista(s) {
+    return this.val('HILLS', s) * smooth(0.02, 0.2, noise1(s / 48, this.seed + 21));
+  }
+  /** Обстановка вне города в клетке номер k по 32 м: { kind, x, y, s, a, k, flip } */
+  decor(k) {
+    return this.once('decor', k, () => {
+      const a = k * 32,
+        o = [];
+      for (const q of new Set([this.on(a), this.on(a + 31)])) {
+        const all = (q.decor ??= decor(this, q));
+        for (const e of all) if (e.s >= a && e.s < a + 32) o.push(e);
+      }
       return o;
     });
   }

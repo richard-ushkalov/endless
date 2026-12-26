@@ -106,7 +106,7 @@ export function present(G, dt) {
       km: (Math.max(0, sc) / 1000).toFixed(1).replace('.', ','),
       time: two(d.getHours()) + ':' + two(d.getMinutes()),
       track: G.radio || 'НОЧНОЙ ЭФИР',
-      hi: G.flashT > 0,
+      hi: G.flashT > 0 || G.far > 0.5,
       check: c.dmg > 40,
     });
   }
@@ -191,7 +191,8 @@ function hero(G, sc, t, wreck, ds) {
     G.kit.cockpit.glass[0].visible = !p.some(q => q.kind === 'front' && q.st === 2);
   }
   const bl = (wreck || c.dmg > 85) && Math.sin(t * 9.4) > 0 ? 1 : 0;
-  const hi = G.flashT > 0 && Math.sin(t * 30) > -0.35 ? 1 : 0,
+  G.far = distant(G, ds);
+  const hi = G.flashT > 0 ? (Math.sin(t * 30) > -0.35 ? 1 : 0) : G.far,
     stop = d.brake > 0.08 || (wreck && c.ctl.brake > 0.3) ? 1 : 0;
   H.lights(1, stop, bl, bl, 1, hi, !wreck && d.gear < 0 ? 1 : 0);
   H.weather(ds, G.rain * (1 - G.und), c.vS);
@@ -219,6 +220,19 @@ function hero(G, sc, t, wreck, ds) {
     -0.004 - Math.asin(clamp(e[7], -1, 1)) * 0.8,
   );
   G.eyeY = damp(G.eyeY, hoodTop(G), 6, 1 / 60);
+}
+/** Дальний включается сам, когда вокруг темно и впереди никого не слепит */
+function distant(G, ds) {
+  const T = G.kit.track,
+    s = G.car.s,
+    dark = !G.car.wreck && T.lampNear(25) < 0.05 && T.tunNear(0) < 0.5 && T.tunNear(40) < 0.5,
+    free = G.tr.all.every(o => {
+      const d = o.s - s;
+      return o.state === 'off' || o.dark || d < 0 || d > (o.dir < 0 ? 150 : 70);
+    });
+  G.farT = dark && free ? (G.cut ? 1 : (G.farT || 0) + ds) : 0;
+  const want = G.farT > 0.5 ? 1 : 0;
+  return G.cut ? want : damp(G.far || 0, want, want ? 9 : 16, ds);
 }
 /** Камера на капоте едет поверх смятого металла, а не под ним */
 const o3 = new Float32Array(3),

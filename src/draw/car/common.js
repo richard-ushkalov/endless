@@ -13,6 +13,7 @@ uniform vec3 uFuel;
 uniform float uPlateY,uTailX,uTailY,uBadge;
 uniform float uSpeed,uDirt,uSpinV,uSeed,uPlate,uLivery,uLiv,uHero,uFwdX,uFwdZ,uHalfL,uBig,uGlassH,uHot;
 uniform vec4 uAx;
+uniform mat4 uFr;
 uniform sampler2D tDecal,tMirL,tMirR;
 uniform vec4 uCrk[3];
 uniform vec4 uNearP[4]; // чужие фары и фонари рядом: место и сила

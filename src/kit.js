@@ -7,7 +7,8 @@ import { Works } from './road/works.js';
 import { Cop } from './traffic/cop.js';
 import { Flares } from './draw/flare.js';
 import { Taxi } from './traffic/taxi.js';
-import { decalAtlas, signAtlas, treeAtlas, treeLine } from './draw/textures.js';
+import { decalAtlas, signAtlas } from './draw/textures.js';
+import { loadPictures } from './draw/pictures.js';
 import { neonAtlas } from './draw/neon.js';
 import { adAtlas } from './draw/ads.js';
 import { World } from './road/world.js';
@@ -23,6 +24,8 @@ import { Shafts } from './draw/shafts.js';
 import { addBags } from './cabin/bag.js';
 import { lampTable } from './draw/lamps.js';
 import { shopTable } from './draw/street.js';
+import { plateAtlas } from './draw/plates.js';
+import { SPOTS, Spots } from './view/spots.js';
 
 export async function makeKit(canvas, seed) {
   const renderer = new THREE.WebGLRenderer({
@@ -61,7 +64,7 @@ export async function makeKit(canvas, seed) {
       };
       console.error('SHADER', gl.getProgramInfoLog(p), '\nVS', log(v), '\nFS', log(f));
     };
-  const models = await loadModels();
+  const [models, pic] = await Promise.all([loadModels(), loadPictures(['flora'])]);
   addBags(models.hero.geo, 18);
   for (const t of ['hero', 'sedan', 'hatch', 'suv', 'old', 'van', 'truck', 'bus']) shapeOf(chassis(t, models[t].meta)); // формы кузовов считаем заранее, чтобы первый удар не дёрнул кадр
   const track = new Track(seed),
@@ -87,6 +90,9 @@ export async function makeKit(canvas, seed) {
     uFlash: F(0),
     uShot: F(new THREE.Vector4(0, 6, 0, 0)),
     uShotC: F(new THREE.Vector4(1, 1, 1, 9)),
+    uSpotN: F(0),
+    uSpot: F(Array.from({ length: SPOTS }, () => new THREE.Vector4())),
+    uSpotC: F(Array.from({ length: SPOTS }, () => new THREE.Vector4())),
     uGas: F(new THREE.Vector4(0, 0, 0, 0)),
     uOver: F(new THREE.Vector2(1e6, 0)),
     uFill: F(0),
@@ -104,15 +110,14 @@ export async function makeKit(canvas, seed) {
       surface: new Surface(track),
       pud: makePuddles(shared.tNoise.value, track),
     };
-  const sign = signAtlas(),
-    tree = treeAtlas();
   kit.world = new World(scene, shared, {
-    sign,
+    sign: signAtlas(),
     neon: neonAtlas(),
     ad: adAtlas(),
-    tree,
-    line: treeLine(tree.canvasSrc),
+    plate: plateAtlas(),
+    pic,
   });
+  kit.spots = new Spots(shared);
   kit.fx = new Fx(scene, shared);
   kit.marks = new Marks(scene, shared);
   kit.shafts = new Shafts(scene, shared);

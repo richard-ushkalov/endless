@@ -11,6 +11,7 @@ import { tunnel } from './parts/tunnel.js';
 import { highway } from './parts/highway.js';
 import { land, houses, forest } from './parts/nature.js';
 import { city } from './parts/city.js';
+import { pass } from './parts/pass.js';
 
 const F = v => ({ value: v });
 
@@ -20,6 +21,7 @@ export class World {
     this.pools = [];
     this.forms = {}; // из чего собрана мелочь: сбитая летит отдельным предметом
     this.base = F(0);
+    this.onc = F(1e4);
     this.cross = shared.uCross;
     this.shops = shared.tShop.value;
     paint(this.shops, tex.ad.mean);
@@ -27,7 +29,16 @@ export class World {
     const prop = (defines, clip = 0) =>
       new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
-        uniforms: { ...sh, tSign: F(tex.sign), tNeon: F(tex.neon), tAd: F(tex.ad.tex), uClipTun: F(clip), uHud: F(0) },
+        uniforms: {
+          ...sh,
+          tSign: F(tex.sign),
+          tNeon: F(tex.neon),
+          tAd: F(tex.ad.tex),
+          tPlate: F(tex.plate),
+          uClipTun: F(clip),
+          uHud: F(0),
+          uOnc: this.onc,
+        },
         vertexShader: propVS,
         fragmentShader: propFS,
         defines,
@@ -43,6 +54,7 @@ export class World {
     highway(this);
     tunnel(this);
     city(this, sh);
+    pass(this);
     houses(this, sh);
     forest(this, sh, tex);
   }
@@ -141,6 +153,23 @@ export class World {
       0,
       per,
     ).userData.thing = 1;
+  }
+  /** Обстановка вне города: b — из чего собрана, per — сколько таких помещается на 32 м */
+  decor(kind, b, per, ahead, behind = 40) {
+    return this.pool(
+      b.geo(),
+      this.mInst,
+      32,
+      ahead,
+      behind,
+      (t, k, j) => {
+        for (const o of t.decor(k))
+          if (o.kind === kind && !j--) return [o.x, o.y, o.s, o.a, o.flip ? -1 : 1, 1, o.k, 30];
+        return null;
+      },
+      0,
+      per,
+    );
   }
   /** Что-то сбили: расставить мелочь заново */
   refresh() {

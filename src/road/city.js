@@ -233,7 +233,7 @@ export function litter(q, i) {
         const lamp = (s / LAMP_P - (side > 0 ? 0.5 : 0) + 1e3) % 1;
         if (Math.min(lamp, 1 - lamp) * LAMP_P < THING[kind].r + 0.5) s += 1.6;
         if (Math.abs(s - stopAt(q, i, side)) < 4) continue;
-        const { r, h: H } = THING[kind];
+        const { r, h: H, hold } = THING[kind];
         o.push({
           kind,
           x: side * L.x,
@@ -241,6 +241,7 @@ export function litter(q, i) {
           s,
           r,
           h: H,
+          hold,
           turn: L.turn ? (side < 0 ? 1 : 3) : 0,
           k: h(2),
           gone: false,
