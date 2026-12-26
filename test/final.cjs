@@ -68,17 +68,28 @@ const ok = (name, good, note = '') => {
   await p.keyboard.press('c');
 
   // держу газ и увожу машину с дороги, пока не разобьюсь
-  let over = '';
-  await p.keyboard.down('ArrowRight');
-  for (let i = 0; i < 90 && !/ещё раз/.test(over); i++) {
-    await wait(300);
-    over = await text();
-    if (i === 12 || i === 40) {
-      await p.keyboard.up(i === 12 ? 'ArrowRight' : 'ArrowLeft');
-      await p.keyboard.down(i === 12 ? 'ArrowLeft' : 'ArrowRight');
+  const wreck = async () => {
+    let over = '';
+    await p.keyboard.down('ArrowRight');
+    for (let i = 0; i < 90 && !/ещё раз/.test(over); i++) {
+      await wait(300);
+      over = await text();
+      if (i === 12 || i === 40) {
+        await p.keyboard.up(i === 12 ? 'ArrowRight' : 'ArrowLeft');
+        await p.keyboard.down(i === 12 ? 'ArrowLeft' : 'ArrowRight');
+      }
     }
+    for (const k of ['ArrowRight', 'ArrowLeft', 'ArrowUp']) await p.keyboard.up(k);
+    return over;
+  };
+  let over = await wreck();
+  if (/^0 /.test(over)) {
+    // компьютер занят, и игра отстала от теста: до шоссе не доехали. Теперь старт точно с ходу
+    await p.keyboard.press('Enter');
+    await p.keyboard.down('ArrowUp');
+    await wait(3000);
+    over = await wreck();
   }
-  for (const k of ['ArrowRight', 'ArrowLeft', 'ArrowUp']) await p.keyboard.up(k);
   ok('авария закончилась итогами', /ещё раз/.test(over), over.slice(0, 110));
   await wait(500);
   await shot('итоги');

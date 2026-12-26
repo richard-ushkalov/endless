@@ -143,7 +143,13 @@ export class Ui {
   over(r) {
     const on = this.on,
       best = this.store.best?.score || 0,
-      made = r.record ? (r.prev ? `новый рекорд, было ${fmt(r.prev)}` : 'первый рекорд') : `рекорд ${fmt(best)}`,
+      made = r.record
+        ? r.prev
+          ? `новый рекорд, было ${fmt(r.prev)}`
+          : 'первый рекорд'
+        : best
+          ? `рекорд ${fmt(best)}`
+          : '',
       facts = [
         ['дистанция', `${km(r.dist)} км за ${clock(r.time)}`],
         ['обогнал', r.taken],

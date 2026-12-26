@@ -522,7 +522,7 @@ export class Game {
         seed: this.seed,
         bust: this.busted,
       };
-    r.record = !prev || r.score > prev.score;
+    r.record = r.score > (prev?.score || 0); // разбился ещё на стоянке — это не рекорд
     if (r.record) {
       r.prev = prev?.score || 0;
       st.save({
