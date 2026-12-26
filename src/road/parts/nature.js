@@ -45,7 +45,8 @@ export function houses(W, sh) {
         s = (k + h(0) * 0.7) * 46,
         d = t.at(s, 'town');
       const type = t.on(s).type;
-      if (type === 'touge' || type === 'field' || type === 'avenue' || (j < 2 && type !== 'hw')) return null;
+      if (type === 'touge' || type === 'field' || type === 'avenue' || type === 'bridge' || (j < 2 && type !== 'hw'))
+        return null;
       if (h(1) > d * (j < 2 ? 0.62 : 0.9) || t.tunnelAt(s) || t.tunnelAt(s + 40) || t.nearBridge(s, 62)) return null;
       const left = j % 2,
         near = j < 2;

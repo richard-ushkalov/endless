@@ -5,6 +5,7 @@ import { damp, lerp, sat } from '../rng.js';
 import { LAMP_P } from '../road/plan.js';
 import { roadside } from './roadside.js';
 
+const dir = new THREE.Vector3();
 const tall = o => o.type === 'suv' || o.type === 'van',
   flash = (o, tr) => o.hl > 0 && Math.sin(tr.t * 26) > -0.2;
 
@@ -99,8 +100,23 @@ function storm(G, ds, rain, po) {
     S2 = sh.uShotC.value,
     eye = G.eye;
   G.ltT -= ds;
-  if (G.ltT < 0) G.ltT = 45 + Math.random() * 70;
-  const lt = G.ltT < 0.42 && rain > 0.5 ? (Math.sin(G.ltT * 71) > -0.2 ? 0.22 * (G.ltT / 0.42) : 0.02) : 0;
+  const wild = sat((G.rain - 1.05) / 0.45); // в ливень и бурю бьёт чаще и ближе
+  if (G.ltT < 0 || G.ltT > 60 - 46 * wild) {
+    G.ltT = lerp(24 + Math.random() * 36, 4 + Math.random() * 10, wild);
+    G.bolt = { a: Math.random() * 6.28, r: Math.random() * 9, near: wild * Math.random() ** 1.5 };
+  }
+  const near = G.bolt.near,
+    // два удара подряд, без частого мигания: оно вредно для глаз
+    b1 = 0.6 - G.ltT,
+    b2 = b1 - 0.17,
+    hit = b1 > 0 ? Math.exp(-b1 * 17) + (b2 > 0 ? 0.7 * Math.exp(-b2 * 11) : 0) : 0,
+    lt = rain > 0.3 ? hit * (0.05 + 0.13 * near) : 0;
+  // разряд виден там, куда смотрит камера: молния за спиной — просто вспышка
+  if (lt > 0 && !G.thn) {
+    dir.set(0, 0, -1).applyQuaternion(G.q);
+    G.bolt.a = Math.atan2(dir.x, -dir.z) + (Math.random() - 0.5) * 1.9;
+  }
+  sh.uBolt.value.set(G.bolt.a, G.bolt.r, wild > 0.05 && rain > 0.3 ? hit * (0.25 + 0.6 * near) : 0, 0);
   G.shotT = Math.max(0, (G.shotT || 0) - ds);
   const sq = 0.36 - G.shotT,
     sI = G.shotT > 0 ? Math.exp(-sq * 40) + (sq > 0.13 ? 0.85 * Math.exp(-(sq - 0.13) * 34) : 0) : 0,
@@ -129,9 +145,9 @@ function storm(G, ds, rain, po) {
   }
   if (pn && G.wit > 0) sh.uFill.value *= 0.5;
   sh.uFlash.value = lt + 0.05 * sI;
-  if (lt > 0.15 && !G.thn) {
+  if (lt > 0.03 && !G.thn) {
     G.thn = true;
-    G.emit('thunder');
+    G.emit('thunder', near);
   }
   if (G.ltT > 1) G.thn = false;
 }

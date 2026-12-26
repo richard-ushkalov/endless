@@ -1,5 +1,6 @@
 // Шейдер земли по сторонам дороги: обочина и трава, скала над серпантином, поле, вода под мостом, улицы города.
 import { VERT, STAND, FRAG } from '../../draw/glsl.js';
+import { SKYLINE } from '../../draw/skyline.js';
 import { ANCHOR } from './road.js';
 
 export const landVS =
@@ -46,6 +47,9 @@ export const landFS =
 in vec3 vP,vN;
 in vec4 vA,vB,vL;
 in float vD,vTop;
+` +
+  SKYLINE +
+  /* glsl */ `
 void main(){
   vec3 n=normalize(vN),v=vV;
   float dist=length(v),s=uS-vP.z,D=-vP.z;
@@ -127,7 +131,7 @@ void main(){
     float F=.02+.98*pow(1.-sat(dot(nn,v)),5.);
     r.y=abs(r.y);
     vec3 e=env(vP,r,rough,vA,vB);
-    if(sea>.01)e+=vB.z*vec3(.050,.034,.020)*smoothstep(.20,.02,r.y); // огни города тянутся по воде
+    if(sea>.01)e+=vB.z*(vec3(.018,.012,.007)*smoothstep(.20,.02,r.y)+skygleam(atan(r.x,-r.z)+uRd.w)*smoothstep(.30,.0,r.y)*2.1); // огни города тянутся по воде
     c+=(e*F+L.s*.05)*wet;
     vec3 h=normalize(bd+v);
     c+=hb*.10*pow(max(dot(nn,h),0.),60.)*wet;

@@ -49,6 +49,7 @@ export class Game {
     this.head = new Head();
     this.tracks = new Tracks(kit);
     this.trample = new Trample(kit.shared);
+    this.wind = { x: 0, z: 0, gust: 0, side: 0 };
     this.exhaust = new Exhaust(kit);
     this.clutter = new Clutter(kit);
     this.ev = {};
@@ -147,6 +148,7 @@ export class Game {
       flashT: 0,
       hornT: 0,
       ltT: 14,
+      bolt: { a: 0, r: 0, near: 0 },
       rain: 0.8,
       sc: 0,
       idle: 0,
@@ -441,7 +443,8 @@ export class Game {
     const pw = Math.min(1, (w[0].wet + w[1].wet) * kw * 0.7);
     this.pud = damp(this.pud, pw, pw > this.pud ? 42 : 9, dt);
     if (pw > 0.6) this.shake = Math.max(this.shake, 0.06 * pw * kw);
-    c.gust = this.state === 'run' ? g : 0;
+    T.windAt(c.s, this.t, c.vS, this.wind);
+    c.gust = this.state === 'run' ? g + this.wind.side : 0;
     const t = sp * this.rain * dry;
     this.spray = damp(this.spray, t, t > this.spray ? 4.5 : 1.0, dt);
     const el = T.val('EL', c.s) - 0.26,

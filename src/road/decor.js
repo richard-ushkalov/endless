@@ -105,7 +105,12 @@ function field(road, q, put) {
   }
 }
 
-const MAKE = { touge, field };
+/** Мост */
+function bridge(road, q, put) {
+  put({ kind: 'river', x: road.wallR(q.s0 - 30) + 1.6, y: 0, s: q.s0 - 30, a: -0.15, k: 0 });
+}
+
+const MAKE = { touge, field, bridge };
 
 /** Предметы участка q, один раз на участок: их клетки по 32 м раздаёт road.decor() */
 export function decor(road, q) {

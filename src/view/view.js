@@ -7,6 +7,7 @@ import { BAG } from '../cabin/bag.js';
 import { PART } from '../draw/assets.js';
 import { aim, CHASE, WITNESS } from './camera.js';
 import { lamps, behind, glints } from './light.js';
+import { leaves } from './leaves.js';
 import { spray } from './spray.js';
 import { shafts } from './shafts.js';
 import { mutual } from './mutual.js';
@@ -44,7 +45,9 @@ export function present(G, dt) {
     tn = T.tunNear(0),
     led = T.ledNear(0),
     fog = T.fogNear(0);
-  G.rain = clamp(T.rainAt(sc), 0.25, 1);
+  G.rain = clamp(T.rainAt(sc), 0.1, 2);
+  T.windAt(sc, t, vs, G.wind);
+  sh.uAir.value.set(G.wind.x, G.wind.z, G.wind.gust, G.rain);
   bridge(G, ds, sc);
   const rain = G.rain * (1 - tn) * (1 - G.und);
   hero(G, sc, t, wreck, ds);
@@ -76,7 +79,8 @@ export function present(G, dt) {
   G.exhaust.draw(G, ds, all, !cabin);
   G.clutter.draw(G, ds);
   shafts(G, all, mode === CHASE || mode === WITNESS, rain, fog);
-  k.fx.update(ds, sc, null, G.vel, rain);
+  k.fx.update(ds, sc, sh.uAir.value, G.vel, rain);
+  leaves(G, ds);
   const rear = behind(G, ds, all, po, Math.min(1, lit + tn));
   glints(G, all, po, cabin);
 

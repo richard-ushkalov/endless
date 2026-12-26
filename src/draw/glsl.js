@@ -285,7 +285,7 @@ vec3 fog(vec3 c,vec3 p,float d,vec4 A,vec4 B){
   float t=exp(-d*C.a*(1.-A.w*.6));
   vec3 f=C.rgb;
   f=mix(f,vec3(.11,.080,.044),A.w*.8);
-  return mix(f,c,t)+uFlash*vec3(.7,.8,1.)*(1.-t);
+  return mix(f,c,t)+uFlash*vec3(.20,.24,.32)*(1.-t);
 }
 `;
 export const FRAG = `

@@ -4,6 +4,7 @@ import { BLOCK, LAMP_P } from './plan.js';
 import { Path } from './path.js';
 import { litter, posts } from './city.js';
 import { decor } from './decor.js';
+import { rainAt, windAt } from './weather.js';
 
 const WORK_P = 3800; // раз в столько метров попадается ремонт, если есть место
 
@@ -230,7 +231,10 @@ export class Road extends Path {
 
   /** Дождь: от мороси до ливня */
   rainAt(s) {
-    const base = 0.72 + 0.42 * noise1(s / 1500, this.seed + 9);
-    return lerp(sat(base), 1, this.val('HILLS', s) * 0.6);
+    return rainAt(this, s);
+  }
+  /** Ветер: { x — вправо, z — назад, gust, side — толчок вбок } */
+  windAt(s, t, v, out) {
+    return windAt(this, s, t, v, out);
   }
 }

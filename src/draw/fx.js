@@ -32,7 +32,7 @@ void main(){
     p.z=uOver.x+(iR.y>.5?5.62:-5.62);
   }
   vec4 A=rd(-p.z,3),Bb=rd(-p.z,4);
-  vec3 a=p,b=p+uRel*(.55+.6*iR.w);
+  vec3 a=p,b=p+uRel*(.55+.6*fract(iR.w*37.))*(1.+.35*max(uAmt-1.,0.));
   vec4 ca=screen(a),cb=screen(b); // дождь падает рядом с камерой и прямо, дорога ему не указ
   vec2 sa=ca.xy/max(ca.w,.05),sb=cb.xy/max(cb.w,.05),d=(sb-sa)*uRes;
   float L=length(d);
@@ -42,7 +42,7 @@ void main(){
   vec4 c=mix(ca,cb,t);
   float w0=.0011*uRes.y/max(c.w,.3),w=max(w0,1.05);
   c.xy+=n*position.x*w/uRes*2.*c.w;
-  if(ca.w<.25||cb.w<.25||iR.w>uAmt*dk||A.w>.5)c=vec4(2.,2.,2.,0.);
+  if(ca.w<.25||cb.w<.25||iR.w>uAmt*.44*dk||A.w>.5)c=vec4(2.,2.,2.,0.);
   gl_Position=c;
   vec3 v=normalize(uCam-p);
   Lit o;
@@ -203,7 +203,7 @@ void main(){
 }`;
 
 export class Fx {
-  constructor(scene, shared, rainN = 1500, N = 1200) {
+  constructor(scene, shared, rainN = 3400, N = 1400) {
     const g = quad(),
       a = new Float32Array(rainN * 4);
     let s = 1;
@@ -366,7 +366,8 @@ export class Fx {
       });
   }
   // z частиц хранится как -s: камера едет, база вычитается при загрузке
-  update(dt, s, cam, vel, rain, sh) {
+  /** air — ветер: x — вправо, y — назад по дороге */
+  update(dt, s, air, vel, rain) {
     const P = this.p,
       A = this.at;
     let n = 0;
@@ -420,9 +421,9 @@ export class Fx {
     this.pm.geometry.instanceCount = n;
     this.pm.visible = n > 0;
     // дождь стоит в мире, коробка едет вместе с камерой
-    const wx = -1.2,
+    const wx = air.x * 0.75 - 0.3,
       wy = -8.6,
-      wz = 0,
+      wz = air.y * 0.75,
       o = this.off,
       B = [17, 8.5, 30];
     o[0] = (o[0] + (wx - vel.x) * dt) % B[0];

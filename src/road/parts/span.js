@@ -31,8 +31,10 @@ function deck(W) {
       [0, 0, CONC],
       [0.07, 0.38, CONC],
       [0.42, 0.4, CONC],
-      [0.46, -0.9, CONC],
-      [-1.4, -2.3, CONC],
+      [0.44, 0.08, CONC],
+      [3.1, 0.05, CONC], // служебный проход, в него заделаны ванты
+      [3.15, -0.9, CONC],
+      [0.6, -2.5, CONC],
     ],
     bar = (x, y, r, d = 1) => [
       [x - r * d, y, STEEL],
@@ -115,14 +117,15 @@ function tower(W) {
   }
   // прожекторы у подножия
   for (const x of [XR + 0.3, XL - 0.3]) for (const z of [-3.4, 3.4]) b.box(x, 0.5, z, 0.5, 0.35, 0.5, DARK);
-  const place = t => (_, k, j) => {
+  const place = (t, k, j) => {
     for (const q of new Set([t.on(k * 400), t.on(k * 400 + 399)])) {
       if (q.type !== 'bridge') continue;
-      for (const s of pylons(q)) if (Math.floor(s / 400) === k && !j--) return [0, 0, s, 0, 1, 1, 0, 0];
+      for (const s of pylons(q))
+        if (Math.floor(s / 400) === k && !j--) return [0, 0, s, 0, 1, 1, hash(q.seed, 620) * 0.99, 0];
     }
     return null;
   };
-  const both = (geo, ahead, behind) => W.pool(geo, W.mInst, 400, ahead, behind, (t, k, j) => place(t)(t, k, j), 0, 2);
+  const both = (geo, ahead, behind) => W.pool(geo, W.mInst, 400, ahead, behind, place, 0, 2);
   both(b.geo(), 1000, 200);
   // веер вант: от верха пилона к краям плиты через 11 м
   const c = new Build(),
@@ -136,7 +139,14 @@ function tower(W) {
         const z = dir * (13 + i * 11.2),
           y = 40 + 46 * (i / (N - 1)) ** 0.8;
         c.tube(V(x, 0.3, z), V(a(y).x, y, dir * 1.2), 0.1, 0.1, CABLE, 5);
-        c.tube(V(x, 0.2, z), V(x + ((a(y).x - x) * 2.6) / y, 2.8, z - (dir * 2.6 * Math.abs(z)) / y), 0.17, 0.15, DARK, 7);
+        c.tube(
+          V(x, 0.2, z),
+          V(x + ((a(y).x - x) * 2.6) / y, 2.8, z - (dir * 2.6 * Math.abs(z)) / y),
+          0.17,
+          0.15,
+          DARK,
+          7,
+        );
       }
   both(c.geo(), 860, 180);
   const sign = new Build();
@@ -160,11 +170,19 @@ function ships(W) {
       b.box(-L * 0.06, h - 0.5, z - s * 0.1, L * 0.7, 0.12, 0.12, [0.3, 0.3, 0.3, 1]);
     }
     for (let i = 0; i < 5; i++)
-      b.box(L * (-0.2 + i * 0.13), h + 0.9 + 1.3 * (i % 2), 0, L * 0.115, 3 + 2.6 * (i % 2), w * 1.7, [
-        [0.12, 0.03, 0.02, 1],
-        [0.02, 0.05, 0.11, 1],
-        [0.03, 0.08, 0.05, 1],
-      ][i % 3]);
+      b.box(
+        L * (-0.2 + i * 0.13),
+        h + 0.9 + 1.3 * (i % 2),
+        0,
+        L * 0.115,
+        3 + 2.6 * (i % 2),
+        w * 1.7,
+        [
+          [0.12, 0.03, 0.02, 1],
+          [0.02, 0.05, 0.11, 1],
+          [0.03, 0.08, 0.05, 1],
+        ][i % 3],
+      );
     const x = -L * 0.36;
     b.box(x, h + 5, 0, 9, 11, w * 1.7, [0.32, 0.32, 0.31, 0]);
     for (let f = 0; f < 4; f++)

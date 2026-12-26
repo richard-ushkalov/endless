@@ -3,6 +3,7 @@
 import { lerp, noise1, sat, smooth } from '../rng.js';
 import { BLOCK, SIDE } from './plan.js';
 import { route } from './route.js';
+import { sky } from './weather.js';
 
 export const PAGE = 512;
 const FIRST = -2; // с какой страницы начинается дорога
@@ -232,6 +233,7 @@ export class Path {
     p.RYE[j] = rye;
     p.WATER[j] = land('bridge');
     p.HILLS[j] = land('touge');
+    p.fog[j] = Math.min(1 / 62, p.fog[j] * lerp(sky(this.seed, s, 'murk'), 1, Math.max(p.HILLS[j], p.WATER[j])));
     if (q.type === 'touge') {
       p.fog[j] *= lerp(1, 0.45 + 1.5 * sat(0.5 + 0.8 * noise1(s / 85, q.seed + 3)), p.HILLS[j]); // туман лежит клочьями
       p.HAIR[j] = this.hair(q, s);

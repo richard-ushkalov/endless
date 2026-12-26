@@ -304,7 +304,19 @@ void main(){
     vec4 a=texture(tNoise,vec2((abs(n.x)>.6?s:vP.x)*2.2,vP.y*.16)),b=texture(tNoise,vec2((abs(n.x)>.6?s:vP.x)*9.,vP.y*.5+.4));
     alb*=.45+.7*a.g+.35*(b.r-.5);
     rough=mix(.8,.4,uWet);
-  } else if(k==32){ // солома: спираль намотки и торчащие стебли
+  } else if(k==34){ // пилон: прожекторы бьют снизу вверх по бетону
+    vec4 a=texture(tNoise,vec2(vP.x+s,vP.y)*.06);
+    alb*=.7+.5*a.g;
+    float y=max(vP.y,0.),w=exp(-y/24.)*1.5+.55*exp(-abs(y-35.)/9.)+.75*exp(-abs(y-68.)/8.)+.5*exp(-abs(y-88.)/6.);
+    em=alb*mix(vec3(.62,.80,1.),vec3(1.,.74,.46),step(.5,vI.y))*w*2.3*step(-1.,vP.y);
+    rough=.6;
+  } else if(k==35){ // ванта: светодиоды гонят по ней волну
+    float w=.42+.58*pow(.5+.5*sin(vP.y*.075-uTime*.9+vP.z*.012),3.);
+    em=mix(vec3(.30,.62,1.),vec3(1.,.55,.24),step(.5,vI.y))*w*exp(-max(vP.y,0.)/70.)*1.5;
+    alb=vec3(.30);
+    rough=.35;
+  } else if(k==36)em=vC.rgb*3.2; // светодиодная нить
+  else if(k==32){ // солома: спираль намотки и торчащие стебли
     vec4 a=texture(tNoise,vec2(s*.9+vP.y*.4,vP.y*1.7)),b=texture(tNoise,vec2(s*4.,vP.y*5.+vP.x*3.));
     alb*=.35+.8*a.g+.5*(b.r-.4);
     n=normalize(n+vec3(b.r-.5,b.g-.5,a.b-.5)*.7);
