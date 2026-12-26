@@ -16,7 +16,7 @@ export class Clip {
       const st = this.canvas.captureStream(60);
       if (snd.ready) {
         const d = snd.ctx.createMediaStreamDestination();
-        snd.mst.connect(d);
+        snd.mx.mst.connect(d);
         for (const t of d.stream.getAudioTracks()) st.addTrack(t);
       }
       const mimeType = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm'].find(m =>

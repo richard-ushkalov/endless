@@ -40,7 +40,7 @@ export class Input {
     addEventListener('pointerup', e => e.button === 2 && drop());
     addEventListener('pointercancel', drop);
     addEventListener('keydown', e => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.target?.type === 'url') return; // пишут адрес, а не рулят
       const a = map[e.code];
       const ui = e.target?.closest?.('button,input,a');
       if (a) {

@@ -68,7 +68,7 @@ const p = V(),
   m = new THREE.Matrix4(),
   dq = new THREE.Quaternion(),
   e = new THREE.Euler(0, 0, 0, 'YXZ'),
-  now = { t: 0, way: 0, going: 0, duck: 0 };
+  now = { t: 0, way: 0, going: 0, duck: 0, foot: 0 };
 
 /** Доля пути к моменту t: разогнался, идёт ровно, подошёл */
 function gone(t) {
@@ -131,7 +131,9 @@ export function outside(G, ds, eye, q, body, asp) {
   if (G.cut || ds <= 0) w.set(0, 0, 0);
   else w.subVectors(eye, old).divideScalar(ds);
   old.copy(eye);
-  Object.assign(now, { t, way, going, duck });
+  const foot = Math.floor(step / Math.PI + 0.3);
+  if (foot > now.foot && going > 0.05) G.emit('step');
+  Object.assign(now, { t, way, going, duck, foot });
   return lerp(66, G.fov ?? 76, smooth(0.6, OUT.walk, t)); // к двери обзор уже такой же, как в салоне
 }
 

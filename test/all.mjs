@@ -57,13 +57,18 @@ const life = [
   'heat',
   'block',
 ];
-const steps = [['физика', ['test/physics.mjs']], ...life.map(n => [`дорога: ${n}`, ['test/life.cjs', n]])];
+const steps = [
+  ['физика', ['test/physics.mjs']],
+  ['мотор', ['test/tools/motor.mjs']],
+  ...life.map(n => [`дорога: ${n}`, ['test/life.cjs', n]]),
+];
 const pictures = [
   ['пиксели из салона', ['test/pixels.cjs', '200', '14000', '690', '0']],
   ['пиксели сзади', ['test/pixels.cjs', '500', '14000', '900', '2']],
 ];
 const live = [
   ['клавиши и меню', ['test/keys.cjs']],
+  ['музыка и звук', ['test/radio.cjs']],
   ['готовый файл', ['test/final.cjs']],
 ];
 const first = [...steps, ...(soft ? [] : pictures)].filter(wanted);

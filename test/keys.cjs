@@ -47,8 +47,7 @@ run(
       const m = await st();
       ok('открылась стоянка, машина заперта', m.state === 'menu' && !m.rpm, `${m.state}, ${m.rpm} об/мин`);
     }
-    await key('ArrowDown');
-    await key('ArrowDown');
+    for (let i = 0; i < 3; i++) await key('ArrowDown');
     await key('Enter');
     await wait(120);
     const page = () => p.evaluate(() => document.querySelector('#ui section')?.dataset.page || '');
@@ -185,11 +184,11 @@ run(
       await wait(120);
       ok('C — камера ' + n, (await st()).cam === n);
     }
-    for (const k of ['KeyF', 'KeyH', 'KeyM', 'KeyM', 'KeyU', 'KeyU']) {
+    for (const k of ['KeyF', 'KeyH', 'KeyM', 'KeyM', 'KeyU', 'KeyU', 'KeyN']) {
       await key(k);
       await wait(90);
     }
-    ok('F H M U без ошибок', errs.length === 0);
+    ok('F H M U N без ошибок', errs.length === 0);
     await key('KeyR');
     await wait(300);
     a = await st();

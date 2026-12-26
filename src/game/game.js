@@ -341,6 +341,9 @@ export class Game {
       if (this.was !== undefined && this.state === 'run') this.emit('lever');
       this.was = c.ctl.gear;
     }
+    const held = c.ctl.hand > 0.5;
+    if (held !== !!this.held && this.state === 'run') this.emit('handbrake', held);
+    this.held = held;
   }
   /** Что чувствует незакреплённая рука: прирост скорости относительно салона, копится до следующего кадра */
   shove(dt) {

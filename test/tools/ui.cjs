@@ -1,7 +1,7 @@
 // Экраны игры на разных размерах окна: node test/tools/ui.cjs ПАПКА [ноутбук|окно|низкое|планшет|телефон|боком] [страницы].
 // Без второго слова — все размеры. Пишет, что вышло за край экрана и что листается.
 const run = require('../run.cjs'),
-  [out, which, pages = 'стоянка,настройки,управление,посадка,заезд,пауза,итоги'] = process.argv.slice(2),
+  [out, which, pages = 'стоянка,настройки,управление,музыка,посадка,заезд,пауза,итоги'] = process.argv.slice(2),
   want = new Set(pages.split(','));
 const SIZE = {
   ноутбук: [1440, 810],
@@ -27,7 +27,7 @@ const look = (name, [w, h]) => {
             if (!e) return `${n}: страниц нет`;
             const bad = [],
               long = e.scrollHeight > e.clientHeight + 1;
-            for (const b of e.querySelectorAll('.r,.tag span,dt,dd,h2,.sc')) {
+            for (const b of e.querySelectorAll('.r,.tag span,dt,dd,h2,.sc,.url')) {
               const q = b.getBoundingClientRect();
               if (q.left < -1 || q.right > innerWidth + 1 || (!long && (q.top < 0 || q.bottom > innerHeight + 1)))
                 bad.push(b.textContent.slice(0, 20));
@@ -45,6 +45,10 @@ const look = (name, [w, h]) => {
       await press('keys');
       await wait(400);
       await shot('управление');
+      await key('Escape');
+      await press('music');
+      await wait(500);
+      await shot('музыка');
       await key('Escape');
       await key('Enter');
       await wait(1500);

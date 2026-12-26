@@ -31,7 +31,7 @@ const canvas = document.getElementById('c'),
     snd = new Audio(store),
     pace = new Pace(kit, G),
     clip = new Clip(canvas, snd, ui);
-  ui.bind(set, store);
+  ui.bind(set, store, snd.radio);
   cues(G, snd, inp);
   /** Клавиши подсистем: код клавиши → что сделать при нажатии и при отпускании. Основные живут ниже, в KEYS */
   const keys = {
@@ -50,12 +50,10 @@ const canvas = document.getElementById('c'),
       ui.menu(G.code);
     },
     go = () => {
-      snd.start();
       ui.hide();
       G.start.go(G);
     },
     again = () => {
-      snd.start();
       ui.hide();
       G.reset(store.seed);
       G.begin();
@@ -69,7 +67,6 @@ const canvas = document.getElementById('c'),
       if (G.state !== 'pause') return;
       G.state = 'run';
       ui.hide();
-      snd.start();
     },
     skip = () => G.start.skip(G),
     road = () => {
@@ -110,17 +107,21 @@ const canvas = document.getElementById('c'),
     Escape: pause,
     KeyR: () => G.state !== 'menu' && again(),
     KeyC: () => (G.cam = (G.cam + 1) % 3),
-    KeyF: () => (G.flashT = 0.55),
+    KeyF: () => {
+      G.flashT = 0.55;
+      snd.foley.relay();
+    },
     KeyL: () => {
       if (G.state !== 'run') return;
       G.lamps = 1 - G.lamps;
-      snd.lever();
+      snd.foley.relay(!!G.lamps);
     },
     KeyH: () => {
       if (G.state !== 'run') return;
       G.hornT = 0.6;
-      snd.horn({ own: true, g: 0.3, dur: 0.5, f: 392 });
+      snd.foley.horn({ own: true, g: 0.3, dur: 0.5 });
     },
+    KeyN: () => ui.toast(`играет ${snd.radio.next()}`),
     KeyM: () => ui.toast(snd.mute(set) ? 'звук выключен' : 'звук включён'),
     KeyU: () => (G.hideHud = !G.hideHud),
     KeyE: () => shift(1),
@@ -217,9 +218,18 @@ const canvas = document.getElementById('c'),
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       pause();
-      snd.ctx?.suspend?.().catch?.(() => {});
-    } else if (snd.ready) snd.ctx.resume?.().catch?.(() => {});
+      snd.sleep(true);
+    } else snd.sleep(false);
   });
+  // свою музыку можно просто бросить в окно
+  addEventListener('dragover', e => e.preventDefault());
+  addEventListener('drop', e => {
+    e.preventDefault();
+    if (e.dataTransfer?.files.length) snd.radio.add(e.dataTransfer.files);
+  });
+  // браузер разрешает звук только из нажатия: любое первое будит стоянку
+  for (const e of ['pointerdown', 'pointerup', 'touchend', 'keydown', 'drop'])
+    addEventListener(e, () => snd.start(), { capture: true });
   await kit.pipe.warm(k => load.at(k));
   snd.open();
   load.done();

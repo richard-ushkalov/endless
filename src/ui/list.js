@@ -1,5 +1,6 @@
 // Список строк, по которому ходят и мышью, и стрелками, и геймпадом, и пальцем. Красная шашка у строки — курсор.
-// Строка: { t, v, key, go } — действие, { id } — ручка из реестра настроек, { head } — подзаголовок, { html } — вставка.
+// Строка: { t, v, key, go } — действие, { id } — ручка из реестра настроек (t — своя подпись), { head } — подзаголовок, { html } — вставка.
+// v может быть функцией: значение перечитывается при каждом show().
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 export const el = h => {
   const t = document.createElement('template');
@@ -21,8 +22,11 @@ export class List {
       else if (r.html) this.node.append(el(r.html));
       else {
         const n = r.id ? this.knob(r) : el(`<button type="button" class="r"${r.a ? ` data-a="${r.a}"` : ''}></button>`);
-        if (!r.id)
-          n.innerHTML = `<span>${esc(r.t)}</span>${r.v ? `<b>${esc(r.v)}</b>` : ''}${r.key ? `<kbd>${r.key}</kbd>` : ''}`;
+        if (!r.id) {
+          const live = typeof r.v === 'function';
+          n.innerHTML = `<span>${esc(r.t)}</span>${r.v ? `<b>${live ? '' : esc(r.v)}</b>` : ''}${r.key ? `<kbd>${r.key}</kbd>` : ''}`;
+          if (live) (r.show = () => (n.querySelector('b').textContent = r.v()))();
+        }
         this.node.append(n);
         this.adopt(n, r);
       }
@@ -45,7 +49,7 @@ export class List {
     const d = this.set.def(r.id),
       slide = d.kind === 'range',
       n = el(
-        `<${slide ? 'label' : 'button type="button"'} class="r${slide ? ' sl' : ''}" data-id="${d.id}"><span>${esc(d.label)}</span><b></b>${slide ? `<input type="range" tabindex="-1" min="${d.min}" max="${d.max}" step="${d.step}" aria-label="${esc(d.label)}">` : ''}</${slide ? 'label' : 'button'}>`,
+        `<${slide ? 'label' : 'button type="button"'} class="r${slide ? ' sl' : ''}" data-id="${d.id}"><span>${esc(r.t ?? d.label)}</span><b></b>${slide ? `<input type="range" tabindex="-1" min="${d.min}" max="${d.max}" step="${d.step}" aria-label="${esc(d.label)}">` : ''}</${slide ? 'label' : 'button'}>`,
       ),
       v = n.querySelector('b'),
       s = n.querySelector('input');
