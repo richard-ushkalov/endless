@@ -126,7 +126,7 @@ function tower(W) {
     return null;
   };
   const both = (geo, ahead, behind) => W.pool(geo, W.mInst, 400, ahead, behind, place, 0, 2);
-  both(b.geo(), 1000, 200);
+  both(b.geo(), 1000, 420); // и позади: в зеркале мост провожает ещё долго
   // веер вант: от верха пилона к краям плиты через 11 м
   const c = new Build(),
     N = 15;
@@ -148,7 +148,7 @@ function tower(W) {
           7,
         );
       }
-  both(c.geo(), 860, 180);
+  both(c.geo(), 860, 420);
   const sign = new Build();
   for (const x of [-1, 1]) sign.tube(V(x, -0.6, -0.06), V(x, 3.4, -0.06), 0.06, 0.06, STEEL, 7);
   sign.box(0, 2.7, 0, 3, 1.5, 0.05, DARK, { col: [1, 1, 1, 29], uv: PLATE.river });

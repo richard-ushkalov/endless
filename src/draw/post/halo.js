@@ -12,7 +12,7 @@ uniform vec3 uCam;
 uniform vec4 uL[${LIGHTS}];
 uniform vec3 uLc[${LIGHTS}];
 uniform int uN;
-uniform float uSig,uAirK;
+uniform float uSig,uAirK,uOwn;
 uniform vec4 uBm;
 uniform vec4 uBi;
 uniform sampler2D tNoise;
@@ -62,9 +62,9 @@ void main(){
     for(int i=0;i<9;i++){
       float k=(float(i)+.5)/9.,t=t0+(Tm-t0)*k*k,dt=(Tm-t0)*2.*k/9.;
       vec3 g=uCam+d*t;
-      s+=beam(g)*dt*(.45+1.1*textureLod(tNoise,vec2(g.x+g.y*2.,g.z)/6.+uDrift.xz*.4,0.).g);
+      s+=beam(g)*dt*(.15+1.5*textureLod(tNoise,vec2(g.x+g.y*2.,g.z)/6.+uDrift.xz*.4,0.).g);
     }
-    c+=vec3(1.,.90,.74)*s*760.*.030;
+    c+=vec3(1.,.90,.74)*s*uOwn;
   }
   o=vec4(c*uSig/(1.+uSig*60.),1.); // в густом тумане свет рассеивается много раз и гаснет, а не заливает кадр
 }`;
@@ -82,6 +82,7 @@ export const haloPass = noise =>
     uN: 0,
     uSig: 0.003,
     uAirK: 0.032, // сколько света фонаря рассеивает воздух
+    uOwn: 9, // и сколько — своих фар: в глаза водителю возвращается малая часть
     uBm: new THREE.Vector4(),
     uBi: new THREE.Vector4(),
   });

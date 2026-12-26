@@ -279,7 +279,7 @@ void solidPass(vec3 n,vec3 v,float dist,bool back){
     float bh=max(dot(nb,normalize(sd+v)),0.);
     c+=sa*m.coat*(.34*pow(bh,190.)+.05*pow(bh,24.));
   }
-  if(m.retro>0.&&own)c+=m.rcol*hb*m.retro*pow(max(dot(bd,v),0.),30.)*.35;
+  if(m.retro>0.&&own)c+=m.rcol*hb*m.retro*retroK(bd,v)*.5;
   if(m.retro>0.&&uShot.w>.001)c+=m.rcol*sa*m.retro*pow(max(dot(sd,v),0.),30.)*.35;
   c=fog(c+m.em,vP,dist,vA,vB);
   outC=vec4(safe(max(c,vec3(0.))),.5+uSpeed/200.);

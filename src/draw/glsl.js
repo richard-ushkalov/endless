@@ -181,6 +181,11 @@ vec3 envLamps(vec3 p,vec3 r,float rough,float on,float led){
     c=farRow*exp(-sq((h.x-xc.x)/sx)-sq(za/sz));
   return lampCol(led)*on*(a+b+c)*30.*(.16*.42)/(sx*sz)*exp(-t*.006);
 }
+// трубка на потолке туннеля: шесть метров — одна. Какая-то перегорела, какие-то закоптились
+float tubeOn(float s,vec3 p){
+  float h=hash1(floor(s/6.)*1.7+step(tube(p)>.5?uTube.x:.8,p.x)*31.);
+  return h<.05?.015:h<.18?.42:.85+.3*fract(h*17.);
+}
 // окружение для отражений: небо, фонари, тёмный край с огнями, мокрая дорога снизу, потолок туннеля
 vec3 env(vec3 p,vec3 r,float rough,vec4 A,vec4 B){
   vec3 c;
@@ -213,8 +218,9 @@ vec3 env(vec3 p,vec3 r,float rough,vec4 A,vec4 B){
     if(ty<tx){
       float x=p.x+r.x*ty,z=uS-(p.z+r.z*ty);
       float ws=rough*rough*max(ty,0.)+.10;
-      w=vec3(.05,.036,.02)+vec3(1.,.72,.40)*4.2*(exp(-sq((x-T.z)/ws))
-        +exp(-sq((x-T.w)/ws)))*(.10/ws)*mix(smoothstep(.12,.18,abs(fract(z/6.)-.5)),.7,sat(rough*2.));
+      w=vec3(.05,.036,.02)+vec3(1.,.72,.40)*9.8*(exp(-sq((x-T.z)/ws))
+        +exp(-sq((x-T.w)/ws)))*(.10/ws)*mix(smoothstep(.18,.12,abs(fract(z/6.)-.5)),.3,sat(rough*2.))
+        *tubeOn(z,vec3(x,p.yz));
     } else{
       float y=p.y+r.y*tx;
       w=vec3(.16,.115,.062)*smoothstep(-.2,2.8,y);
@@ -244,6 +250,11 @@ float beamPattern(vec3 p,out float reach){
   float uneven=.72+.56*texture(tNoise,vec2(a*.62+.31,e*3.1+.17)).g;
   uneven*=1.-.42*uBeamI.w*exp(-sq(a*f/.40)-f*.16);
   return (lo*uneven+hi*uBeamI.y)*uBeamI.x;
+}
+// катафот шлёт свет туда, откуда он пришёл, в конус около градуса. Издали глаз почти там же, где фара, а в семи метрах
+// уже в стороне: поэтому знаки горят одинаково со ста метров и с двадцати, а корма вплотную не слепит. l — к фаре, v — к глазу
+float retroK(vec3 l,vec3 v){
+  return .04+.96/(1.+(1.-dot(l,v))*4000.);
 }
 // p — место в пространстве, а не на дороге: свет фар летит прямо и в повороте
 vec3 beamE(vec3 p){

@@ -7,8 +7,10 @@ const RUNS = 3;
 export class Lessons {
   reset() {
     this.done = 0; // сколько раз уже брал шашку в этом заезде
-    this.t = 0; // сколько секунд показана нынешняя подсказка
-    this.now = '';
+    this.away = 0; // сколько секунд едет прочь от рекорда
+  }
+  step(G, dt) {
+    this.away = G.state === 'run' && G.face < 0 && G.car.sdot < -6 ? this.away + dt : 0;
   }
   /** Что сказать прямо сейчас */
   line(G) {
@@ -16,6 +18,7 @@ export class Lessons {
       touch = G.touch; // чем рулят пальцы: tilt, tap или ''
     if (G.start.phase === 'walk' || (G.start.phase === 'in' && G.start.t < 1.2))
       return touch ? 'коснись — сразу за руль' : 'Enter — сразу за руль';
+    if (this.away > 3 && this.away < 9) return 'рекорд в другой стороне';
     if (G.state !== 'run' || G.store.d.runs >= RUNS) return '';
     if (c.s < 0 && beyond(c.x)) {
       if (touch && G.time < 5)

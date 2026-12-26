@@ -257,7 +257,26 @@ export class Pipeline {
   }
   /** Смаз за выдержку и ореолы поверх: скорость пикселей → самая быстрая рядом → сборка */
   smooth(f, inv, R3) {
-    const { vel, row, near, gather } = this.motion,
+    if (f.tau > 0) this.speeds(f, inv, R3);
+    else {
+      // смаз выключен или игра на паузе: скорости нулевые, остаётся только добавить свет в дымке
+      this.r.setRenderTarget(this.ngb);
+      this.r.clear(true, false, false);
+    }
+    const g = this.motion.gather.u;
+    g.tCol.value = this.out.texture;
+    g.tDepth.value = this.out.depthTexture;
+    g.tHalo.value = this.hal.texture;
+    g.tVel.value = this.vel.texture;
+    g.tMax.value = this.ngb.texture;
+    g.uInvP.value.copy(inv);
+    g.uFrame.value = this.frame % 64;
+    g.uRes.value.set(this.w, this.h);
+    this.pass(this.motion.gather, this.scn);
+  }
+  /** Скорость каждого пикселя за выдержку и самая быстрая рядом с ним */
+  speeds(f, inv, R3) {
+    const { vel, row, near } = this.motion,
       u = vel.u,
       w = f.omega,
       a = w.length() * f.tau;
@@ -281,16 +300,6 @@ export class Pipeline {
     this.pass(row, this.cel);
     near.u.t.value = this.cel.texture;
     this.pass(near, this.ngb);
-    const g = gather.u;
-    g.tCol.value = this.out.texture;
-    g.tDepth.value = this.out.depthTexture;
-    g.tHalo.value = this.hal.texture;
-    g.tVel.value = this.vel.texture;
-    g.tMax.value = this.ngb.texture;
-    g.uInvP.value.copy(inv);
-    g.uFrame.value = this.frame % 64;
-    g.uRes.value.set(this.w, this.h);
-    this.pass(gather, this.scn);
   }
   view(cam, target, mirror, cheap) {
     // один вид на мир

@@ -229,7 +229,11 @@ void main(){
     alb=mix(alb,vec3(.045,.04,.034),smoothstep(1.7,.2,y+a.r*.9));
     float str2=smoothstep(.45,.95,texture(tNoise,vec2(s*.35,y*.05)).r);
     alb*=1.-.40*str2;
-    rough=.42;
+    // местами из стыка под потолком сочится вода: бетон под ней тёмный и блестит
+    float lk=smoothstep(.56,.72,texture(tNoise,vec2(s*.0117,.37)).b)
+      *smoothstep(.38,.62,texture(tNoise,vec2(s*.31+.09*a.g,y*.030+.2)).g+.16*(1.-y*.2));
+    alb*=1.-.66*lk;
+    rough=mix(.42,.15,lk);
     float cab=smoothstep(.05,.03,abs(abs(y-4.35)-.10));
     alb*=1.-.75*cab;
     tunK=mix(.42,1.75,smoothstep(0.,5.1,y))*(1.+.30*cos(s*1.0472)*smoothstep(1.,4.8,y));
@@ -238,10 +242,10 @@ void main(){
     alb=mix(alb,vec3(.10,.20,.12),dr);
     alb*=1.-.6*dr*(smoothstep(.05,.02,abs(ds-.57))+smoothstep(.05,.02,abs(y-2.2)));
     em=vec3(.04,1.,.36)*1.5*step(ds,.42)*step(abs(y-2.62),.15)*(1.-.7*step(abs(abs(ds-.12)-.05),.02));
-    em+=vec3(1.,.72,.4)*.0;
   } else if(k==7){
     float w=smoothstep(.12,.18,abs(fract(s/6.)-.5));
-    em=vec3(1.,.72,.40)*14.*(1.-w)+vec3(.1,.07,.04);
+    float to=tubeOn(s,vP);
+    em=mix(vec3(1.,.60,.27),vec3(1.,.72,.40),smoothstep(.2,.9,to))*14.*to*(1.-w)+vec3(.1,.07,.04);
   } else if(k==8){ em=vec3(1.,.04,.02)*22.*step(.5,fract(uTime*.55+vI.y)); } else if(k==9){
     vec3 t=texture(tSign,vUv).rgb;
     em=t*3.2;
@@ -313,7 +317,7 @@ void main(){
     vec4 a=texture(tNoise,vec2(vP.x+s,vP.y)*.06);
     alb*=.7+.5*a.g;
     float y=max(vP.y,0.),w=exp(-y/24.)*1.5+.55*exp(-abs(y-35.)/9.)+.75*exp(-abs(y-68.)/8.)+.5*exp(-abs(y-88.)/6.);
-    em=alb*mix(vec3(.62,.80,1.),vec3(1.,.74,.46),step(.5,vI.y))*w*1.7*step(-1.,vP.y);
+    em=alb*mix(vec3(.62,.80,1.),vec3(1.,.74,.46),step(.5,vI.y))*w*1.1*step(-1.,vP.y);
     rough=.6;
   } else if(k==35){ // ванта: светодиоды гонят по ней волну
     float w=.42+.58*pow(.5+.5*sin(vP.y*.075-uTime*.9+vP.z*.012),3.);
@@ -366,7 +370,7 @@ void main(){
   if(metal>.4||rough<.45)c+=env(vP,reflect(-v,n),rough,vA,vB)*mix(vec3(.04+.3*pow(1.-sat(dot(n,v)),5.)),alb,metal);
   if(retro>0.){
     vec3 sq=normalize(uShot.xyz-vP);
-    c+=rc*retro*.4*(hb*step(0.,dot(n,bd))+shotA(vP)*pow(max(dot(sq,v),0.),40.)*step(0.,dot(n,sq)));
+    c+=rc*retro*.4*(hb*retroK(bd,v)*1.3*step(0.,dot(n,bd))+shotA(vP)*pow(max(dot(sq,v),0.),40.)*step(0.,dot(n,sq)));
   }
   c+=em;
   outC=vec4(safe(fog(c,vP,dist,vA,vB)),.5);

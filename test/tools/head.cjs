@@ -72,7 +72,8 @@ run(async p => {
             n = 0;
           }
           if (calm) {
-            inp.thr = G.car.vS < vmax ? 0.7 : 0;
+            // живой водитель держит педаль, а не включает и выключает газ: иначе голова кивает от самой проверки
+            inp.thr = Math.max(0, Math.min(1, 0.25 + (vmax - G.car.vS) * 0.12));
             inp.steer = (-1.8 - G.car.x) * 0.06 - G.car.psi * G.car.vS * 0.03;
           } else bot(inp);
           G.update(1 / 60, inp);

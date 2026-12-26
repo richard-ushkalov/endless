@@ -268,14 +268,15 @@ function hero(G, sc, t, wreck, ds) {
   );
   G.eyeY = damp(G.eyeY, hoodTop(G), 6, 1 / 60);
 }
-/** Дальний включается сам, когда вокруг темно и впереди никого не слепит */
+/** Дальний включается сам, когда вокруг темно, впереди никого не слепит и воздух чист: в тумане он бьёт в глаза самому водителю */
 function distant(G, ds) {
   const T = G.kit.track,
     s = G.car.s,
-    dark = !G.car.wreck && T.lampNear(25) < 0.05 && T.tunNear(0) < 0.5 && T.tunNear(40) < 0.5,
+    dark =
+      !G.car.wreck && T.lampNear(25) < 0.05 && T.tunNear(0) < 0.5 && T.tunNear(40) < 0.5 && T.fogNear(30) < 1 / 190,
     free = G.tr.all.every(o => {
       const d = o.s - s;
-      return o.state === 'off' || o.dark || d < 0 || d > (o.dir < 0 ? 150 : 70);
+      return o.state === 'off' || o.dark || d < 0 || d > (o.dir < 0 ? 170 : 125);
     });
   G.farT = dark && free && G.lamps ? (G.cut ? 1 : (G.farT || 0) + ds) : 0;
   const want = G.farT > 0.5 ? 1 : 0;
