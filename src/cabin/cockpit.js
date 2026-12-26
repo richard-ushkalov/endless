@@ -6,6 +6,7 @@ import { glFS, glVS } from './glass.js';
 import { armVS, BONES, inFS, inVS } from './inside.js';
 import { Hands } from '../arms/hands.js';
 import { lampsInside, slots } from './windows.js';
+import { aimPanes, Live, PANES } from './live.js';
 import { clamp } from '../rng.js';
 
 const V3 = THREE.Vector3,
@@ -45,7 +46,7 @@ export class Cockpit {
     this.carInv = new M4();
     this.screen = new Screens();
     this.hands = new Hands(models.arm.meta, me);
-    this.pend = { a: 0, b: 0, va: 0, vb: 0, tw: 0 };
+    this.pend = { a: 0, b: 0, va: 0, vb: 0, tw: 0.4, wt: 0, r: 0 };
     this.wipe = 0;
     this.u = {
       uCar: F(this.car),
@@ -80,10 +81,18 @@ export class Cockpit {
       uTunE: F(0),
       uLampA: v4(),
       uLampB: v4(),
-      uRear: v4(),
-      uRearC: F(new V3()),
     };
+    this.live = new Live();
     Object.assign(this.u, { uLs: F(slots()), uLn: F(0), uUpC: F(new V3(0, 1, 0)) });
+    Object.assign(this.u, {
+      uLiveN: F(0),
+      uLive: F(this.live.at),
+      uLiveC: F(this.live.color),
+      uPane: F(PANES.map(() => new THREE.Vector2(0.5, 0.5))),
+      uCabinAmbient: F(1),
+      uDial: F(0.12),
+      uLensK: F(new THREE.Vector2(0.4, 0.8)),
+    });
     this.g = {
       uRain: F(1),
       uWind: F(0),
@@ -141,7 +150,13 @@ export class Cockpit {
     this.screen.show(o);
   }
 
-  /** o: car, wreck, head, rpm, kmh, rain, v, bag, lampA, lampB, rear, jolt */
+  /** Перед отрисовкой: где на экране участки стёкол, через которые светит улица */
+  aim(cam) {
+    aimPanes(cam, this.car, this.u.uPane.value);
+    const f = 0.5 / Math.tan((cam.fov * Math.PI) / 360);
+    this.u.uLensK.value.set(f / cam.aspect, f);
+  }
+  /** o: car, wreck, head, rpm, kmh, rain, v, bag, lampA, lampB, jolt */
   update(dt, o) {
     const u = this.u,
       g = this.g,
@@ -155,11 +170,7 @@ export class Cockpit {
         ? lampsInside(this.carInv, sh.uS.value, sh.uOver.value, sh.uFork.value, sh.uDeck.value, u.uLs.value)
         : 0;
     u.uUpC.value.set(0, 1, 0).transformDirection(this.carInv);
-    if (o.rear) {
-      const r = o.rear;
-      u.uRear.value.set(r.x, r.y, r.z, 1).applyMatrix4(this.carInv).setW(r.w);
-      u.uRearC.value.set(r.r, r.g, r.b);
-    }
+    u.uLiveN.value = this.live.n;
     this.hands.step(dt, {
       wheel: d.wheel,
       hand: d.hand,
@@ -195,22 +206,27 @@ export class Cockpit {
       b.x.visible = o.bag >= 0;
       if (o.bag >= 0) bagMatrix(i, o.bag, b.o.value, b.s.value);
     });
-    this.swing(dt, o.wreck ? 0 : c.ax, o.wreck ? 0 : c.ay);
+    this.swing(dt, o.wreck ? 0 : c.ax, o.wreck ? 0 : c.ay, o.wreck ? 0 : c.r || 0);
   }
-  /** Шашка на нитке под зеркалом: маятник от ускорений кузова */
-  swing(dt, ax, ay) {
+  /** Шашка на нитке под зеркалом: маятник от ускорений кузова. Вокруг нитки её крутит то же, что качает */
+  swing(dt, ax, ay, r) {
     const p = this.pend,
       k = 9.8 / 0.125;
     p.va += (-Math.sin(p.a) * k - (ay / 0.125) * Math.cos(p.a) - p.va * 1.1) * dt;
     p.a = clamp(p.a + p.va * dt, -1.2, 1.2);
     p.vb += (-Math.sin(p.b) * k + (ax / 0.125) * Math.cos(p.b) - p.vb * 1.1) * dt;
     p.b = clamp(p.b + p.vb * dt, -0.9, 0.9);
-    p.tw += dt * (0.25 + p.va * 0.1);
+    // машина повернула, а шашка по инерции осталась как была; круговое качание её раскручивает, нитка возвращает
+    if (dt > 0) p.wt -= clamp(r - p.r, -0.6, 0.6) * 0.8;
+    p.r = r;
+    p.wt += (-(p.tw - 0.4) * 1.9 - p.wt * 0.22 + (p.a * p.vb - p.b * p.va) * 9 + (ax * 0.7 + ay) * 0.05) * dt;
+    p.wt = clamp(p.wt, -9, 9);
+    p.tw += p.wt * dt;
     this.obj.value
       .makeTranslation(0, 1.205, -0.325)
       .multiply(new M4().makeRotationZ(p.a))
       .multiply(new M4().makeRotationX(p.b))
       .multiply(new M4().makeTranslation(0, -0.105, 0))
-      .multiply(new M4().makeRotationY(0.35 + 0.5 * Math.sin(p.tw)));
+      .multiply(new M4().makeRotationY(p.tw));
   }
 }

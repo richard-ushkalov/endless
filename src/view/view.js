@@ -7,7 +7,7 @@ import { FORK } from '../road/fork.js';
 import { BAG } from '../cabin/bag.js';
 import { PART } from '../draw/assets.js';
 import { aim, CHASE, HOOD, WITNESS } from './camera.js';
-import { lamps, behind, glints } from './light.js';
+import { lamps, near, glints } from './light.js';
 import { leaves } from './leaves.js';
 import { spray } from './spray.js';
 import { shafts } from './shafts.js';
@@ -95,7 +95,7 @@ export function present(G, dt) {
   shafts(G, all, mode === CHASE || mode === WITNESS, rain, fog);
   k.fx.update(ds, sc, sh.uAir.value, G.vel, rain);
   leaves(G, ds);
-  const rear = behind(G, ds, all, po, Math.min(1, lit + tn));
+  if (cabin) near(G, all, Math.min(1, lit + tn));
   glints(G, all, po, cabin);
 
   // салон
@@ -113,7 +113,6 @@ export function present(G, dt) {
     bag: G.bag,
     lampA: G.lampA,
     lampB: G.lampB,
-    rear: rear.k ? { ...rear, w: 1 } : rear,
   });
   G.jolt.set(0, 0, 0);
   if ((G.scrT = (G.scrT || 0) - dt) <= 0) {

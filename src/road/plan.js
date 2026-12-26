@@ -119,15 +119,19 @@ export const SHAPE = {
 
 /** Настроение: доля горящих фонарей, холодный ли у них свет, туман на метр, зарево города, густота леса */
 export const MOOD = {
-  city: { lamp: 1, led: 0, fog: 1 / 420, town: 1, wood: 0.15 },
-  led: { lamp: 1, led: 1, fog: 1 / 520, town: 0.8, wood: 0.2 },
+  city: { lamp: 1, led: 0, fog: 1 / 640, town: 1, wood: 0.15 },
+  led: { lamp: 1, led: 1, fog: 1 / 760, town: 0.8, wood: 0.2 },
   forest: { lamp: 0, led: 0, fog: 1 / 300, town: 0, wood: 1 },
   mist: { lamp: 1, led: 0, fog: 1 / 105, town: 0.2, wood: 0.8 },
   half: { lamp: 0.55, led: 0, fog: 1 / 340, town: 0.35, wood: 0.7 },
-  avenue: { lamp: 1, led: 0.25, fog: 1 / 360, town: 1, wood: 0 },
+  avenue: { lamp: 1, led: 0.25, fog: 1 / 520, town: 1, wood: 0 },
   touge: { lamp: 0, led: 0, fog: 1 / 260, town: 0.03, wood: 1 },
   field: { lamp: 0, led: 0, fog: 1 / 480, town: 0.05, wood: 0 },
-  bridge: { lamp: 1, led: 1, fog: 1 / 560, town: 1, wood: 0 },
-  fork: { lamp: 1, led: 1, fog: 1 / 430, town: 0.3, wood: 0.45 },
-  ramp: { lamp: 0, led: 1, fog: 1 / 430, town: 0.2, wood: 0.8 },
+  bridge: { lamp: 1, led: 1, fog: 1 / 700, town: 1, wood: 0 },
+  fork: { lamp: 1, led: 1, fog: 1 / 620, town: 0.3, wood: 0.45 },
+  ramp: { lamp: 0, led: 1, fog: 1 / 620, town: 0.2, wood: 0.8 },
 };
+
+/** Как светится сам воздух: вдали от города, над городом и под фонарями. Считают двое: дымку вдоль дороги — track.js,
+    дымку рядом — glsl.js. Заметно темнее асфальта под фонарём: иначе ночь серая, а фонари и небо почти одной яркости */
+export const AIR = { dark: [0.0012, 0.0014, 0.0018], town: [0.0032, 0.0023, 0.0017], lamp: 0.0026 };

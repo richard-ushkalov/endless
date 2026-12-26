@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { lerp } from '../rng.js';
 import { PAGE, BANDS } from './path.js';
+import { AIR } from './plan.js';
 import { Road } from './road.js';
 
 export const RN = 1280; // сколько метров дороги видят шейдеры
@@ -22,9 +23,7 @@ const ROW = {
 const ROWS = 11,
   NB = BANDS.length,
   LAND = RN / 4 + 1;
-const HZ0 = [0.003, 0.0034, 0.0042],
-  HZ1 = [0.0135, 0.0096, 0.0066],
-  SOD = [1, 0.55, 0.205],
+const SOD = [1, 0.55, 0.205],
   LED = [0.74 * 0.92, 0.9 * 0.92, 0.92]; // те же цвета, что fogCol и lampCol в glsl.js
 /** Из чего состоит дорога: этим обмениваются ветви развилки */
 const STATE = [
@@ -196,8 +195,8 @@ export class Track extends Road {
           led = d[o + i * 4],
           fg = d[o + i * 4 + 1],
           town = d[o + i * 4 + 2],
-          L = lamp * 0.007 * (1 + fg * 60);
-        for (let k = 0; k < 3; k++) c[k] = lerp(HZ0[k], HZ1[k], town) + lerp(SOD[k], LED[k], led) * L;
+          L = lamp * AIR.lamp * (1 + fg * 60);
+        for (let k = 0; k < 3; k++) c[k] = lerp(AIR.dark[k], AIR.town[k], town) + lerp(SOD[k], LED[k], led) * L;
         return fg;
       };
     const fill = (i, n, v) => {

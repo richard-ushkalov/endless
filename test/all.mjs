@@ -42,7 +42,21 @@ async function batch(jobs) {
   return failed;
 }
 
-const life = ['nohelp', 'menu', 'works', 'same', 'stop', 'ghost', 'reverse', 'cop', 'tap', 'escape', 'heat', 'block'];
+const life = [
+  'nohelp',
+  'menu',
+  'works',
+  'same',
+  'stop',
+  'ghost',
+  'reverse',
+  'fork',
+  'cop',
+  'tap',
+  'escape',
+  'heat',
+  'block',
+];
 const steps = [['физика', ['test/physics.mjs']], ...life.map(n => [`дорога: ${n}`, ['test/life.cjs', n]])];
 const pictures = [
   ['пиксели из салона', ['test/pixels.cjs', '200', '14000', '690', '0']],

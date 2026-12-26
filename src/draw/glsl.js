@@ -1,5 +1,6 @@
 // Общие куски GLSL: изгиб дороги, фонари, фары, небо, туман.
 import { LAMPX } from '../road/fork.js';
+import { AIR } from '../road/plan.js';
 import { STREET } from './street.js';
 
 const ROAD = /* glsl */ `
@@ -93,8 +94,8 @@ float brg(vec3 p,float lz){
 
 vec3 sky(vec3 d,float town){
   float h=max(d.y,0.);
-  vec3 hor=mix(vec3(.0030,.0034,.0042),vec3(.0215,.0145,.0095),town),
-    zen=mix(vec3(.0011,.0013,.0017),vec3(.0056,.0047,.0045),town);
+  vec3 hor=mix(vec3(.0013,.0015,.0019),vec3(.0052,.0036,.0026),town),
+    zen=mix(vec3(.0006,.0007,.0009),vec3(.0015,.0013,.0013),town);
   vec3 c=mix(zen,hor,exp(-h*4.2));
   float ch=cos(uRd.w),sh=sin(uRd.w);
   vec2 q=vec2(d.x*ch-d.z*sh,d.x*sh+d.z*ch)/(d.y+.16);
@@ -290,12 +291,12 @@ void spots(vec3 w,mat3 F,vec3 n,vec3 v,float rough,inout Lit o){
   }
 }
 vec3 ambient(vec3 n,vec4 A,vec4 B){
-  vec3 up=mix(vec3(.0056,.0068,.0094),vec3(.019,.0137,.0098),B.z),dn=lampCol(B.x)*.105*A.z+vec3(.004);
+  vec3 up=mix(vec3(.0036,.0044,.0060),vec3(.0085,.0063,.0048),B.z),dn=lampCol(B.x)*.105*A.z+vec3(.004);
   vec3 a=mix(dn,up,n.y*.5+.5);
   return a+vec3(.62,.44,.235)*A.w*(.75+.35*n.y);
 }
 vec3 fogCol(vec4 A,vec4 B){
-  return mix(vec3(.0030,.0034,.0042),vec3(.0135,.0096,.0066),B.z)+lampCol(B.x)*.0070*A.z*(1.+B.y*60.);
+  return mix(vec3(${AIR.dark}),vec3(${AIR.town}),B.z)+lampCol(B.x)*${AIR.lamp}*A.z*(1.+B.y*60.);
 }
 // d — расстояние до камеры; цвет и плотность дымки накоплены вдоль дороги от камеры до места
 vec3 fog(vec3 c,vec3 p,float d,vec4 A,vec4 B){

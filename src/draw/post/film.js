@@ -1,0 +1,156 @@
+// Последний проход — камера на груди водителя: линза, матрица, сжатие видео и надписи. Единственное место, где линейный
+// свет переводится в цвет экрана.
+import * as THREE from 'three';
+import { Pass, HASH, LUMA } from './pass.js';
+
+const filmFS = /* glsl */ `
+uniform sampler2D t,tB,tL1,tL2,tW,tOpt,tExp,tOsd,tNoise;
+uniform vec2 uRes;
+uniform float uAsp,uA,uTime,uFrame,uCA,uBloom,uVeil,uSharp,uDead,uOsd,uLens,uFade,uDrops;
+uniform float uBlackLift,uBlockStrength,uGrain,uChroma;
+uniform vec4 uShake;
+uniform vec3 uTint;
+${HASH}
+${LUMA}
+vec2 fish(vec2 q,float k){
+  float R=length(vec2(uAsp,1.));
+  float r=length(q)/R;
+  float f=tan(min(r*k,1.5)*uA)/max(r*tan(uA),1e-4);
+  return .5+.5*q*f/vec2(uAsp,1.);
+}
+// кривая камеры. У матрицы цвета смешиваются: очень яркий красный стоп в середине становится белым
+vec3 curve(vec3 x){
+  x=max(x,vec3(0.));
+  float hi=max(max(x.r,x.g),x.b);
+  x=mix(x,vec3(hi),.24*smoothstep(3.,40.,hi));
+  return clamp((x*(2.43*x+.04))/(x*(2.36*x+.62)+.15),0.,1.);
+}
+// капли на объективе наружной камеры: не в фокусе, живут несколько секунд, ветер сгоняет их к краю
+vec4 lensDrop(vec2 q){
+  vec4 o=vec4(0.);
+  const float C=.62;
+  vec2 w=q/C,g0=floor(w)-step(fract(w),vec2(.5));
+  for(int y=0;y<=1;y++)for(int x=0;x<=1;x++){
+    vec2 g=g0+vec2(x,y);
+    float h=hash(g+53.7),tt=uTime/(5.+7.*h)+h*17.,id=floor(tt),k=fract(tt),a=hash(g*1.3+id*7.1+41.);
+    if(a>uDrops*.74)continue;
+    float b=hash(g*2.1+id*3.3+45.),e=hash(g*.7+id*5.9+49.);
+    vec2 c=(g+.5+(vec2(b,e)-.5)*.78)*C;
+    float R=length(c);
+    if(R<.74)continue;
+    c+=c/R*pow(max(k-.55,0.)*2.2,2.)*.11-vec2(0.,.04*k);
+    float r=(.040+.150*b*b*b+.040*e)*smoothstep(0.,.015,k)*(1.-.35*k);
+    vec2 d=(q-c)*vec2(1.+.14*sin(e*30.),1.)/r;
+    float l=length(d);
+    l*=1.+.07*sin(atan(d.y,d.x)*3.+e*20.);
+    if(l<1.){
+      float z=smoothstep(1.,.52,l)*smoothstep(1.,.84,k);
+      if(z>o.z)o=vec4(d,z,r);
+    }
+  }
+  return o;
+}
+void main(){
+  vec2 u=vQ;
+  float ln=(1.-u.y);
+  u.x+=uShake.x*(ln-.5)+uShake.z*sin(ln*21.+uTime*55.)*.0045;
+  u.y+=uShake.y*(ln-.5)*.6+uShake.z*sin(ln*13.+uTime*41.)*.003;
+  if(uDead>0.){
+    float b=floor(u.y*36.),n=hash(vec2(b,floor(uTime*17.)));
+    u.x+=(n-.5)*.09*step(1.-uDead*.55,hash(vec2(b*1.7,floor(uTime*11.))));
+  }
+  vec2 q=(u*2.-1.)*vec2(uAsp,1.);
+  float rr=length(q)/length(vec2(uAsp,1.));
+  vec2 c0=fish(q,1.);
+  float ca=uCA*(.25+rr*rr*1.6);
+  vec2 cr=fish(q*(1.+ca),1.),cb=fish(q*(1.-ca),1.);
+  vec3 c=vec3(texture(t,cr).r,texture(t,c0).g,texture(t,cb).b);
+  vec3 l1=texture(tL1,c0).rgb,l2=texture(tL2,c0).rgb,b=texture(tB,c0).rgb*.21,wide=texture(tW,c0).rgb*.30;
+  vec3 E=texture(tExp,vec2(.5)).rgb;
+  float ex=E.r;
+  c+=clamp((c-l1)*uSharp,-c*.22,c*.5+.004)*smoothstep(3.,.4,luma(c)*ex); // цифровая резкость
+  c=max(c,vec3(0.));
+  if(uDrops>.01){
+    vec4 D=lensDrop(q);
+    if(D.z>0.){
+      float dl=length(D.xy);
+      vec2 du=fish(clamp(q-D.xy*(D.w+.62*(1.+.5*dl*dl)),-vec2(uAsp,1.)*.97,vec2(uAsp,1.)*.97),1.);
+      vec3 dc=mix(textureLod(tL2,du,0.).rgb,textureLod(tB,du,0.).rgb*.21,mix(.95,.60,smoothstep(.06,.20,D.w)))*(1.18
+        -.45*smoothstep(.72,1.,dl))+b*(.10+.22*smoothstep(.35,.85,dl)*max(-D.y,0.));
+      c=mix(c,dc,D.z*.86);
+      l2=mix(l2,dc,D.z*.86);
+    }
+  }
+  // стекло линз: узкое сияние, широкая вуаль вокруг яркого, лучи и отражения между линзами
+  c=mix(c,b,uBloom)+wide*uVeil+texture(tOpt,c0).rgb;
+  vec2 sm=q*vec2(.8,1.);
+  float dirt=texture(tNoise,sm*.11+.2).g*.6+texture(tNoise,sm*.37+.6).b*.55;
+  c+=b*uLens*smoothstep(.45,.95,dirt)*(.35+rr);
+  float vg=1./(1.+pow(rr*.98,4.)*1.5);
+  vg*=smoothstep(1.13,.80,rr*(1.+.012*sin(atan(q.y,q.x)*7.)))*.82+.18;
+  vec3 K=vec3(E.g,1.,E.b)*uTint*(ex*vg);
+  vec3 m=curve(c*K);
+  vec3 lo=curve(max(mix(l2,b,uBloom),0.)*K);
+  float Y=luma(m),Yl=max(luma(lo),.004); // цвет беднее яркости: видео 4:2:0
+  vec3 ch=m-Y,cl=(lo-Yl)*min(1.,(Y+.012)/Yl);
+  m=Y+mix(ch,cl,uChroma)*.94;
+  float mb=hash(floor(vQ*uRes/8.)+floor(uTime*7.5))-.5;
+  m+=mb*uBlockStrength*(1.-smoothstep(.05,.34,Y))*smoothstep(0.,.03,Y); // блоки сжатия в тенях, но не в чёрном
+  m+=vec3(.0055,.0075,.0085)*(1.-Y)*uBlackLift;
+  if(uDead>0.){
+    float n=hash(vec2(floor(vQ.y*uRes.y*.25),floor(uTime*24.)));
+    m=mix(m,vec3(n)*.35,uDead*.22*step(.8,n));
+  }
+  vec3 g=pow(clamp(m,0.,1.),vec3(1./2.2));
+  if(uGrain>0.){
+    // шум матрицы живёт в плохо освещённых полутонах: на свету его не видно, в провалах его съедает сжатие.
+    // Мелкий — в яркости, крупный и редкий — в цвете
+    float y=luma(g),fr=floor(uTime*30.),am=uGrain*smoothstep(.05,.20,y)*mix(1.,.22,smoothstep(.28,.80,y))
+      *mix(.5,1.,smoothstep(3.,14.,ex));
+    vec2 gp=gl_FragCoord.xy*(810./uRes.y),g0=floor(gp*1.02),gi=gp*.55,gf=fract(gi),gc=floor(gi);
+    gf=gf*gf*(3.-2.*gf);
+    float f1=hash(g0+fr*17.13)+hash(g0+fr*7.7+91.)-1.;
+    float f2=mix(mix(hash(gc+fr*3.1),hash(gc+vec2(1,0)+fr*3.1),gf.x),
+      mix(hash(gc+vec2(0,1)+fr*3.1),hash(gc+vec2(1,1)+fr*3.1),gf.x),gf.y)-.5;
+    g+=(f1*.45+f2*.9)*am;
+    vec2 cc=floor(gp*.21);
+    g+=(vec3(hash(cc+fr),hash(cc+fr+7.),hash(cc+fr+13.))-.5)*am*.35;
+  }
+  vec4 os=texture(tOsd,u);
+  os.rgb=vec3(texture(tOsd,u+vec2(.0005,0.)).r,os.g,texture(tOsd,u-vec2(.0005,0.)).b);
+  g=g*(1.-os.a*uOsd)+os.rgb*uOsd;
+  o=vec4(clamp(g,0.,1.)*pow(uFade,1./2.2),1.);
+}`;
+
+export const filmPass = noise =>
+  new Pass(filmFS, {
+    t: null,
+    tB: null,
+    tL1: null,
+    tL2: null,
+    tW: null,
+    tOpt: null,
+    tExp: null,
+    tOsd: null,
+    tNoise: noise,
+    uRes: new THREE.Vector2(),
+    uAsp: 1.78,
+    uA: 0.84,
+    uTime: 0,
+    uFrame: 0,
+    uCA: 0.0024,
+    uBloom: 0.085,
+    uVeil: 0.012,
+    uSharp: 0.34,
+    uChroma: 0.42,
+    uDead: 0,
+    uOsd: 1,
+    uLens: 0.05,
+    uFade: 1,
+    uDrops: 0,
+    uBlackLift: 0.25, // сколько от прежнего подъёма теней осталось: с ним уровни сошлись с записью настоящей камеры
+    uBlockStrength: 0.0022,
+    uGrain: 0.02,
+    uShake: new THREE.Vector4(),
+    uTint: new THREE.Vector3(1, 1, 1),
+  });

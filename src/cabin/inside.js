@@ -1,5 +1,6 @@
 // Шейдеры салона: торпедо, руль, рычаги, приборы — и руки водителя, у которых своя вершинная часть со скелетом.
 import { FRAG } from '../draw/glsl.js';
+import { LIVE, PANE } from './live.js';
 
 export const BONES = 22;
 const VARY = q => `${q} vec3 vC,vP,vN,vCl,vR,vTone; ${q} vec2 vUv; ${q} float vAo; flat ${q} int vMat,vPart;\n`;
@@ -163,9 +164,11 @@ export const inFS =
   WIN +
   SHADE +
   /* glsl */ `
-uniform vec4 uRear;
-uniform vec3 uRearC; // фары или маячок позади: точка в осях машины и яркость
-float rearMask(vec3 p,vec3 l){
+uniform int uLiveN;
+uniform vec4 uLive[${LIVE}];
+uniform vec3 uLiveC[${LIVE}]; // чужие фары, стопы, маячки и вывески: место в осях машины, w — размер; цвет с силой
+// любое окно, в том числе заднее: подголовники и голова водителя отбрасывают тень
+float inMask(vec3 p,vec3 l){
   float m=0.;
   if(l.z>.05){
     float t=(1.02-p.z)/l.z,t2=(1.58-p.z)/l.z;
@@ -188,13 +191,16 @@ ${VARY('in')}
 uniform mat4 uCarInv;
 uniform sampler2D tScene,tMirror,tFace,tLcd,tRadio,tMirL;
 uniform vec4 uGauge,uClock;
+uniform vec2 uLensK; // из направления взгляда в место на экране
+uniform float uCabinAmbient;
 uniform vec2 uChalf;
-uniform float uGx,uGlow,uHi,uDead,uTunE;
+uniform float uGx,uGlow,uHi,uDead,uTunE,uDial;
 uniform vec4 uLampA,uLampB;
 uniform vec4 uLs[6];
 uniform int uLn;
 uniform vec3 uUpC; // фонари, которые светят в окна, и верх мира — в осях машины
 uniform float uFold;
+${PANE}
 vec3 bump(vec3 n,float h){
   vec3 X=dFdx(vP),Y=dFdy(vP),R1=cross(Y,n),R2=cross(n,X);
   float D=dot(X,R1);
@@ -224,18 +230,28 @@ void main(){
   float rough=.6,spec=.04,metal=0.,sheen=0.;
   if(vMat==0){
     alb=vec3(.021,.021,.022)*(.85+.3*nf.a*.5+.15*nz.g);
-    rough=.70;
-    spec=.030;
+    // козырёк приборов — гладкий пластик: по его изгибу бежит блик фонаря, остальная торпедо матовая
+    float hd=smoothstep(.235,.195,abs(vR.x+.37))*smoothstep(-.735,-.69,vR.z)*smoothstep(-.40,-.44,vR.z)*smoothstep(.90,.918,vR.y);
+    rough=mix(.69,.53,hd)+(nz.g-.5)*.10+(nf.g-.5)*.05;
+    spec=.040;
   } else if(vMat==1){
     alb=vec3(.019,.019,.021)*(.85+.3*nz.g);
-    rough=.7;
+    rough=.64+(nz.g-.5)*.12;
   } else if(vMat==2){
     alb=vec3(.024,.022,.021)*(.8+.4*nz.g);
     rough=.44;
-    spec=.05;
+    spec=.045;
+    if(vPart==1){
+      // кожа обода залощена там, где её держат
+      vec3 q=vR-uWc;
+      float a=abs(atan(q.x,dot(q,cross(vec3(1.,0.,0.),uWa))));
+      float gr=exp(-sq((a-1.2)/.5))*(.55+.9*nf.g);
+      rough=mix(.46,.31,sat(gr));
+      alb*=1.-.25*sat(gr);
+    }
   } else if(vMat==3){
     alb=vec3(.42,.42,.43);
-    rough=.34;
+    rough=.22+.10*nz.g;
     metal=.85;
   } else if(vMat==4){
     alb=vec3(.150,.143,.132)*(.85+.3*nz.g);
@@ -281,14 +297,14 @@ void main(){
     sheen=.35;
   } else if(vMat==7){
     alb=vec3(.008);
-    rough=.12;
+    rough=.12+.22*smoothstep(.50,.85,nf.g)*smoothstep(.35,.65,nz.g);
     spec=.05;
   } else if(vMat==11){
     alb=vec3(.012);
     rough=.8;
   } else if(vMat==12){
     alb=vec3(.40,.40,.41);
-    rough=.25;
+    rough=.17;
     metal=.9;
   } else if(vMat==13){
     alb=vec3(.28,.012,.010);
@@ -332,6 +348,9 @@ void main(){
     alb=vec3(.26,.26,.25);
     rough=.22;
     spec=.05;
+  } else if(vMat==9||vMat==16){
+    rough=.10+.16*smoothstep(.45,.80,texture(tNoise,vR.xy*4.7+.21).g); // отпечатки на стекле видно, когда по нему идёт свет
+    spec=.045;
   }
   // фактура: зерно пластика и кожи, ворс потолка и сидений. Дальше метра она сливается в ровный цвет
   if(vMat<=2||vMat==4||vMat==15){
@@ -368,7 +387,7 @@ void main(){
     if(w<=0.)continue;
     if(!arm)w*=capSh(vC,l);
     float dn=max(dot(l,uUpC),0.);
-    vec3 e=lc*uLs[i].w*(w*dn*(.45+1.1*(1.-dn))/r2)*2.1*mix(occ,1.,.35);
+    vec3 e=lc*uLs[i].w*(w*dn*(.45+1.1*(1.-dn))/r2)*1.5*mix(occ,1.,.35);
     E+=e*wr;
     vec3 h=normalize(l+vc);
     float nh=max(dot(nc,h),0.),lh=max(dot(l,h),.05),q=nh*nh*(a2-1.)+1.;
@@ -386,56 +405,52 @@ void main(){
       }
     }
   }
-  if(uRear.w>.002){
-    vec3 l=normalize(uRear.xyz-vC);
-    float w=rearMask(vC,l);
-    if(!arm&&w>0.)w*=capSh(vC,l);
-    vec3 e=uRearC*uRear.w;
-    E+=e*(w*max((dot(nc,l)+wrap)/(1.+wrap),0.)+.035*ao*(.6+.4*nc.z));
-    vec3 h=normalize(l+vc);
-    float nh=max(dot(nc,h),0.),q=nh*nh*(a2-1.)+1.;
-    S+=e*w*max(dot(nc,l),0.)*(a2/(PI*q*q))*.25;
-  } // подголовники и голова водителя отбрасывают тень
-  // рассеянный свет улицы: берём из последних mip самого кадра
-  vec3 fr=textureLod(tScene,vec2(.5,.55),6.5).rgb,fl=textureLod(tScene,vec2(.16,.5),6.).rgb,
-    fd=textureLod(tScene,vec2(.5,.30),6.).rgb;
-  fr.r-=.95*max(0.,fr.r-1.62*fr.g);
-  fl.r-=.93*max(0.,fl.r-1.62*fl.g);
-  fd.r-=.95*max(0.,fd.r-1.62*fd.g);
-  vec3 wc=normalize(vec3(0.,1.12,-.62)-vC);
-  float wd=length(vec3(0.,1.12,-.62)-vC);
-  float open=1./(1.+wd*wd*1.6);
-  float ww=max(dot(nc,wc)*.5+.5,0.);
-  vec3 amb=(fr*1.0*ww*ww+fd*.35*max(-nc.y*.5+.5,0.))*open*3.0;
-  vec3 lw=normalize(vec3(-.80,1.08,.10)-vC);
-  amb+=fl*sq(max(dot(nc,lw)*.5+.5,0.))*.55/(1.+2.5*dot(vec3(-.80,1.08,.10)-vC,vec3(-.80,1.08,.10)-vC));
-  amb=amb*mix(.52,1.,sat(on+uTunE))+vec3(.0016,.0018,.0022); // без фонарей салон темнее улицы
-  E+=amb*ao*4.4;
+  for(int i=0;i<uLiveN;i++){
+    vec3 l=uLive[i].xyz-vC;
+    float r2=dot(l,l);
+    l*=inversesqrt(r2);
+    vec3 e=uLiveC[i]/(r2+uLive[i].w);
+    float w=inMask(vC,l);
+    if(w>0.){
+      if(!arm)w*=capSh(vC,l);
+      E+=e*w*max((dot(nc,l)+wrap)/(1.+wrap),0.);
+      vec3 h=normalize(l+vc);
+      float nh=max(dot(nc,h),0.),q=nh*nh*(a2-1.)+1.;
+      S+=e*w*max(dot(nc,l),0.)*(a2/(PI*q*q))*.25;
+    }
+    E+=e*.022*ao; // остаток гуляет по обшивке
+  }
+  vec3 P=paneLight(vC,nc,wrap)*uCabinAmbient;
+  E+=P*ao;
   // подсветка приборов и магнитолы заливает руки и руль
   vec3 gp=vec3(-.37,.815,-.505),gl=gp-vC;
   float g2=dot(gl,gl);
   vec3 gd=gl*inversesqrt(g2);
-  E+=vec3(.55,.92,.92)*uGlow*.030*max(dot(nc,gd)*.8+.2,0.)/(g2+.010)*ao;
+  // щиток смотрит на водителя и утоплен под козырёк: стойкам и потолку от него почти ничего не достаётся
+  float gf=smoothstep(.15,.95,dot(-gd,vec3(0.,.196,.981)));
+  E+=vec3(.62,.90,.95)*uGlow*.016*gf*max(dot(nc,gd)*.8+.2,0.)/(g2+.010)*ao;
   vec3 rl=vec3(.0,.705,-.44)-vC;
   float rr=dot(rl,rl);
-  E+=vec3(.30,.75,1.)*uGlow*.011*max(dot(nc,rl*inversesqrt(rr)),0.)/(rr+.008);
+  E+=vec3(.30,.75,1.)*uGlow*.007*max(dot(nc,rl*inversesqrt(rr)),0.)/(rr+.008);
   E*=mix(.45,1.,ao);
   vec3 c=alb*(1.-metal*.7)*E/PI+S*mix(vec3(spec),alb,metal)*mix(.3,1.,ao);
   {
     vec3 r=reflect(-v,n),rc=mat3(uCarInv)*r;
     float w=winMask(vC,rc);
     float F=spec+(1.-spec)*pow(1.-sat(dot(n,v)),5.)*(1.-rough*.75);
-    vec3 e=textureLod(tScene,clamp(vec2(.5+rc.x*.4,.5+rc.y*.8),vec2(.02),vec2(.98)),mix(4.,6.5,rough)).rgb*step(rc.z,
-      .2);
-    c+=e*w*F*mix(vec3(1.),alb*2.2,metal)*(metal>.5?1.3:.8)*occ;
-    if(metal>.5)c+=fr*alb*.16*ao;
+    // блеск — это та же улица в сторону отражённого луча: чем глаже, тем резче
+    vec3 rv=mat3(viewMatrix)*r;
+    vec2 ru=clamp(.5+rv.xy/max(-rv.z,.12)*uLensK,vec2(.03),vec2(.97));
+    vec3 e=textureLod(tScene,ru,.65+7.9*rough).rgb*smoothstep(-.10,.25,-rv.z);
+    c+=e*w*F*mix(vec3(1.),alb*2.2,metal)*(metal>.5?1.3:1.)*occ;
+    if(metal>.5)c+=P*alb*.16*ao;
   }
   if(vMat==9){ // приборы: шкалы на текстуре, стрелки считаем здесь
     vec2 q=vCl.xy;
     vec3 t=texture(tFace,q/(2.*uChalf)+.5).rgb;
-    c=vec3(.0010)+E*.006;
+    c=vec3(.0004)+E*.004+S*.04;
     vec3 cool=vec3(.62,.96,1.);
-    c+=(t.r*cool*.50+t.g*vec3(1.,.10,.05)*.62+t.b*vec3(.05,.12,.13)*.55)*uGlow;
+    c+=(t.r*cool*.50+t.g*vec3(1.,.10,.05)*.62+t.b*vec3(.05,.12,.13)*uDial)*uGlow;
     for(int k=0;k<2;k++){
       vec2 o=q-vec2(k==0?-uGx:uGx,0.);
       float val=k==0?uGauge.y:uGauge.x,a=radians(225.-270.*clamp(val,0.,1.02));
@@ -451,18 +466,16 @@ void main(){
     vec2 l=(q-vec2(0.,-.004))/vec2(.036,.050)+.5;
     if(l.x>0.&&l.x<1.&&l.y>0.&&l.y<1.){
       vec3 z=texture(tLcd,l).rgb;
-      c=mix(c,vec3(.004,.006,.007)+z*uGlow*.75,.92);
+      c=mix(c,vec3(.0006,.0008,.0010)+z*uGlow*.75,.92);
     }
-    vec3 r=reflect(-v,n);
-    float F=.04+.96*pow(1.-sat(dot(n,v)),5.);
-    c+=fr*F*.25;
+    c+=P*.02; // стекло приборов слегка мутит всё, что под ним
   } else if(vMat==10){
     vec2 u=vec2(1.-vUv.x,vUv.y);
     c=textureLod(tMirror,u,0.).rgb*.80+vec3(.0008);
   } else if(vMat==16){
     if(vPart==0){
       vec3 t=texture(tRadio,vUv).rgb;
-      c=vec3(.004)+t*uGlow*.62;
+      c=vec3(.0006)+E*.004+t*uGlow*.62;
     } else{
       vec2 q=vUv*2.-1.;
       float r=length(q);
@@ -477,7 +490,7 @@ void main(){
       }
       vec2 d=vec2(sin(uClock.z),cos(uClock.z));
       c=mix(c,vec3(.8,.05,.03)*(E*.3+.03),smoothstep(.04,.015,seg(q,-d*.2,d*.82)));
-      c+=fr*.02;
+      c+=P*.02;
     }
   } else if(vMat==8){
     vec2 q=abs(vUv-.5);

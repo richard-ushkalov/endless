@@ -1,12 +1,18 @@
 // Свет, который ходит вместе с игрой: ореолы фонарей и фар, местный источник, молния, камеры ГИБДД,
-// свет сзади в салоне и блики в зеркалах.
+// чужой свет в салоне и блики в зеркалах.
 import * as THREE from 'three';
-import { damp, lerp, sat } from '../rng.js';
+import { lerp, sat } from '../rng.js';
 import { lampAt } from '../road/fork.js';
-import { LAMP_P } from '../road/plan.js';
+import { BLOCK, LAMP_P } from '../road/plan.js';
+import { beat, main } from '../road/signal.js';
 import { roadside } from './roadside.js';
 
-const dir = new THREE.Vector3();
+const dir = new THREE.Vector3(),
+  SIGNAL_C = [
+    [40, 1.2, 0.6],
+    [34, 15, 1],
+    [2, 24, 13],
+  ]; // красный, жёлтый, зелёный
 const tall = o => o.type === 'suv' || o.type === 'van',
   flash = (o, tr) => o.hl > 0 && Math.sin(tr.t * 26) > -0.2;
 
@@ -138,55 +144,53 @@ function storm(G, ds, rain, po) {
   if (G.ltT > 1) G.thn = false;
 }
 
-/** Свет сзади: фары идущей следом машины и маячок патруля заливают салон через заднее стекло */
-export function behind(G, ds, all, po, lit) {
-  const c = G.car,
+/** Всё, что светит в окна салона, кроме фонарей: чужие фары и стопы, маячки, вывески, светофор */
+export function near(G, all, lit) {
+  const { x, s } = G.car,
+    k = G.kit,
+    T = k.track,
     tr = G.tr,
-    sc = c.s,
-    R = (G.rl ??= { x: 0, y: 1, z: 9, w: 0, r: 1, g: 1, b: 1, o: null, k: 0 }),
-    dk = 0.3 + 0.7 * lit;
-  let bo = null,
-    bw = 0; // в темноте камера раскрыта шире: тот же свет не должен выжигать салон
+    I = k.cockpit.live,
+    bd = G.bd,
+    blink = Math.sin(tr.t * 9.4) > 0;
+  const put = (px, y, ps, r, g, b, soft) => {
+    T.place(px, y, ps - s, bd);
+    I.put(bd.x, bd.y, bd.z, r, g, b, soft);
+  };
+  I.begin(k.cockpit.carInv.copy(k.cockpit.car).invert());
   for (const o of all) {
-    if (o.state !== 'drive') continue;
-    const d = sc - o.s - o.L / 2 - 2.3;
-    if (d < 0.3 || d > 60) continue;
-    const q =
-      ((flash(o, tr) ? 420 * dk : o.big ? 42 : tall(o) ? 30 : 15) *
-        Math.exp(-((Math.abs(o.x - c.x) / (1.3 + 0.34 * d)) ** 2))) /
-      (d * d + 26);
-    if (q > bw) {
-      bw = q;
-      bo = o;
+    const d = o.s - s;
+    if (o.dark || o.dim < 0.5 || o.state === 'parked' || d < -60 || d > 130) continue;
+    const yaw = o.state === 'loose' ? o.body.psi : o.yaw,
+      fx = Math.sin(yaw),
+      fs = Math.cos(yaw),
+      h = o.big ? 1.15 : tall(o) ? 0.95 : 0.72;
+    for (const e of [1, -1]) {
+      const px = o.x + (e * fx * o.L) / 2,
+        ps = o.s + (e * fs * o.L) / 2,
+        along = e * ((x - px) * fx + (s - ps) * fs),
+        side = Math.abs((x - px) * fs - (s - ps) * fx);
+      if (along < 0.3) continue;
+      if (e > 0) {
+        // фары: пятно ближнего света расходится клином. В темноте камера раскрыта шире, моргание не должно выжечь салон
+        const q =
+          (flash(o, tr) ? 420 * (0.3 + 0.7 * lit) : o.big ? 42 : tall(o) ? 30 : 15) *
+          Math.exp(-((side / (1.3 + 0.34 * along)) ** 2));
+        if (q > 0.3) put(px, h, ps, q, q * 0.93, q * 0.82, 20);
+      } else {
+        const q = (o.brk ? 32 : 2.4) * (along / Math.hypot(along, side)),
+          a = blink && (o.haz || o.bl) ? 14 : 0;
+        put(px, h + 0.12, ps, q + a, q * 0.035 + a * 0.42, q * 0.02 + a * 0.03, 3);
+      }
     }
   }
-  if (bo !== R.o && R.w > 0.01) bw = 0;
-  else R.o = bo;
-  R.w = damp(R.w, bw, 26, ds);
-  if (bo && bo === R.o) {
-    R.x = bo.x;
-    R.y = bo.big ? 1.15 : tall(bo) ? 0.95 : 0.72;
-    R.z = sc - bo.s - bo.L / 2;
+  const c = T.crossCell(Math.floor((s + 30) / BLOCK));
+  if (c && c.s + 7 > s) put(2, 5.4, c.s + 7, ...SIGNAL_C[main(beat(c, tr.t))], 1);
+  for (let i = 0; i < k.spots.n; i++) {
+    const o = k.spots.list[i];
+    if (o.w > 0) I.put(o.x, o.y, o.z, o.r, o.g, o.b, o.size);
   }
-  R.r = 1;
-  R.g = 0.93;
-  R.b = 0.82;
-  R.k = 0;
-  const pd = po ? Math.hypot(po.d, po.x - c.x) : 99;
-  if (pd < 70) {
-    const e = (360 * dk) / (pd * pd + 26),
-      h = R.o === po.o ? R.w : 0;
-    if (po.r + po.b > 0 || h > 0) {
-      R.x = po.x;
-      R.y = 1.45;
-      R.z = -po.d;
-      R.r = h + e * (po.r * 1.25 + 0.06 * po.b);
-      R.g = h * 0.93 + e * (0.02 * po.r + 0.26 * po.b);
-      R.b = h * 0.82 + e * (0.015 * po.r + 1.7 * po.b);
-      R.k = 1;
-    }
-  }
-  return R;
+  I.end();
 }
 
 /** Блики в зеркалах: пара фар у каждой машины сзади, вспышки маячка */

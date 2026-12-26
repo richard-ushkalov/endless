@@ -211,7 +211,7 @@ const tick = () => new Promise(r => setTimeout(r, 30));
     d.manual = true;
   };
   const grain = () => {
-    kit.pipe.fin.u.uGrain.value = store.d.grain ? 0.055 : 0.012;
+    kit.pipe.fin.u.uGrain.value = store.d.grain ? 0.02 : 0;
   };
   grain();
   inp.on.key = c => {
