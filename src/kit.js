@@ -4,7 +4,7 @@ import { loadModels } from './draw/assets.js';
 import { makeNoise } from './draw/glsl.js';
 import { makePuddles } from './draw/water.js';
 import { Works } from './road/works.js';
-import { Cop } from './traffic/cop.js';
+import { Police } from './police/police.js';
 import { Flares } from './draw/flare.js';
 import { Taxi } from './traffic/taxi.js';
 import { decalAtlas, signAtlas } from './draw/textures.js';
@@ -124,7 +124,7 @@ export async function makeKit(canvas, seed) {
   kit.marks = new Marks(scene, shared);
   kit.shafts = new Shafts(scene, shared);
   kit.works = new Works(kit);
-  kit.cop = new Cop(kit);
+  kit.police = new Police(kit);
   kit.flare = new Flares(scene, shared);
   kit.taxi = new Taxi(kit);
   kit.pipe = new Pipeline(renderer, kit);

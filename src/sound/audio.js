@@ -1,11 +1,13 @@
 // Звук игры: звуки приходят готовыми из synth.js, здесь микшер, эффекты и события.
 import { clamp, lerp, sat } from '../rng.js';
 import { make, NAMES, RPM } from './synth.js';
+import { Sirens } from './siren.js';
 
 export class Audio {
   constructor(store) {
     this.s = store;
     this.ready = false;
+    this.sirens = new Sirens(this);
     const w = (this.wait = {});
     for (const n of [...NAMES, 'hall']) {
       const d = (w[n] = {});
@@ -580,59 +582,25 @@ export class Audio {
       a.gain.linearRampToValueAtTime(0, t + at + 0.23);
     }
   }
-  siren(dt, G, v, pz) {
-    // вдалеке протяжный вой, вплотную частый; сдвиг тона от встречной скорости
-    const q = G.kit.cop,
-      o = q.on && q.o && q.o.state !== 'loose' ? q.o : null,
-      D = o ? Math.hypot(o.s - G.car.s, o.x - G.car.x) : 999,
-      on = o && !pz && D < 450 && !G.over;
-    let z = this.sir;
+  /** Прокол: хлопок и шипение, которое быстро садится */
+  puncture(side) {
+    if (!this.ready) return;
     const c = this.ctx,
-      t = c.currentTime;
-    if (on && !z) {
-      const a = c.createOscillator(),
-        b = c.createOscillator(),
-        f = this.F('bandpass', 1050, 0.65),
-        l = this.F('lowpass', 3000, 0.6),
-        g = this.G(0),
-        p = c.createStereoPanner();
-      a.type = 'sawtooth';
-      b.type = 'square';
-      const m = this.G(0.4);
-      a.connect(f);
-      b.connect(m);
-      m.connect(f);
-      f.connect(l);
-      l.connect(g);
-      g.connect(p);
-      p.connect(this.bus);
-      p.connect(this.rv);
-      a.start();
-      b.start();
-      z = this.sir = { a, b, l, g: g.gain, p: p.pan, ph: 0, off: 0 };
-    }
-    if (!z) return;
-    if (!o) {
-      z.off += dt;
-      z.g.setTargetAtTime(0, t, 0.12);
-      if (z.off > 1) {
-        z.a.stop();
-        z.b.stop();
-        this.sir = null;
-      }
-      return;
-    }
-    z.off = 0;
-    const near = D < 60;
-    z.ph += dt * (near ? 2.7 : 0.25);
-    const m = 0.5 - 0.5 * Math.cos(z.ph * 6.28318),
-      f = ((near ? 660 + 780 * m : 580 + 860 * m) * (343 - clamp(v, 0, 80))) / (343 - clamp(o.v, 0, 80)),
-      cab = G.view === 0;
-    z.a.frequency.setTargetAtTime(f, t, 0.015);
-    z.b.frequency.setTargetAtTime(f * 1.004, t, 0.015);
-    z.l.frequency.setTargetAtTime((cab ? 1500 : 4200) / (1 + D / 260), t, 0.1);
-    z.g.setTargetAtTime(on ? (cab ? 0.6 : 0.66) / (1 + (D / 30) ** 1.4) : 0, t, 0.06);
-    z.p.setTargetAtTime(clamp((o.x - G.car.x) * 0.16, -0.8, 0.8), t, 0.1);
+      t = c.currentTime,
+      s = c.createBufferSource(),
+      f = this.F('bandpass', 2600, 0.7),
+      a = this.G(0),
+      p = c.createStereoPanner();
+    s.buffer = this.pnk;
+    p.pan.value = 0.5 * side;
+    f.frequency.setValueAtTime(700, t);
+    f.frequency.linearRampToValueAtTime(3400, t + 0.05);
+    f.frequency.exponentialRampToValueAtTime(900, t + 0.9);
+    a.gain.setValueAtTime(1.6, t);
+    a.gain.exponentialRampToValueAtTime(0.35, t + 0.06);
+    a.gain.exponentialRampToValueAtTime(0.001, t + 0.95);
+    s.connect(f).connect(a).connect(p).connect(this.bus);
+    s.start(t, Math.random(), 1);
   }
   thunder() {
     if (!this.ready) return;
@@ -740,7 +708,7 @@ export class Audio {
         this.stk = null;
       } else set(k.g, pz ? 0 : 0.085 * (0.55 + 0.45 * ts) * (1 - 0.6 * sat((t - k.t - 7) / 6)), 0.05);
     }
-    this.siren(dt, G, v, pz);
+    this.sirens.update(dt, G, v, pz);
     // дворник: шорох по стеклу и стук в крайних точках
     if (cab && !pz) {
       const p = G.kit.cockpit.wipe,

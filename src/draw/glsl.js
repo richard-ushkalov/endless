@@ -241,7 +241,7 @@ vec3 shotA(vec3 p){
 const int SPOTS=6;
 uniform int uSpotN;
 uniform vec4 uSpot[SPOTS]; // место; w — размер светильника
-uniform vec4 uSpotC[SPOTS]; // цвет с силой; w=1 — светит только вниз
+uniform vec4 uSpotC[SPOTS]; // цвет с силой; w=1 — светит только вниз, 2 — узким лучом вниз
 // оси дороги в d метрах от машины
 mat3 frameAt(float d){
   vec3 R=rd(d,1).xyz,U=rd(d,2).xyz;
@@ -252,7 +252,8 @@ vec3 spotA(vec3 w){
   vec3 c=vec3(0.);
   for(int i=0;i<uSpotN;i++){
     vec3 l=uSpot[i].xyz-w;
-    c+=uSpotC[i].rgb/(dot(l,l)+uSpot[i].w);
+    float r2=dot(l,l);
+    c+=uSpotC[i].rgb/(r2+uSpot[i].w)*(uSpotC[i].w>1.5?smoothstep(.950,.985,l.y*inversesqrt(r2)):1.);
   }
   return c;
 }
@@ -263,7 +264,7 @@ void spots(vec3 w,mat3 F,vec3 n,vec3 v,float rough,inout Lit o){
     float r2=dot(l,l);
     vec3 C=uSpotC[i].rgb/(r2+uSpot[i].w);
     l*=inversesqrt(r2);
-    C*=mix(1.,smoothstep(.0,.8,l.y),uSpotC[i].w);
+    C*=uSpotC[i].w>1.5?smoothstep(.950,.985,l.y):mix(1.,smoothstep(.0,.8,l.y),uSpotC[i].w);
     float nl=dot(n,l);
     o.d+=C*(max(nl,0.)*.93+.07);
     vec3 h=normalize(l+v);

@@ -17,6 +17,7 @@ export class Victim {
   /** brave — в погоне: от среднего удара не останавливается */
   reset(nerve = 0.5, brave = false) {
     this.brave = brave;
+    this.tough = 7; // после какого скачка скорости машина уже не едет, м/с
     this.mode = HOLD;
     this.t = 0;
     this.calm = 0;
@@ -30,7 +31,7 @@ export class Victim {
   hit(dv) {
     this.worst = Math.max(this.worst, dv);
     this.calm = 0;
-    if (dv > 7) this.mode = OUT;
+    if (dv > this.tough) this.mode = OUT;
     else if (dv > 2.6 - 1.2 * this.nerve && this.mode === HOLD && !this.brave) this.mode = PANIC;
   }
 

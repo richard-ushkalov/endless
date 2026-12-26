@@ -47,10 +47,10 @@ export function lamps(G, ds, rain, all) {
     T.place(o.x, 0.7, d - o.L / 2, bd);
     li.push({ x: bd.x, y: bd.y, z: bd.z, k: 2, r: 210, g: 190, b: 150, d: d + 26 });
   }
-  const po = k.cop.draw(sc, li, bd, G.t, tr),
-    S1 = sh.uShot.value;
+  const S1 = sh.uShot.value;
   S1.w = 0;
   k.spots.begin();
+  const po = G.police.draw(G);
   roadside(G, li);
   // шар дорожников и навес заправки
   {
@@ -70,19 +70,6 @@ export function lamps(G, ds, rain, all) {
       k.spots.add(T, 25, 4.1, gd, q, q * 0.97, q * 0.9, 7.7);
     }
     if (wl) k.spots.add(T, wl.x, wl.y, wl.d, wl.w * 46 * wl.c[0], wl.w * 46 * wl.c[1], wl.w * 46 * wl.c[2], 3);
-  }
-  if (po && po.r + po.b > 0 && Math.abs(po.d) < 90) {
-    const q = 193 * sat((90 - Math.abs(po.d)) / 25);
-    k.spots.add(
-      T,
-      po.x,
-      po.y,
-      po.d,
-      q * (po.r + 0.05 * po.b),
-      q * (0.02 * po.r + 0.17 * po.b),
-      q * (0.012 * po.r + 1.15 * po.b),
-      2.6,
-    );
   }
   k.spots.end();
   li.sort((x, y) => x.d - y.d);

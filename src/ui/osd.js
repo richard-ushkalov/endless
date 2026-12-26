@@ -68,6 +68,43 @@ export class Osd {
       g.stroke();
     }
   }
+  /** Погоня: пять делений розыска и тонкая полоса — сколько осталось до «оторвался» или до «остановили» */
+  wanted(q, x, y, nar) {
+    const g = this.g,
+      on = Date.now() % 700 < 350,
+      w = nar ? 15 : 19;
+    for (let i = 0; i < 5; i++) {
+      g.fillStyle = 'rgba(0,0,0,.4)';
+      g.fillRect(x + i * (w + 5) - 1.5, y - 11.5, w + 3, 9);
+      g.fillStyle =
+        i >= q.level
+          ? 'rgba(235,235,230,.22)'
+          : q.search
+            ? 'rgba(235,235,230,.7)'
+            : i % 2 === (on ? 0 : 1)
+              ? '#e2341f'
+              : '#3f78ff';
+      g.fillRect(x + i * (w + 5), y - 10, w, 6);
+    }
+    const L = 5 * (w + 5) - 5,
+      hold = q.hold > 0.02,
+      k = hold ? q.hold : q.cool;
+    this.text(
+      hold ? 'ОСТАНАВЛИВАЮТ' : q.search ? 'ИЩУТ' : q.near < 400 ? `${Math.round(q.near)} м` : 'ПОГОНЯ',
+      x + L + 12,
+      y - 2,
+      nar ? 12 : 15,
+      {
+        c: hold ? '#ff5a3c' : 'rgba(238,240,236,.86)',
+      },
+    );
+    if (k > 0.02) {
+      g.fillStyle = 'rgba(0,0,0,.4)';
+      g.fillRect(x - 1.5, y + 1.5, L + 3, 6);
+      g.fillStyle = hold ? '#ff5a3c' : '#e9e4d6';
+      g.fillRect(x, y + 3, L * k, 3);
+    }
+  }
   draw(dt, h) {
     // обновление 15 раз в секунду — как у настоящей камеры
     for (const p of this.pop) p.k += dt;
@@ -121,7 +158,7 @@ export class Osd {
           c: h.gear === 'R' ? '#ffb347' : 'rgba(238,240,236,.86)',
         });
       this.text(`${km(h.dist)} км`, m + 2, H - m + 4, 18);
-      if (h.gap) this.text(h.gap, m + 2 + 118, H - m + 4, 15, { c: '#ffb347' });
+      if (h.chase) this.wanted(h.chase, m + 2, m + 92, nar);
       const hp = Math.max(0, 100 - h.dmg);
       this.text(`кузов ${Math.round(hp)}%`, W - m, H - m + 4, 18, {
         a: 'right',
@@ -148,6 +185,11 @@ export class Osd {
         );
       }
     }
+    if (h.line)
+      this.text(h.line, W / 2, H - m - (h.combo > 0 ? 78 : 30), nar ? 14 : 17, {
+        a: 'center',
+        c: 'rgba(238,240,236,.8)',
+      });
     let y = H * 0.235;
     for (let i = this.pop.length - 1; i >= 0; i--) {
       const p = this.pop[i],

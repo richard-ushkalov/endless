@@ -75,6 +75,8 @@ export class Game {
     this.lampA = new THREE.Vector4();
     this.lampB = new THREE.Vector4();
     this.bd = {};
+    kit.police.bind(this.tr);
+    this.police = this.use(kit.police);
     this.reset(store.seed, true);
   }
   emit(n, ...a) {
@@ -113,7 +115,6 @@ export class Game {
     this.tr.fill(c, true);
     this.tr.stop = false;
     k.works.reset();
-    k.cop.reset(seed);
     this.parts.clear(seed);
     k.fx.p.length = 0;
     this.fit.reset(seed + (this.runs = (this.runs || 0) + 1));
@@ -146,6 +147,7 @@ export class Game {
       cut: true,
       bag: -1,
       flashT: 0,
+      lamps: 1, // фары: без них полиции труднее тебя увидеть
       hornT: 0,
       ltT: 14,
       bolt: { a: 0, r: 0, near: 0 },
@@ -175,7 +177,7 @@ export class Game {
     const b = this.store.best,
       t = this.tr,
       g = t.ghost,
-      p = t.police;
+      p = t.guard;
     if (!b || b.seed !== this.seed || b.dist < 400) return;
     const parked = { v: 0, state: 'parked', dir: 1, lane: 9, tl: 9, min: 9, seen: true };
     t.setType(g, 'hero', 1);
@@ -273,7 +275,6 @@ export class Game {
     tr.tunK = 1;
     k.works.step(dt, c, tr, this);
     tr.step(dt, c, this.ctl);
-    k.cop.step(dt, c, tr, this);
     for (const m of this.mods) m.step?.(this, dt);
     this.ctl.flash = this.flashT > 0;
     this.ctl.horn = this.hornT > 0;
@@ -281,7 +282,8 @@ export class Game {
     this.clutter.step(this, dt);
     c.control(dt, this.inp, kappa, tn);
     tr.minds(dt);
-    const loose = tr.all.filter(o => o.state === 'loose' && Math.abs(o.body.s - c.s) < 320);
+    // экипажи едут по-настоящему и вдали от игрока, поэтому считаем всех до края потока
+    const loose = tr.all.filter(o => o.state === 'loose' && Math.abs(o.body.s - c.s) < 700);
     advance(
       [{ body: c, kappa, vk: T.vcurv(c.s) }, ...loose.map(o => ({ body: o.body, kappa: T.curv(o.body.s), vk: 0 }))],
       dt,

@@ -295,7 +295,7 @@ export class Fx {
         vx: vx * (0.5 + 0.5 * q) + Math.cos(a) * sp * 0.55,
         vy: Math.random() * 5.5 * k,
         vz: vz * (0.55 + 0.45 * q) + Math.sin(a) * sp,
-        size: 0.0035 + 0.004 * Math.random(),
+        size: 0.0026 + 0.003 * Math.random(),
         life: 0.25 + 0.75 * Math.random() ** 2,
         r: 26,
         g: 11 + 6 * q,

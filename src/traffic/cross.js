@@ -114,7 +114,7 @@ export class Cross {
     if (nose < -HALT + 0.3 && !(open && c.wait <= 0)) gap = -HALT - nose;
     if (open && c.vn < 0.5) c.wait -= dt;
     // впереди идущий в том же ряду и всё, что стоит поперёк пути
-    for (const o of [...tr.cars, tr.police]) {
+    for (const o of [...tr.movers, tr.guard]) {
       if (o === c || o.state === 'off' || o.state === 'onc') continue;
       const same = o.state === 'cross',
         w = same ? o.W : o.L,

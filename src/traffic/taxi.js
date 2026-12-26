@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Build } from '../road/build.js';
 import { SIGN } from '../draw/textures.js';
+import { part, solid } from '../police/bars.js';
 
 const T = new THREE.Matrix4();
 export class Taxi {
@@ -74,7 +75,7 @@ export class Taxi {
       [this.on, 6, 1],
       [this.off, 3, 0],
     ]) {
-      let m = kit.cop.obj(geo(l));
+      let m = part(kit, solid(geo(l)));
       a.push(m);
       for (let i = 1; i < n; i++) {
         const x = new THREE.Mesh(m.geometry, m.material);

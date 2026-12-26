@@ -28,7 +28,7 @@ export class Flow {
   }
   /** Ближайшая помеха впереди в своей и в целевой полосе */
   leader(c, p) {
-    const { cars, parked } = this.tr,
+    const { movers, parked } = this.tr,
       dir = c.dir,
       half = c.L / 2,
       tx = this.road.laneX(c.tl, c.s) + c.off,
@@ -45,7 +45,7 @@ export class Flow {
         best.who = o;
       }
     };
-    for (const o of cars)
+    for (const o of movers)
       if (o !== c && o.state !== 'off' && o.state !== 'onc')
         o.body && o.state === 'loose'
           ? see(o, o.x, o.s, o.body.vS, spanS(o.body), spanX(o.body))
@@ -71,6 +71,11 @@ export class Flow {
   light(c, p) {
     c.halts = 0;
     c.shun = false;
+    const gate = this.tr.gate;
+    if (gate && c.dir > 0 && c.s < gate.s) {
+      const d = gate.s - c.L / 2 - c.s;
+      if (d < 160) return gate.lane === c.tl ? this.merge(c, d, gate.s) : ((c.halts = gate.s), d);
+    }
     const cr = c.dir > 0 && this.road.nextCrossing(c.s + c.L / 2 + LINE - 1.5);
     if (!cr) return NONE;
     const line = cr.s - LINE,
@@ -85,6 +90,10 @@ export class Flow {
       c.halts = 0;
       return NONE;
     }
+    return this.merge(c, d, line);
+  }
+  /** Из этого ряда надо уйти в хвост соседней очереди. Возвращает, где притормозить */
+  merge(c, d, line) {
     c.shun = true;
     const L = c.lane + this.aside(c);
     let q = d;
@@ -232,7 +241,9 @@ export class Flow {
       r = tr.r,
       road = this.road,
       flee = c.fl > 0,
-      open = L => road.lane(L, c.s + 30 * c.dir) === c.dir;
+      gate = tr.gate,
+      kept = gate && c.dir > 0 && c.s < gate.s && gate.s - c.s < 260 ? gate.lane : -1, // проход в заслоне не занимают
+      open = L => L !== kept && road.lane(L, c.s + 30 * c.dir) === c.dir;
     let go = 0;
     if (leave) go = this.aside(c);
     else if (flee) go = open(c.lane + 1) && r.next() < 0.72 ? 1 : -1;
@@ -250,10 +261,10 @@ export class Flow {
     }
   }
   /** Просим дорогу дальним светом или сигналом */
-  ask(p) {
+  ask(p, far = 70) {
     const tr = this.tr;
     let b = null,
-      bd = 70;
+      bd = far;
     for (const c of tr.cars) {
       const d = c.s - p.s;
       if (c.state === 'drive' && c.dir > 0 && d > 3 && d < bd && Math.abs(c.x - p.x) < 1.9) {
@@ -309,7 +320,7 @@ export class Flow {
     const x = this.road.laneX(L, c.s),
       dir = c.dir,
       cv = c.v * dir;
-    for (const o of this.tr.cars) {
+    for (const o of this.tr.movers) {
       if (o === c || o.state === 'off' || o.state === 'onc' || o.state === 'cross') continue;
       if (o.lane !== L && o.tl !== L && Math.abs(o.x - x) > 2) continue;
       const d = (o.s - c.s) * dir,

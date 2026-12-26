@@ -6,6 +6,7 @@ import { sat } from '../rng.js';
 
 const CALM = 0.35; // м/с: слабее — это уже трение, а не удар
 const cost = dv => (dv / 11) ** 1.45 * 44; // сколько прочности уносит скачок скорости dv
+const SHOVE = 0.55; // полиция бьёт, чтобы сбить с дороги, а не убить: её толчки стоят дешевле
 const f = new Vector3();
 
 export class Impact {
@@ -28,6 +29,7 @@ export class Impact {
   }
   reset() {
     this.at.clear();
+    this.cop = -9; // когда последний раз касались полиции
     this.t = 0;
     this.peak = 0;
   }
@@ -53,6 +55,7 @@ export class Impact {
       v = -e.vn,
       mine = a === G.car || b === G.car,
       near = mine ? 1 : 0.6 * Math.exp(-Math.abs(z + G.car.s) / 60);
+    if (mine && b && (a.owner?.unit || b.owner?.unit)) this.cop = this.t;
     if (this.t - e.last > 0.18) e.top = 0;
     e.last = this.t;
     if (near < 0.03) return;
@@ -81,7 +84,7 @@ export class Impact {
       if (mine) {
         G.sc = 0.12;
         G.shake = Math.max(G.shake, Math.min(0.35, 0.05 + F / 5e4));
-        if (G.state === 'run') G.car.dmg += dt * Math.min(3, 0.4 + F / 9e3);
+        if (G.state === 'run') G.car.dmg += dt * Math.min(3, 0.4 + F / 9e3) * (this.cop === this.t ? SHOVE : 1);
       }
     }
   }
@@ -113,7 +116,8 @@ export class Impact {
     const dv = c.shock.length() / c.m,
       run = G.state === 'run';
     if (dv > this.peak) {
-      if (G.state !== 'menu') c.dmg = Math.min(100, c.dmg + (cost(dv) - cost(this.peak)) * (run ? 1 : 0.2));
+      const k = run ? (this.t - this.cop < 0.05 ? SHOVE : 1) : 0.2;
+      if (G.state !== 'menu') c.dmg = Math.min(100, c.dmg + (cost(dv) - cost(this.peak)) * k);
       G.shake = Math.max(G.shake, Math.min(1.6, dv * 0.13));
       G.imp = Math.max(G.imp, Math.min(1, dv / 9));
       this.peak = dv;

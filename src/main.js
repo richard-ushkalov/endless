@@ -95,7 +95,6 @@ const tick = () => new Promise(r => setTimeout(r, 30));
     left: G.left,
     time: G.time,
     code: G.code,
-    gap: kit.cop.text,
     gear: G.car.driver.gear < 0 ? 'R' : G.car.driver.gear,
     play: G.state === 'run' || (G.state === 'crash' && !G.over),
     hide: G.hideHud,
@@ -226,7 +225,10 @@ const tick = () => new Promise(r => setTimeout(r, 30));
     else if (c === 'KeyR' && G.state !== 'menu') again();
     else if (c === 'KeyC') G.cam = (G.cam + 1) % 3;
     else if (c === 'KeyF') G.flashT = 0.55;
-    else if (c === 'KeyH' && G.state === 'run') {
+    else if (c === 'KeyL') {
+      G.lamps = 1 - G.lamps;
+      snd.lever();
+    } else if (c === 'KeyH' && G.state === 'run') {
       G.hornT = 0.6;
       snd.horn({ own: true, g: 0.3, dur: 0.5, f: 392 });
     } else if (c === 'KeyM') {
@@ -292,6 +294,7 @@ const tick = () => new Promise(r => setTimeout(r, 30));
     drip: k => snd.drip(k),
     glass: k => snd.shot(snd.hits?.[2], k * 0.7, 1),
     thunder: () => snd.thunder(),
+    puncture: side => snd.puncture(side),
     det: k => snd.det(k),
     shot: () => snd.photo(),
     quack: () => snd.quack(),

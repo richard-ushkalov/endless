@@ -28,7 +28,7 @@ export class World {
     this.shops = shared.tShop.value;
     paint(this.shops, tex.ad.mean);
     const sh = { ...shared, uBase: this.base };
-    const prop = (defines, clip = 0) =>
+    const prop = (defines, clip = 0, live = 1) =>
       new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
         uniforms: {
@@ -39,6 +39,7 @@ export class World {
           tPlate: F(tex.plate),
           uClipTun: F(clip),
           uHud: F(0),
+          uAlive: F(live),
           uOnc: this.onc,
         },
         vertexShader: propVS,
@@ -50,6 +51,7 @@ export class World {
     this.mTun = prop({ STRIP: 1 }, 1); // то же, но только внутри туннеля
     this.mInst = prop({ INST: 1 }); // расставленные предметы
     this.mObj = prop({ OBJ: 1 }); // предмет со своей матрицей
+    this.mOff = prop({ OBJ: 1 }, 0, 0); // он же с погашенными маячками
     this.heaven(shared);
     this.sheet(sh);
     land(this, sh);

@@ -33,7 +33,7 @@ window.__mkbot = (skill = 0.7, vmax = 58, raw = false) => {
     if (L === null || !open(L)) L = T.nearest(c.x, at);
     hold -= 1 / 60;
     const B = G.tr.block,
-      all = [...G.tr.cars, G.tr.parked, G.tr.work].filter(o => o && o.state !== 'off' && o.state !== 'onc');
+      all = [...G.tr.movers, G.tr.parked, G.tr.work].filter(o => o && o.state !== 'off' && o.state !== 'onc');
     const score = i => {
       let t = 9,
         gap = 400;

@@ -2,6 +2,7 @@
 import { VERT, STAND, FRAG } from '../../draw/glsl.js';
 import { ANCHOR } from './road.js';
 import { SIGNAL } from '../signal.js';
+import { STROBE } from '../../police/strobe.js';
 
 export const propVS =
   VERT +
@@ -71,12 +72,13 @@ void main(){
 export const propFS =
   FRAG +
   SIGNAL +
+  STROBE +
   /* glsl */ `
 in vec3 vP,vN;
 in vec4 vC,fA,vB,vI;
 in vec2 vUv;
 uniform sampler2D tSign,tNeon,tAd,tPlate;
-uniform float uHud,uOnc; // uOnc — сколько метров до ближайшей встречной
+uniform float uHud,uOnc,uAlive; // uOnc — сколько метров до ближайшей встречной; uAlive — горят ли маячки
 // реклама на светодиодном экране: u — место, sz — размер в метрах, h — свой порядок показа. Широкий экран поделён на части
 vec3 advert(vec2 u,vec2 sz,float h){
   float n=max(1.,floor(sz.x/sz.y/1.15+.5)),x=u.x*n,part=floor(x),pa=sz.x/n/sz.y;
@@ -146,8 +148,7 @@ void main(){
     alb=vec3(.3,.12,.02);
   } // бегущие огни на конусах
   else if(k==18){
-    float p=fract(uTime*1.9),q=fract(p*2.),on1=step(q,.20)+step(.34,q)*step(q,.54);
-    em=vC.rgb*(on1*(vC.b>vC.r?step(p,.5):step(.5,p))*70.+.06);
+    em=vC.rgb*(strobe(uTime,vUv,step(vC.b,vC.r))*42.+.06)*uAlive;
     alb=vC.rgb*.35;
     rough=.25;
   } // проблесковые маячки
@@ -308,14 +309,19 @@ void main(){
     vec4 a=texture(tNoise,vec2(vP.x+s,vP.y)*.06);
     alb*=.7+.5*a.g;
     float y=max(vP.y,0.),w=exp(-y/24.)*1.5+.55*exp(-abs(y-35.)/9.)+.75*exp(-abs(y-68.)/8.)+.5*exp(-abs(y-88.)/6.);
-    em=alb*mix(vec3(.62,.80,1.),vec3(1.,.74,.46),step(.5,vI.y))*w*2.3*step(-1.,vP.y);
+    em=alb*mix(vec3(.62,.80,1.),vec3(1.,.74,.46),step(.5,vI.y))*w*1.7*step(-1.,vP.y);
     rough=.6;
   } else if(k==35){ // ванта: светодиоды гонят по ней волну
     float w=.42+.58*pow(.5+.5*sin(vP.y*.075-uTime*.9+vP.z*.012),3.);
-    em=mix(vec3(.30,.62,1.),vec3(1.,.55,.24),step(.5,vI.y))*w*exp(-max(vP.y,0.)/70.)*1.5;
+    em=mix(vec3(.30,.62,1.),vec3(1.,.55,.24),step(.5,vI.y))*w*exp(-max(vP.y,0.)/70.)*.85;
     alb=vec3(.30);
     rough=.35;
   } else if(k==36)em=vC.rgb*3.2; // светодиодная нить
+  else if(k==37){ // тонированное стекло, за ним чуть светятся приборы
+    alb=vC.rgb;
+    rough=.07;
+    em=vec3(.010,.017,.014)*smoothstep(.2,-.6,n.y);
+  } else if(k==38)rough=.24; // крашеный борт
   else if(k==32){ // солома: спираль намотки и торчащие стебли
     vec4 a=texture(tNoise,vec2(s*.9+vP.y*.4,vP.y*1.7)),b=texture(tNoise,vec2(s*4.,vP.y*5.+vP.x*3.));
     alb*=.35+.8*a.g+.5*(b.r-.4);

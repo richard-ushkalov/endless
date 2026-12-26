@@ -95,7 +95,9 @@ export class Vehicle extends Rigid {
         vx: 0,
         torque: 0,
         abs: false,
-        ...(keep ? null : { toe: 0, camber: 0, egg: 0, lost: false, dx: 0, dz: 0 }),
+        ...(keep
+          ? null
+          : { toe: 0, camber: 0, egg: 0, lost: false, dx: 0, dz: 0, hole: false, flat: 0, at: undefined }),
       });
     this.read();
     this.ax = this.ay = 0;
@@ -193,6 +195,7 @@ export class Vehicle extends Rigid {
     this.read(dt);
     this.crush.relax(5);
     this.touchT += dt;
+    for (const w of this.wheels) if (w.hole && w.flat < 1) w.flat = Math.min(1, w.flat + dt / 0.8);
     this.jolt.multiplyScalar(Math.exp(-dt / 0.1));
     if (this.v.lengthSq() < 0.06 && this.w.lengthSq() < 0.03 && !this.engine) this.still += dt;
     else this.still = 0;
@@ -297,7 +300,7 @@ export class Vehicle extends Rigid {
       const x = p.x + w.rx,
         z = p.z + w.rz,
         hg = this.surface.height(x, -z) + (w.egg ? w.egg * Math.sin(w.spin) : 0),
-        defl = w.free - (w.y - hg);
+        defl = w.free - 0.052 * w.flat - (w.y - hg);
       const N = (w.load = defl > 0 ? Math.max(0, c.kt * defl - c.ct * w.v) : 0);
       // часть боковой силы и тяги передают рычаги, минуя пружины: меньше крен и клевок
       const link = (-w.side * w.py * c.hrc[f]) / c.track + (w.front ? -0.09 : 0.15) * w.px || 0;
@@ -340,7 +343,7 @@ export class Vehicle extends Rigid {
           mu *= 1 - 0.5 * d * sat((a - 14) / 26);
         }
       }
-      mu *= w.ground = this.surface.grip(x, -z);
+      mu *= (w.ground = this.surface.grip(x, -z)) * (1 - 0.4 * w.flat);
       const slide = Math.hypot(sx, sy);
       force(out, kx, ky, N, mu, c.peakX, c.peakY, slide);
       if (a < 4 && N > 0) {
@@ -361,7 +364,14 @@ export class Vehicle extends Rigid {
         spot.set(w.rx, ry, w.rz),
         push.set((out.fx + drag) * hx - out.fy * hz, 0, (out.fx + drag) * hz + out.fy * hx),
       );
-      w.torque = -c.R * out.fx - Math.sign(w.om) * this.surface.soft(x, -z) * N * c.R * sat(Math.abs(w.om) * 0.3);
+      // спущенное колесо жуёт само себя: тормозит и тянет в свою сторону
+      w.torque =
+        -c.R * out.fx -
+        Math.sign(w.om) *
+          (this.surface.soft(x, -z) + (0.05 + 0.0045 * Math.abs(w.om * c.R)) * w.flat) *
+          N *
+          c.R *
+          sat(Math.abs(w.om) * 0.3);
     }
     if (this.engine) this.drive(h);
     for (const w of W) {

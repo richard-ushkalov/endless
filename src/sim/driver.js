@@ -49,6 +49,7 @@ export class Driver {
     this.shift = null;
     this.next = null;
     this.wait = 0;
+    this.will = 0; // насколько резво едут последние секунды: по этому коробка выбирает передачу
     this.hold = 0;
     this.reverseT = 0;
     this.lever = [...GATE[gear]];
@@ -237,15 +238,17 @@ export class Driver {
       u = c.ctl,
       rpm = this.speedRpm(this.gear);
     this.wait -= dt;
+    // коробка помнит, насколько резво едут: иначе дробь по газу гоняла бы её между двумя передачами
+    this.will += (gas - this.will) * Math.min(1, dt * (gas > this.will ? 6 : stop > 0.2 ? 0.5 : 0.8));
     if (this.slide > 0.35 && rpm < ENGINE.limit - 250 && rpm > 1900) this.wait = Math.max(this.wait, 0.25); // боком не переключаются
     if (!this.manual && !this.shift && this.next === null && this.gear > 0 && this.wait <= 0) {
       const spin = Math.max(c.wheels[2].rho, c.wheels[3].rho) > 1.6,
-        top = lerp(3000, 6650, sat(gas * 1.1));
+        top = lerp(3000, 6650, sat(this.will * 1.1));
       if (rpm > top && this.gear < 6 && !spin && c.vx > 3) this.order(this.gear + 1);
       else if (this.gear > 1) {
         const lower = this.speedRpm(this.gear - 1);
         if (
-          (gas > 0.7 && stop < 0.2 && rpm < 3600 && lower < 6000) ||
+          (gas > 0.7 && this.will > 0.75 && stop < 0.2 && rpm < 3600 && lower < 6000) ||
           (rpm < (stop > 0.2 ? 2500 : 1550) && lower < 5600)
         )
           this.order(this.gear - 1);

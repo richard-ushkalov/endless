@@ -10,6 +10,7 @@ import { lamps, behind, glints } from './light.js';
 import { leaves } from './leaves.js';
 import { spray } from './spray.js';
 import { shafts } from './shafts.js';
+import { flats } from './flats.js';
 import { mutual } from './mutual.js';
 
 const dq = new THREE.Quaternion(),
@@ -77,6 +78,7 @@ export function present(G, dt) {
   G.tracks.draw(G, ds);
   G.trample.draw(G, ds);
   G.exhaust.draw(G, ds, all, !cabin);
+  flats(G, ds, all);
   G.clutter.draw(G, ds);
   shafts(G, all, mode === CHASE || mode === WITNESS, rain, fog);
   k.fx.update(ds, sc, sh.uAir.value, G.vel, rain);
@@ -199,7 +201,7 @@ function hero(G, sc, t, wreck, ds) {
   G.far = distant(G, ds);
   const hi = G.flashT > 0 ? (Math.sin(t * 30) > -0.35 ? 1 : 0) : G.far,
     stop = d.brake > 0.08 || (wreck && c.ctl.brake > 0.3) ? 1 : 0;
-  H.lights(1, stop, bl, bl, 1, hi, !wreck && d.gear < 0 ? 1 : 0);
+  H.lights(G.lamps, stop, bl, bl, G.lamps, hi, !wreck && d.gear < 0 ? 1 : 0);
   H.weather(ds, G.rain * (1 - G.und), c.vS);
   // диски греются от торможения и остывают на ветру
   G.hot = clamp(
@@ -220,7 +222,7 @@ function hero(G, sc, t, wreck, ds) {
     M = H.mesh.matrix.elements;
   sh.uBeam.value.set(M[12] + fx * 2.25, 0.64 + c.p.y - c.cy, M[14] + fz * 2.25, Math.atan2(fx, -fz));
   sh.uBeamI.value.set(
-    Math.max(0.05, 1 - 0.48 * (br.x + br.y)) * (e[4] < 0.5 ? 0.1 : 1),
+    Math.max(0.05, 1 - 0.48 * (br.x + br.y)) * (e[4] < 0.5 ? 0.1 : 1) * Math.max(G.lamps, hi, 0.001),
     hi,
     -0.004 - Math.asin(clamp(e[7], -1, 1)) * 0.8,
   );
@@ -235,7 +237,7 @@ function distant(G, ds) {
       const d = o.s - s;
       return o.state === 'off' || o.dark || d < 0 || d > (o.dir < 0 ? 150 : 70);
     });
-  G.farT = dark && free ? (G.cut ? 1 : (G.farT || 0) + ds) : 0;
+  G.farT = dark && free && G.lamps ? (G.cut ? 1 : (G.farT || 0) + ds) : 0;
   const want = G.farT > 0.5 ? 1 : 0;
   return G.cut ? want : damp(G.far || 0, want, want ? 9 : 16, ds);
 }
@@ -290,7 +292,7 @@ function shadows(G, all, sc) {
       (o.L / 2) * up,
       b ? b.psi : o.yaw,
       o.brk || 0,
-      (o.state === 'parked' && o !== tr.police) || o.dim < 0.5 ? 0 : 1,
+      (o.state === 'parked' && o !== tr.guard && !o.unit) || o.dim < 0.5 ? 0 : 1,
       o.H,
     );
   }

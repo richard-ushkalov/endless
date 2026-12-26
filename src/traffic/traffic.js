@@ -13,6 +13,7 @@ import { Victim } from './victim.js';
 
 const VL = [112, 100, 89, 80]; // км/ч по рядам слева направо
 const WAY = 28, // машин в своём потоке; остальные — встречные, поперечные и стоящие
+  CREWS = 8, // машин полиции: погоня и заслон разом
   KERB = 13; // настоящих машин у тротуара рядом с игроком
 /** Кто ездит по каким дорогам: доли в процентах */
 const MIX = {
@@ -53,13 +54,16 @@ export class Traffic {
     for (let i = 0; i < WAY + side; i++) this.cars.push(this.make(i));
     this.parked = this.make(200);
     this.ghost = this.make(201);
-    this.police = this.make(202);
+    this.guard = this.make(202); // экипаж у разбитой машины рекорда
     this.work = this.make(203);
     this.kerb = Array.from({ length: KERB }, (_, i) => this.make(210 + i));
-    this.others = [this.parked, this.ghost, this.police, this.work, ...this.kerb];
-    this.all = [...this.cars, ...this.others];
+    this.others = [this.parked, this.ghost, this.guard, this.work, ...this.kerb];
+    this.units = Array.from({ length: CREWS }, (_, i) => this.make(230 + i));
+    this.movers = [...this.cars, ...this.units]; // все, кого надо видеть на дороге
+    this.all = [...this.movers, ...this.others];
     this.side = side;
-    this.block = null;
+    this.block = null; // ремонт: закрытый ряд
+    this.gate = null; // полиция держит поток: где встать и какой ряд оставить пустым
     this.cross = new Cross(this);
     this.rows = new Kerb(this, kit);
     this.reset(seed);
@@ -127,7 +131,7 @@ export class Traffic {
     this.t = 0;
     this.chk = 0;
     this.nextPark = 1500 + 900 * hash(seed, 5);
-    this.block = null;
+    this.block = this.gate = null;
     for (const c of this.all) this.hide(c);
     this.flow.reset();
     this.cross.reset();
@@ -183,7 +187,6 @@ export class Traffic {
       brk: 0,
       mad: 0,
       hl: 0,
-      cop: 0,
       look: 0, // через сколько секунд снова посмотреть на повороты и на конец ряда
       scan: 0,
       vb: 99,
@@ -195,7 +198,7 @@ export class Traffic {
     });
   }
   free(s, lane, gap) {
-    for (const c of this.cars)
+    for (const c of this.movers)
       if (c.state !== 'off' && Math.abs(c.s - s) < gap + c.L / 2 && (c.lane === lane || c.tl === lane)) return false;
     return true;
   }
@@ -227,7 +230,7 @@ export class Traffic {
     for (const c of this.cars) {
       if (c.state === 'off') continue;
       const d = (c.s - p.s) * F;
-      if (c.state === 'onc' ? d < -150 || d > 640 : d < (c.cop === 2 ? -480 : -110) || d > 620) this.hide(c);
+      if (c.state === 'onc' ? d < -150 || d > 640 : d < -110 || d > 620) this.hide(c);
       else if (!ASIDE[c.state] && c.dir > 0) live++;
     }
     const W = road.nextWork(p.s),
@@ -240,6 +243,7 @@ export class Traffic {
           p.s + (first ? 42 + r.next() * 440 : p.vS < 24 && F > 0 && r.next() < 0.5 ? -95 : (430 + r.next() * 130) * F),
         lanes = road.lanes(s),
         lane = lanes[r.int(lanes.length)];
+      if (this.gate && s > this.gate.s - 60 && s < this.gate.s + 200) continue; // дорога перекрыта
       if (!shut(lane, s) && this.free(s, lane, first ? 20 : 17) && Math.abs(s - p.s) >= 30 && this.scarce(s, N, 1)) {
         this.spawn(c, s, lane);
         live++;
@@ -327,7 +331,7 @@ export class Traffic {
     this.cross.step(dt, p);
     this.rows.step(p);
     for (const c of this.cars) {
-      if (c.state === 'drive') c.cop === 2 ? this.kit.cop.drive(c, dt, p, this) : this.flow.drive(c, dt, p, ctl);
+      if (c.state === 'drive') this.flow.drive(c, dt, p, ctl);
       else if (c.state === 'onc') this.pass(c, dt);
       else if (c.state === 'cross') this.cross.drive(c, dt, p, ctl);
     }
@@ -360,8 +364,8 @@ export class Traffic {
     b.adopt(c.x, c.s, c.yaw, nose(c), c.ride, 0, true);
     b.r = 0;
     b.owner = c;
-    c.mind.reset(hash(c.i, this.n, 3), c.cop === 2);
-    if (c.state === 'parked') {
+    c.mind.reset(hash(c.i, this.n, 3));
+    if (c.state === 'parked' && !c.unit) {
       c.mind.mode = 2;
       b.ctl.hand = 1;
       if (c.dark) c.haz = 1; // сигнализация
@@ -378,6 +382,7 @@ export class Traffic {
     for (const c of this.all) {
       if (c.state !== 'loose') continue;
       const b = c.body;
+      if (c.unit && !c.mind.out) continue; // за рулём полиция
       if (b.asleep) {
         c.brk = 0;
         if (!c.mind.rested(dt) || c.was !== 'drive') continue;
@@ -417,7 +422,7 @@ export class Traffic {
       bl: 0,
       tl: c.lane,
       hurt: true,
-      haz: c.cop === 2 ? 0 : 1,
+      haz: 1,
       hazT: 6 + 6 * c.bold,
       v0: Math.min(c.v0, 82 * KM),
       next: 6,

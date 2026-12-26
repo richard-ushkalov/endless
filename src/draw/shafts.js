@@ -12,6 +12,7 @@ in vec4 iB; // куда: единичный вектор; полуширина �
 in vec4 iC; // цвет и сила
 uniform vec2 uRes;
 out vec4 vQ;
+flat out vec2 vL;
 out vec3 vC;
 void main(){
   vec3 A=iA.xyz,D=iB.xyz,B=A+D*iA.w;
@@ -37,25 +38,34 @@ void main(){
   float r=mix(ra,rb,t);
   q.xy+=(n*position.x*r+d*position.y*r*.6)/uRes*2.*q.w;
   gl_Position=q;
-  vQ=vec4(position.x,t,iA.w,gain);
-  vC=iC.rgb*iC.a;
+  // отрицательная сила — прожектор: луч собран зеркалом и не гаснет за несколько метров
+  // клин расширяется, и поперечную координату между вершинами надо вести по экрану, без перспективы: отсюда множитель w
+  vQ=vec4(position.x*r,t,r,1.)*q.w;
+  vL=vec2(iC.a<0.?-iA.w:iA.w,gain);
+  vC=iC.rgb*abs(iC.a);
 }`;
 const FS =
   FRAG +
   /* glsl */ `
 in vec4 vQ;
+flat in vec2 vL;
 in vec3 vC;
 uniform float uHaze,uDrop;
 void main(){
-  float x=vQ.x,t=vQ.y,m=t*vQ.z;
+  float x=vQ.x/vQ.z,t=vQ.y/vQ.w,m=t*abs(vL.x);
   float core=exp(-x*x*(3.+5.*exp(-m*.8)))-.05,fall=smoothstep(1.,.0,t)/(1.+m*.55+m*m*.10);
-  core*=smoothstep(.7,7.,1./gl_FragCoord.w);
+  float dist=1./gl_FragCoord.w;
+  if(vL.x<0.){
+    core=smoothstep(1.,.25,abs(x));
+    fall=smoothstep(1.,.80,t)*.055/(.12+t)*smoothstep(3.,34.,dist);
+  }
+  core*=smoothstep(.7,7.,dist);
   vec2 q=gl_FragCoord.xy/uRes.y;
   // капли: быстрые короткие штрихи, разные на каждом слое
-  float k=texture(tNoise,vec2(q.x*7.+vQ.z*.1,q.y*.9+uTime*2.9)).a*texture(tNoise,vec2(q.x*11.3,q.y*1.4+uTime*3.7)).a;
+  float k=texture(tNoise,vec2(q.x*7.+vL.x*.1,q.y*.9+uTime*2.9)).a*texture(tNoise,vec2(q.x*11.3,q.y*1.4+uTime*3.7)).a;
   float drop=smoothstep(.42,.95,k)*uDrop;
   float haze=uHaze*(.7+.6*texture(tNoise,vec2(q.x*.8,q.y*.8-uTime*.05)).g);
-  float a=max(core,0.)*fall*vQ.w;
+  float a=max(core,0.)*fall*vL.y;
   outC=vec4(vC*a*(haze+drop*2.6),1.);
 }`;
 
@@ -67,6 +77,7 @@ export class Shafts {
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
     this.N = N;
     this.n = 0;
+    this.wait = []; // лучи, поставленные раньше, чем начался кадр машин
     this.at = {};
     for (const k of ['iA', 'iB', 'iC']) {
       const b = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4);
@@ -95,6 +106,8 @@ export class Shafts {
     this.n = 0;
     this.u.uHaze.value = haze;
     this.u.uDrop.value = drop;
+    for (const q of this.wait) this.add(...q);
+    this.wait.length = 0;
   }
   /** Луч из точки (x, y, z) по единичному направлению (dx, dy, dz) */
   add(x, y, z, dx, dy, dz, len, wide, r, g, b, k) {

@@ -11,7 +11,7 @@ export function shafts(G, all, out, rain, fog) {
     beam(S, G.hero, G.hero.mesh.matrix.elements, 1, Math.max(G.flashT > 0 ? 1 : 0, G.far || 0), 17, false);
   for (const o of all) {
     const d = o.s - sc;
-    if (d > 130 || d < -60 || (o.state === 'parked' && o !== G.tr.police) || o.dim < 0.5) continue;
+    if (d > 130 || d < -60 || (o.state === 'parked' && o !== G.tr.guard && !o.unit) || o.dim < 0.5) continue;
     const u = o.view.u,
       low = u.uBeams.value.x;
     if (low < 0.05 || !o.view.mesh.visible) continue;

@@ -30,7 +30,7 @@ export function points(G, dt) {
   G.top = Math.max(G.top, kmh);
   if (G.fukT > 0) G.fukT -= dt;
   if (G.sideT > 0) G.sideT -= dt;
-  if (kmh > 90) G.score += (kmh / 100) ** 2 * 11 * G.mult * (G.kit.cop.on ? 2 : 1) * dt;
+  if (kmh > 90) G.score += (kmh / 100) ** 2 * 11 * G.mult * G.police.pay * dt;
   if (G.left > 0 && (G.left -= dt / 5) <= 0) {
     G.combo = 0;
     G.mult = 1;
@@ -100,7 +100,7 @@ function take(G, o, rel, name) {
   G.side = o.sd;
   G.sideT = 4;
   G.mult = Math.min(8, 1 + 0.25 * n) + (n >= 12 ? 2 : 0);
-  pts = Math.round((pts * clamp(rel / 14, 0.7, 2.2) * G.mult) / 10) * 10;
+  pts = Math.round((pts * clamp(rel / 14, 0.7, 2.2) * G.mult * G.police.pay) / 10) * 10;
   G.score += pts;
   G.osd.say(t, '+' + pts, n === 12);
   G.emit('take', n, zig, g);
