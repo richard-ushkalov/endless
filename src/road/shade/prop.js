@@ -1,6 +1,7 @@
 // Шейдер придорожных предметов: отбойники, фонари, знаки, порталы, заправка. Вид поверхности задаёт номер в цвете вершины.
 import { VERT, STAND, FRAG } from '../../draw/glsl.js';
 import { ANCHOR } from './road.js';
+import { SIGNAL } from '../signal.js';
 
 export const propVS =
   VERT +
@@ -35,11 +36,18 @@ void main(){
     p.z=-p.z;
     vN.z=-vN.z;
   }
-  p=p*vec3(iB.x,iB.y,1.)+vec3(iA.x,iA.y,-(iA.z-uBase));
+  p*=vec3(iB.x,iB.y,1.);
+  if(iB.w>9.5){
+    // 10…13 — предмет повёрнут на столько четвертей; 20…23 — ещё и показывает свою клетку атласа вывесок
+    float a=(iB.w-(iB.w>19.5?20.:10.))*1.5707963,ca=cos(a),sa=sin(a);
+    p.xz=vec2(p.x*ca+p.z*sa,p.z*ca-p.x*sa);
+    vN.xz=vec2(vN.x*ca+vN.z*sa,vN.z*ca-vN.x*sa);
+    if(iB.w>19.5)vUv=uv+vec2(mod(iB.z,4.)*.25,-floor(iB.z*.25+.01)/16.);
+  }
+  p+=vec3(iA.x,iA.y,-(iA.z-uBase));
   vI=vec4(iA.w,iB.z,iB.w,iA.z);
   if(iB.w>.5&&iB.w<1.5)vUv=vec2(iB.z,0.)+uv;
-  if(iB.w>2.5)p.x+=(iB.w>3.5?-1.:1.)*(mod(uTime*(12.+4.*iB.z)+iB.z*190.,190.)-95.);
-
+  if(iB.w>2.5&&iB.w<9.5)p.x+=(iB.w>3.5?-1.:1.)*(mod(uTime*(12.+4.*iB.z)+iB.z*190.,190.)-95.);
 #endif
 #ifdef STRIP
   float d=line(p.z,aS.z);
@@ -62,12 +70,25 @@ void main(){
 }`;
 export const propFS =
   FRAG +
+  SIGNAL +
   /* glsl */ `
 in vec3 vP,vN;
 in vec4 vC,fA,vB,vI;
 in vec2 vUv;
-uniform sampler2D tSign;
+uniform sampler2D tSign,tNeon,tAd;
 uniform float uHud;
+// реклама на светодиодном экране: u — место, sz — размер в метрах, h — свой порядок показа. Широкий экран поделён на части
+vec3 advert(vec2 u,vec2 sz,float h){
+  float n=max(1.,floor(sz.x/sz.y/1.15+.5)),x=u.x*n,part=floor(x),pa=sz.x/n/sz.y;
+  vec2 dx=dFdx(u)*vec2(n,1.),dy=dFdy(u)*vec2(n,1.),q=vec2(x-part,u.y)-.5,cr=pa>1.?vec2(1.,1./pa):vec2(pa,1.);
+  vec3 S=showing(h+part*.0137,uTime);
+  float wipe=step(q.x+.5,S.z*1.02);
+  float id=mix(S.y,S.x,wipe);
+  q=q*cr*(1.-.05*S.z)+.5;
+  vec2 c=vec2(mod(id,4.),floor(id*.25)),k=cr*vec2(.25,1./3.);
+  vec3 a=textureGrad(tAd,vec2((c.x+q.x)*.25,1.-(c.y+1.-q.y)/3.),dx*k,dy*k).rgb;
+  return a*(1.-.8*smoothstep(.006,.0,abs(q.x-.5-S.z*1.02+.5))*step(S.z,.97));
+}
 void main(){
   vec4 vA=fA;
   vec3 glow=vec3(0.);
@@ -220,6 +241,44 @@ void main(){
     vec3 t=texture(tSign,vUv).rgb;
     em=t*3.2;
     alb=vec3(.01);
+  } else if(k==21){ // линза светофора
+    vec2 sg=signal(vI.y),q=vUv-.5;
+    int i=int(vC.r*8.+.5);
+    float want=float(2-i%3),on1=1.-step(.5,abs((i<3?sg.x:sg.y)-want)),r=length(q);
+    vec3 col=want<.5?vec3(1.,.035,.012):want<1.5?vec3(1.,.42,.03):vec3(.03,1.,.42);
+    float dots=mix(smoothstep(.5,.25,length(fract(vUv*11.)-.5))*1.5,.62,sat(dist/14.));
+    em=col*step(r,.48)*(on1*(want<1.?34.:26.)*dots+.02);
+    alb=vec3(.02);
+    rough=.3;
+  } else if(k==22){ // светодиодный экран; vI.x — его размеры, у киосков и остановок их нет
+    vec2 sz=vI.x>1.?vec2(floor(vI.x)*.1,fract(vI.x)*100.):vec2(1.,1.9);
+    float px=mix(smoothstep(.5,.2,length(fract(vUv*sz*22.)-.5))*1.7,.62,sat(dist/22.));
+    vec3 a=advert(vUv,sz,vI.y);
+    em=a*a*(vI.x>1.?px*6.5:2.2);
+    if(vI.x>1.&&vI.y<.45){ // внизу бежит строка новостей
+      float tk=smoothstep(.02,.0,vUv.y*sz.y-.62)*step(.05,vUv.y*sz.y);
+      vec2 tu=vec2(fract(vUv.x*sz.x/19.+uTime*.05),1.-(1792.+64.*(floor(vI.y*8.)+1.-vUv.y*sz.y/.62))/2048.);
+      em=mix(em,vec3(1.,.62,.14)*textureLod(tNeon,tu,0.).r*4.*px,tk);
+    }
+    alb=vec3(.012);
+    rough=.35;
+  } else if(k==23){ // неон и короба вывесок; редкая трубка доживает свой век
+    vec3 t=texture(tNeon,vUv).rgb;
+    float h=hash1(vI.w*.731+vI.y*3.7),fl=h>.93?step(.35,hash1(floor(uTime*13.)+h*50.))*.85+.15:1.;
+    em=t*t*4.2*fl;
+    alb=vec3(.02);
+    rough=.3;
+  } else if(k==24){ // маркиза: полосатая ткань, снизу её греет свет витрины
+    float h=floor(vI.y*7.),st=step(.5,fract(vUv.x*1.6));
+    vec3 a=h<1.?vec3(.20,.018,.014):h<2.?vec3(.016,.06,.03):h<3.?vec3(.018,.028,.09):h<4.?vec3(.22,.13,.02):vec3(.05);
+    alb=mix(a,mix(a,vec3(.26,.24,.20),step(h,4.5)),st)*(.75+.4*texture(tNoise,vUv*.7).g);
+    em=alb*vec3(1.,.78,.5)*.8*(1.-abs(n.y)*.3);
+    rough=.6;
+  } else if(k==25)em=vC.rgb*13.; // ровный свет: плафон, шар над входом в метро
+  else if(k==26){ // мокрый полиэтилен мешков
+    n=normalize(n+(texture(tNoise,vP.xy*1.7+vP.z*.9).rgb-.5)*1.3);
+    alb=vC.rgb;
+    rough=.22;
   } else if(k==13){
     float d=mix(smoothstep(.46,.20,length(fract(vUv*vec2(6.,5.))-.5)),.42,sat(dist/16.));
     em=vec3(1.,.045,.012)*1.5*d+vec3(.86,.93,1.)*uShot.w*d*step(abs(vP.x-uShot.x),1.7)*3.;
@@ -232,7 +291,7 @@ void main(){
   lamps(vP,n,v,rough,on,led,L);
   vec3 E=L.d+ambient(n,vA,vB)*1.7*tunK*(1.-.6*und(vP))+glow;
   vec3 bd=normalize(vH),hb=beamE(vW);
-  E+=hb*max(dot(n,bd),0.)+shotE(vP,n);
+  E+=hb*max(dot(n,bd),0.)+shotE(vP,n)+shopE(vP,n)+crossE(vP,n);
   vec3 c=alb*(1.-metal*.6)*E/PI+L.s*mix(vec3(.04),alb,metal);
   if(metal>.4||rough<.45)c+=env(vP,reflect(-v,n),rough,vA,vB)*mix(vec3(.04+.3*pow(1.-sat(dot(n,v)),5.)),alb,metal);
   if(retro>0.){

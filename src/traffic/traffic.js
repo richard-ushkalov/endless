@@ -2,6 +2,8 @@
 // становится настоящим телом с подвеской и шинами; если водитель её поймал — возвращается в поток.
 import { CarView, TYPES } from './fleet.js';
 import { Flow, KM } from './flow.js';
+import { Cross } from './cross.js';
+import { Kerb } from './kerb.js';
 import { Rng, clamp, hash, lerp, smooth } from '../rng.js';
 import { Vehicle } from '../sim/vehicle.js';
 import { Fittings } from '../sim/fittings.js';
@@ -10,7 +12,8 @@ import { chassis } from '../sim/specs.js';
 import { Victim } from './victim.js';
 
 const VL = [112, 100, 89, 80]; // км/ч по рядам слева направо
-const WAY = 28; // машин в своём потоке; остальные — встречные и стоящие
+const WAY = 28, // машин в своём потоке; остальные — встречные, поперечные и стоящие
+  KERB = 13; // настоящих машин у тротуара рядом с игроком
 /** Кто ездит по каким дорогам: доли в процентах */
 const MIX = {
   hw: { sedan: 26, hatch: 18, suv: 20, old: 11, van: 10, truck: 10, bus: 5 },
@@ -36,6 +39,10 @@ const still = {
   dir: 1,
 };
 
+const ASIDE = { onc: 1, cross: 1 }; // своя полоса им не нужна
+/** Скорость машины носом вперёд */
+const nose = c => (c.state === 'parked' ? 0 : c.state === 'cross' ? c.vn : c.v * c.dir);
+
 export class Traffic {
   constructor(kit, seed, side = 9) {
     this.kit = kit;
@@ -48,10 +55,13 @@ export class Traffic {
     this.ghost = this.make(201);
     this.police = this.make(202);
     this.work = this.make(203);
-    this.others = [this.parked, this.ghost, this.police, this.work];
+    this.kerb = Array.from({ length: KERB }, (_, i) => this.make(210 + i));
+    this.others = [this.parked, this.ghost, this.police, this.work, ...this.kerb];
     this.all = [...this.cars, ...this.others];
     this.side = side;
     this.block = null;
+    this.cross = new Cross(this);
+    this.rows = new Kerb(this, kit);
     this.reset(seed);
   }
   make(i) {
@@ -61,7 +71,7 @@ export class Traffic {
       ride: new Ride(),
       mind: new Victim(),
       at: { R: { elements: new Array(9) }, p: { x: 0, y: 0, z: 0 }, cy: 0, cz: 0 },
-      state: 'off', // drive — едет сам, onc — за отбойником навстречу, parked — стоит, loose — ведёт физика
+      state: 'off', // drive — едет сам, onc — за отбойником навстречу, cross — поперёк проспекта, parked — стоит, loose — ведёт физика
       body: null,
       fit: null,
       dir: 1, // −1 — едет навстречу
@@ -93,6 +103,9 @@ export class Traffic {
     c.body = null;
     c.fit = null;
     c.hurt = false;
+    c.dark = 0;
+    c.run = c.halts = 0; // какой перекрёсток проскакивает и перед каким встаёт
+    c.shun = false;
     c.y = 0;
     c.dim = 1;
     v.mesh.visible = true;
@@ -116,6 +129,9 @@ export class Traffic {
     this.nextPark = 1500 + 900 * hash(seed, 5);
     this.block = null;
     for (const c of this.all) this.hide(c);
+    this.flow.reset();
+    this.cross.reset();
+    this.rows.reset();
   }
   /** Настойчивость водителей: растёт с пройденным путём */
   get zeal() {
@@ -198,7 +214,7 @@ export class Traffic {
     const near = 1.5 * this.space(s, N);
     let have = 0;
     for (const c of this.cars)
-      if (c.state !== 'off' && c.state !== 'onc' && c.dir === dir && Math.abs(c.s - s) < near) have++;
+      if (c.state !== 'off' && !ASIDE[c.state] && c.dir === dir && Math.abs(c.s - s) < near) have++;
     return have < 3;
   }
   /** Держим нужное число машин впереди и немного сзади */
@@ -212,7 +228,7 @@ export class Traffic {
       if (c.state === 'off') continue;
       const d = (c.s - p.s) * F;
       if (c.state === 'onc' ? d < -150 || d > 640 : d < (c.cop === 2 ? -480 : -110) || d > 620) this.hide(c);
-      else if (c.state !== 'onc' && c.dir > 0) live++;
+      else if (!ASIDE[c.state] && c.dir > 0) live++;
     }
     const W = road.nextWork(p.s),
       shut = (L, s) => (W && L === W[2] && s > W[0] - 260 && s < W[1] + 25) || road.lane(L, s + 230) !== 1;
@@ -308,9 +324,12 @@ export class Traffic {
   step(dt, p, ctl) {
     this.t += dt;
     this.fill(p, false);
+    this.cross.step(dt, p);
+    this.rows.step(p);
     for (const c of this.cars) {
       if (c.state === 'drive') c.cop === 2 ? this.kit.cop.drive(c, dt, p, this) : this.flow.drive(c, dt, p, ctl);
       else if (c.state === 'onc') this.pass(c, dt);
+      else if (c.state === 'cross') this.cross.drive(c, dt, p, ctl);
     }
     if (ctl.flash || ctl.horn) this.flow.ask(p);
     if ((this.chk -= dt) < 0) {
@@ -338,14 +357,15 @@ export class Traffic {
     b.surface = this.kit.surface;
     if (y < -0.5) b.surface = Object.assign(Object.create(b.surface), { height: () => y, right: () => 1e6 });
     b.water = this.kit.pud;
-    b.adopt(c.x, c.s, c.yaw, c.state === 'parked' ? 0 : c.v * c.dir, c.ride, 0, true);
+    b.adopt(c.x, c.s, c.yaw, nose(c), c.ride, 0, true);
     b.r = 0;
     b.owner = c;
     c.mind.reset(hash(c.i, this.n, 3), c.cop === 2);
     if (c.state === 'parked') {
       c.mind.mode = 2;
       b.ctl.hand = 1;
-    }
+      if (c.dark) c.haz = 1; // сигнализация
+    } else if (c.state === 'cross') c.mind.mode = 1; // водитель стоит на тормозе: возвращаться ему некуда
     c.was = c.state;
     c.state = 'loose';
     c.bl = 0;
@@ -412,32 +432,34 @@ export class Traffic {
 
   // ---------- внешний вид. sc — путь камеры
   draw(sc, dt) {
+    this.rows.draw(sc);
     const blink = Math.sin(this.t * 9.4) > 0 ? 1 : 0;
     for (const c of this.all) {
-      if (c.state === 'off') continue;
+      if (c.state === 'off' || !c.view.mesh.visible) continue;
       const v = c.view,
         u = v.u,
         d = c.s - sc,
         far = Math.abs(d);
-      let head = 1,
-        tail = 1;
+      let head = c.dark ? 0 : 1,
+        tail = head;
       if (c.state === 'loose') {
         const b = c.body;
         v.pose(b, sc);
         v.wheels(b);
         v.damage(b, c.fit);
         u.uSpeed.value = b.vS;
-        head = c.dim;
-        tail = c.dim > 0.5 ? 1 : 0;
+        head *= c.dim;
+        tail = head > 0.5 ? 1 : 0;
       } else {
         const R = c.ride,
           A = c.at,
           e = A.R.elements,
-          own = c.state === 'drive',
-          f = c.v * c.dir;
+          own = c.state === 'drive' || c.state === 'cross',
+          f = nose(c);
         if (dt > 0) {
-          const turn = c.dir * this.road.curv(c.s) * f * f;
-          R.step(dt, this.kit.surface, c.x, c.s, c.yaw, f, own ? c.a : 0, turn, far < 170 && own);
+          const lies = c.state === 'cross',
+            turn = lies ? 0 : c.dir * this.road.curv(c.s) * f * f;
+          R.step(dt, this.kit.surface, c.x, c.s, c.yaw, f, own ? c.a : 0, turn, far < 170 && own, lies ? 0 : c.x);
         }
         R.matrix(c.yaw, e);
         A.p.x = c.x + e[6] * A.cz;
@@ -446,9 +468,9 @@ export class Traffic {
         v.pose(A, sc);
         const rel = c.dir > 0 ? c.yaw : Math.atan2(-Math.sin(c.yaw), -Math.cos(c.yaw)),
           bend = Math.atan(this.road.curv(c.s) * c.dir * c.L * 0.6),
-          st = own ? clamp(rel * 0.8 + bend, -0.6, 0.6) : 0;
+          st = c.state === 'drive' ? clamp(rel * 0.8 + bend, -0.6, 0.6) : 0;
         for (let i = 0; i < 4; i++) v.wheel(i, R.comp[i], i < 2 ? st : 0, 0, R.spin);
-        u.uSpinV.value = Math.min(1, Math.abs(c.v) / 14);
+        u.uSpinV.value = Math.min(1, Math.abs(f) / 14);
         u.uSpeed.value = c.v;
         if (c.hurt) v.damage(c.body, c.fit);
       }

@@ -1,7 +1,8 @@
 // Дорога целиком: к оси и рядам добавлены туннели, ремонт, путепроводы, заправки и камеры. Всё это бывает только на шоссе.
 import { hash, lerp, noise1, sat } from '../rng.js';
-import { LAMP_P } from './plan.js';
+import { BLOCK, LAMP_P } from './plan.js';
 import { Path } from './path.js';
+import { litter, posts } from './city.js';
 
 const WORK_P = 3800; // раз в столько метров попадается ремонт, если есть место
 
@@ -161,16 +162,48 @@ export class Road extends Path {
   }
 
   // ---------- перекрёстки проспекта
-  /** Перекрёсток номер k участка q: через 96 м, последний — не у самого края */
-  crossing(q, k) {
-    const s = q.s0 + 118 + k * 96;
-    return k >= 0 && s < q.s1 - 90 ? s : 0;
+  /** Перекрёсток, который попал в клетку номер k по 96 м: { s, q — участок, i — номер в нём } */
+  crossCell(k) {
+    return this.once('cross', k, () => this.inCell(k, 0));
   }
-  /** Ближайший впереди перекрёсток или ноль */
-  nextCrossing(s) {
+  /** Квартал, который начинается в клетке номер k. Перед первым перекрёстком тоже есть квартал, у него i = −1 */
+  blockCell(k) {
+    return this.once('block', k, () => this.inCell(k, -1));
+  }
+  inCell(k, from) {
+    const a = k * BLOCK;
+    for (const at of [a, a + BLOCK - 1]) {
+      const q = this.on(at);
+      if (!q.cross?.length) continue;
+      const i = Math.ceil((a - q.cross[0]) / BLOCK),
+        s = q.cross[0] + i * BLOCK;
+      if (i >= from && i < q.cross.length && s < a + BLOCK) return { s, q, i };
+    }
+    return null;
+  }
+  /** Столбы, о которые можно сложить машину, в клетке номер k по 32 м */
+  posts(k) {
+    return this.once('posts', k, () => posts(this, k * 32, k * 32 + 32));
+  }
+  /** Всё, что можно сбить, в клетке номер k по 32 м: { kind, x, y, s, r, h, turn, k, gone } */
+  things(k) {
+    return this.once('things', k, () => {
+      const a = k * 32,
+        q = this.on(a),
+        o = [];
+      if (q.cross?.length)
+        for (let i = Math.floor((a - q.cross[0]) / BLOCK) - 1, n = i + 2; i <= n; i++)
+          if (i >= -1 && i < q.cross.length) o.push(...litter(q, i).filter(e => e.s >= a && e.s < a + 32));
+      return o;
+    });
+  }
+  /** Ближайший впереди перекрёсток: { s, q, i } или null. dir = −1 — ближайший позади */
+  nextCrossing(s, dir = 1) {
     const q = this.on(s);
-    if (q.type !== 'avenue') return 0;
-    return this.crossing(q, Math.max(0, Math.ceil((s - q.s0 - 118) / 96)));
+    if (!q.cross?.length) return null;
+    const t = (s - q.cross[0]) / BLOCK,
+      i = dir > 0 ? Math.max(0, Math.ceil(t)) : Math.min(q.cross.length - 1, Math.floor(t));
+    return i >= 0 && i < q.cross.length ? { s: q.cross[i], q, i } : null;
   }
 
   /** Дождь: от мороси до ливня */

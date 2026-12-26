@@ -1,6 +1,6 @@
 // Общий шаг всех «живых» машин: силы, взаимные удары, движение. Идут вровень, иначе удар одной
 // машины о другую не давал бы равных и противоположных сил.
-import { pair, world } from './contact.js';
+import { pair, post, world } from './contact.js';
 
 export const SUB = 8;
 
@@ -17,12 +17,16 @@ export function advance(cars, dt, log) {
       const r = a.reach + b.reach + 0.6 + a.v.distanceTo(b.v) * dt;
       if (Math.hypot(a.p.x - b.p.x, a.p.z - b.p.z) < r) near.push([a, b]);
     }
-  for (const c of live) c.body.open();
+  for (const c of live) {
+    c.body.open();
+    c.posts = c.body.surface.posts?.(c.body.s, c.body.reach + 1 + c.body.v.length() * dt);
+  }
   for (let k = 0; k < SUB; k++) {
     for (const c of live) c.body.forces(h, c.vk || 0);
     for (const [a, b] of near) pair(a, b, h, log);
     for (const c of live) {
       world(c.body, h, log);
+      if (c.posts) for (const p of c.posts) post(c.body, p, h, log);
       c.body.close(h, c.kappa || 0);
     }
   }

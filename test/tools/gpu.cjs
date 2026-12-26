@@ -1,13 +1,16 @@
 // Честная скорость видеокарты: пачка кадров подряд, ждём только последний — частоты не падают, как при ожидании
-// каждого. Включённое и выключенное меряем вперемежку. node test/tools/gpu.cjs [масштаб] [что,выключать] [чистое поле]
+// каждого. Включённое и выключенное меряем вперемежку. node test/tools/gpu.cjs [масштаб] [что,выключать]
+// AT=9900 — на каком метре трассы мерить, CAM=2 — какой камерой
 const run = require('../run.cjs'),
   K = +(process.argv[2] || 1),
+  AT = +(process.env.AT || 600),
+  CAM = +(process.env.CAM || 0),
   LIST = process.argv[3]
     ? process.argv[3].split(',').filter(Boolean)
     : ['street', 'refl', 'cabin', 'trim', 'arms', 'glass', 'mirror', 'side', 'halo', 'blur', 'bloom'];
 run(async p => {
   const r = await p.evaluate(
-    async ([K, LIST]) => {
+    async ([K, LIST, AT, CAM]) => {
       window.__manual = true;
       __resize(1440, 810, K);
       const G = __G,
@@ -20,12 +23,8 @@ run(async p => {
       G.reset(34034);
       G.begin();
       const c = G.car;
-      if (c.start) c.start(-1.8, 600, 36);
-      else {
-        c.s = 600;
-        c.vx = 36;
-        c.x = -1.8;
-      }
+      G.cam = CAM;
+      c.start(kit.track.laneX(2, AT), AT, 36 * kit.track.at(AT, 'PACE'));
       G.tr.fill(c, true);
       G.cut = true;
       for (let i = 0; i < 60; i++) {
@@ -90,7 +89,7 @@ run(async p => {
       if (!LIST.length) for (let i = 0; i < 12; i++) all.push(time([]));
       return `весь кадр ${med(all).toFixed(1)} мс, масштаб ${K}\n` + out.join('\n');
     },
-    [K, LIST],
+    [K, LIST, AT, CAM],
   );
   console.log(r);
 });

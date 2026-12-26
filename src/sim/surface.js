@@ -2,6 +2,7 @@
 // поэтому на одной и той же кочке вздрагивают все. Спектр неровностей — дорога класса B по ISO 8608.
 import { hash, sat, smooth } from '../rng.js';
 import { KIND } from '../road/plan.js';
+import { THING } from '../road/things.js';
 
 const CRACK_STEP = 21; // в среднем один поперечный шов на столько метров
 const HOLE_STEP = 90; // в среднем одна выбоина на столько метров
@@ -32,6 +33,22 @@ export class Surface {
   }
   right(s) {
     return this.road.wallR(s);
+  }
+  /** Столбы у метра s не дальше r: { x, s, r, h }. Дорога хранит их клетками по 32 м. Прикрученная мелочь — тоже столб */
+  posts(s, r) {
+    let o = null;
+    for (let k = Math.floor((s - r) / 32); k <= Math.floor((s + r) / 32); k++) {
+      for (const p of this.road.posts(k)) if (Math.abs(p.s - s) < r) (o ??= []).push(p);
+      for (const p of this.road.things(k))
+        if (!p.gone && THING[p.kind].hold && Math.abs(p.s - s) < r) (o ??= []).push(p);
+    }
+    return o;
+  }
+  /** Насколько тротуар выше мостовой. Для мелочи, которой кочки ни к чему */
+  base(x, s) {
+    const T = this.road,
+      k = T.val('KERB', s);
+    return k > 0 && Math.max(T.val('AL', s) - x, x - T.val('AR', s)) > 0 ? k : 0;
   }
   /** Уклон: больше нуля — в гору */
   slope(s) {
@@ -179,6 +196,7 @@ export const FLAT = {
   left: () => -1e6,
   right: () => 1e6,
   slope: () => 0,
+  base: () => 0,
   bend: () => 0,
   grip: () => 1,
   soft: () => 0.011,

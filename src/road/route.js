@@ -1,6 +1,6 @@
 // Маршрут: какие участки идут друг за другом и как на них вьётся дорога. Всё считается из номера трассы.
 import { Rng, hash, noise1, sat, smooth } from '../rng.js';
-import { MOOD, SHAPE } from './plan.js';
+import { BLOCK, MOOD, SHAPE } from './plan.js';
 
 const PLAIN = ['led', 'half', 'forest', 'mist', 'city'];
 const SPECIAL = ['touge', 'avenue', 'bridge', 'field'];
@@ -94,6 +94,9 @@ function build(type, mood, s0, seed, i) {
   } else {
     q.k = () => 0;
     q.g = () => 0;
+    // столбы фонарей стоят через 16 м, перекрёсток ложится ровно между ними
+    q.cross = [];
+    for (let c = Math.ceil((s0 + 112) / 16) * 16 + 8; c < q.s1 - 90; c += BLOCK) q.cross.push(c);
   }
   return q;
 }

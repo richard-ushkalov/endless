@@ -58,7 +58,21 @@ const T1 = new THREE.Matrix4(),
   T2 = new THREE.Matrix4(),
   q3 = new Float32Array(3);
 const TAU = 6.283185307;
-const DETAIL = ['geo', 'lod', 'far']; // 46, 10 и 3 тысячи треугольников
+/** Такси ли машина с номером seed: 1 — с горящим фонарём, 2 — с погашенным */
+const taxi = (type, seed) =>
+  (type === 'sedan' || type === 'hatch') && hash(seed, 8, 77) < 0.23 ? (hash(seed, 9, 77) < 0.66 ? 1 : 2) : 0;
+/** Каким цветом покрашена машина с номером seed */
+export function paintOf(type, seed) {
+  const h = k => hash(seed, k, 77),
+    of = a => a[(h(6) * a.length) | 0];
+  if (taxi(type, seed)) return C(0.6, 0.335, 0.012);
+  if (type === 'hero') return C(0.02, 0.021, 0.024);
+  if (type === 'old') return of(OLDP);
+  if (type === 'bus') return of([C(0.1, 0.22, 0.42), C(0.42, 0.4, 0.36), C(0.05, 0.22, 0.16)]);
+  if (type === 'van') return h(6) < 0.6 ? PAINTS[0] : PAINTS[(h(6) * 10) | 0];
+  return of(PAINTS);
+}
+const DETAIL = ['geo', 'lod', 'far']; // около 100, 10 и 3 тысяч треугольников
 
 export class CarView {
   constructor(kit, layer = 0) {
@@ -124,23 +138,11 @@ export class CarView {
     u.uPlate.value = (h(3) * 16) | 0;
     u.uLivery.value = (h(4) * 6) | 0;
     u.uDirt.value = 0.25 + 0.6 * h(5);
-    u.uColor.value.copy(
-      type === 'old'
-        ? OLDP[(h(6) * OLDP.length) | 0]
-        : type === 'hero'
-          ? C(0.02, 0.021, 0.024)
-          : PAINTS[(h(6) * PAINTS.length) | 0],
-    );
+    u.uColor.value.copy(paintOf(type, seed));
     u.uColor2.value.copy(CARGO[(h(7) * CARGO.length) | 0]);
-    if (type === 'van') u.uColor.value.copy(h(6) < 0.6 ? PAINTS[0] : PAINTS[(h(6) * 10) | 0]);
-    if (type === 'bus')
-      u.uColor.value.copy([C(0.1, 0.22, 0.42), C(0.42, 0.4, 0.36), C(0.05, 0.22, 0.16)][(h(6) * 3) | 0]);
-    this.taxi = (type === 'sedan' || type === 'hatch') && h(8) < 0.23 ? (h(9) < 0.66 ? 1 : 2) : 0;
+    this.taxi = taxi(type, seed);
     u.uLiv.value = this.taxi ? 1 : 0;
-    if (this.taxi) {
-      u.uColor.value.setRGB(0.6, 0.335, 0.012);
-      u.uDirt.value *= 0.8;
-    }
+    if (this.taxi) u.uDirt.value *= 0.8;
     this.repair();
   }
   livery(k, r, g, b) {

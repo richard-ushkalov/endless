@@ -4,11 +4,11 @@ import { Rng } from '../rng.js';
 
 const NARROW = '"PT Sans Narrow","Roboto Condensed","Arial Narrow",Arial,sans-serif',
   DIN = '"DIN Alternate","PT Sans Narrow","Arial Narrow",Arial,sans-serif';
-export const cv = (w, h) => {
+export const cv = (w, h, opt) => {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  return [c, c.getContext('2d')];
+  return [c, c.getContext('2d', opt)];
 };
 export function tex(c, srgb = false, aniso = 8) {
   const t = new THREE.CanvasTexture(c);

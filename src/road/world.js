@@ -2,12 +2,15 @@
 // Что именно стоит у дороги, знают файлы в parts/. Всё — в координатах дороги.
 import * as THREE from 'three';
 import { sheet, TO } from './strip.js';
+import { BLOCK } from './plan.js';
+import { dress, paint } from '../draw/street.js';
 import { propVS, propFS } from './shade/prop.js';
 import { roadVS, roadFS, CRACKS, HOLES } from './shade/road.js';
 import { skyFS } from './shade/sky.js';
 import { tunnel } from './parts/tunnel.js';
 import { highway } from './parts/highway.js';
 import { land, houses, forest } from './parts/nature.js';
+import { city } from './parts/city.js';
 
 const F = v => ({ value: v });
 
@@ -15,13 +18,16 @@ export class World {
   constructor(scene, shared, tex) {
     this.scene = scene;
     this.pools = [];
+    this.forms = {}; // из чего собрана мелочь: сбитая летит отдельным предметом
     this.base = F(0);
-    this.cross = F(new THREE.Vector4());
-    const sh = { ...shared, uBase: this.base, uCross: this.cross };
+    this.cross = shared.uCross;
+    this.shops = shared.tShop.value;
+    paint(this.shops, tex.ad.mean);
+    const sh = { ...shared, uBase: this.base };
     const prop = (defines, clip = 0) =>
       new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
-        uniforms: { ...sh, tSign: F(tex.sign), uClipTun: F(clip), uHud: F(0) },
+        uniforms: { ...sh, tSign: F(tex.sign), tNeon: F(tex.neon), tAd: F(tex.ad.tex), uClipTun: F(clip), uHud: F(0) },
         vertexShader: propVS,
         fragmentShader: propFS,
         defines,
@@ -36,6 +42,7 @@ export class World {
     land(this, sh);
     highway(this);
     tunnel(this);
+    city(this, sh);
     houses(this, sh);
     forest(this, sh, tex);
   }
@@ -117,6 +124,28 @@ export class World {
     this.pools.push({ m, a, b, spacing, ahead, behind, fn, per, k0: NaN });
     return m;
   }
+  /** Мелочь, которую можно сбить: b — из чего собрана, per — сколько таких помещается на 32 м */
+  things(kind, b, per, ahead, behind = 24) {
+    this.forms[kind] = b;
+    this.pool(
+      b.geo(),
+      this.mInst,
+      32,
+      ahead,
+      behind,
+      (t, k, j) => {
+        for (const o of t.things(k))
+          if (o.kind === kind && !o.gone && !j--) return [o.x, o.y, o.s, 0, 1, 1, o.k, 10 + o.turn];
+        return null;
+      },
+      0,
+      per,
+    ).userData.thing = 1;
+  }
+  /** Что-то сбили: расставить мелочь заново */
+  refresh() {
+    for (const p of this.pools) if (p.m.userData.thing) p.k0 = NaN;
+  }
   /** Швы и выбоины вокруг камеры: те же, что в sim/surface.js трясут машину */
   wear(surface, s) {
     const { cracks, holes } = surface.between(s - 24, s + 130),
@@ -137,6 +166,7 @@ export class World {
   }
   reset() {
     this._b = NaN; // другая трасса: расставить всё заново
+    this.dressed = null;
   }
   update(track, s, face = 1) {
     const base = Math.floor(s / 2048) * 2048;
@@ -181,15 +211,15 @@ export class World {
     }
     this.crossings(track, s);
   }
-  /** Перекрёстки ближайшего проспекта */
+  /** Перекрёстки и витрины ближайшего проспекта */
   crossings(track, s) {
     const u = this.cross.value;
     u.y = 0;
     for (const at of [s - 150, s + 300, s + 850]) {
       const q = track.on(at);
-      if (q.type !== 'avenue') continue;
-      const n = Math.floor((q.s1 - 90 - q.s0 - 118 - 1e-3) / 96);
-      u.set(q.s0 + 118 - s, 96, q.s0 + 118 + n * 96 - s, 6.5);
+      if (!q.cross?.length) continue;
+      u.set(q.cross[0] - s, BLOCK, q.cross[q.cross.length - 1] - s, q.seed % 97);
+      if (q !== this.dressed) dress(this.shops, (this.dressed = q));
       return;
     }
   }

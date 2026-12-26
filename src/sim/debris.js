@@ -35,7 +35,8 @@ export class Debris extends Rigid {
       S = this.surface,
       wl = S.left(-this.p.z),
       wr = S.right(-this.p.z),
-      slope = S.slope(-this.p.z);
+      slope = S.slope(-this.p.z),
+      base = S.base(this.p.x, -this.p.z);
     this.t += dt;
     let hit = 0;
     for (let i = 0; i < n; i++) {
@@ -57,7 +58,7 @@ export class Debris extends Rigid {
             z = (j & 4 ? c : -c) / 2;
           r.set(e[0] * x + e[3] * y + e[6] * z, e[1] * x + e[4] * y + e[7] * z, e[2] * x + e[5] * y + e[8] * z);
         }
-        const Y = this.p.y + r.y,
+        const Y = this.p.y + r.y - base,
           X = this.p.x + r.x;
         if (Y < 0) {
           this.velocityAt(r, u);
@@ -67,7 +68,7 @@ export class Debris extends Rigid {
             mu = 0.52;
           const s = Math.min((mu * N) / (vt + 0.3), this.m * 30);
           this.force(r, f.set(-u.x * s, N, -u.z * s));
-          if (this.on && vt > 6) this.on('drag', X, 0.03, this.p.z + r.z, vt, u);
+          if (this.on && vt > 6) this.on('drag', X, base + 0.03, this.p.z + r.z, vt, u);
         }
         const L = wl - X,
           Q = X - wr;

@@ -8,6 +8,8 @@ import { Cop } from './traffic/cop.js';
 import { Flares } from './draw/flare.js';
 import { Taxi } from './traffic/taxi.js';
 import { decalAtlas, signAtlas, treeAtlas, treeLine } from './draw/textures.js';
+import { neonAtlas } from './draw/neon.js';
+import { adAtlas } from './draw/ads.js';
 import { World } from './road/world.js';
 import { Cockpit } from './cabin/cockpit.js';
 import { Pipeline } from './draw/render.js';
@@ -20,6 +22,7 @@ import { Marks } from './draw/marks.js';
 import { Shafts } from './draw/shafts.js';
 import { addBags } from './cabin/bag.js';
 import { lampTable } from './draw/lamps.js';
+import { shopTable } from './draw/street.js';
 
 export async function makeKit(canvas, seed) {
   const renderer = new THREE.WebGLRenderer({
@@ -70,6 +73,8 @@ export async function makeKit(canvas, seed) {
     uFace: F(1),
     tNoise: F(makeNoise(THREE)),
     tLamp: F(lampTable()),
+    tShop: F(shopTable()),
+    uCross: F(new THREE.Vector4()),
     uCam: F(new THREE.Vector3()),
     uS: F(0),
     uTime: F(0),
@@ -101,7 +106,13 @@ export async function makeKit(canvas, seed) {
     };
   const sign = signAtlas(),
     tree = treeAtlas();
-  kit.world = new World(scene, shared, { sign, tree, line: treeLine(tree.canvasSrc) });
+  kit.world = new World(scene, shared, {
+    sign,
+    neon: neonAtlas(),
+    ad: adAtlas(),
+    tree,
+    line: treeLine(tree.canvasSrc),
+  });
   kit.fx = new Fx(scene, shared);
   kit.marks = new Marks(scene, shared);
   kit.shafts = new Shafts(scene, shared);

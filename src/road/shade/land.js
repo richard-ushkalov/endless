@@ -43,7 +43,6 @@ export const landFS =
 in vec3 vP,vN;
 in vec4 vA,vB,vL;
 in float vD;
-uniform vec4 uCross;
 void main(){
   vec3 n=normalize(vN),v=vV;
   float dist=length(v),s=uS-vP.z,D=-vP.z;
@@ -103,7 +102,7 @@ void main(){
   L.s=vec3(0.);
   lamps(vP,nn,v,max(rough,.2),vA.z,vB.x,L);
   vec3 bd=normalize(vH),hb=beamE(vW);
-  vec3 E=L.d+ambient(nn,vA,vB)*1.7+hb*max(dot(nn,bd)*.9+.1,0.)+shotE(vP,nn);
+  vec3 E=L.d+ambient(nn,vA,vB)*1.7+hb*max(dot(nn,bd)*.9+.1,0.)+shotE(vP,nn)+crossE(vP,nn)*vL.x;
   vec3 c=alb*E/PI*mix(1.,.62,wet);
   if(wet>.01){
     vec3 r=reflect(-v,nn);

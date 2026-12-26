@@ -1,7 +1,7 @@
 // Ось дороги и её поперечник: страницы по 512 м, в каждой на каждый метр — место в пространстве, кривизна, уклон,
 // ряды, стены, свет. Страницы считаются по порядку от начала, поэтому один номер трассы даёт одну дорогу.
 import { lerp, noise1, sat, smooth } from '../rng.js';
-import { SIDE } from './plan.js';
+import { BLOCK, SIDE } from './plan.js';
 import { route } from './route.js';
 
 export const PAGE = 512;
@@ -212,7 +212,7 @@ export class Path {
     p.OX[j] = p.WL[j] - 1 - 62 * ox * ox;
     p.BL[j] = Math.min(p.AL[j] - 0.02, p.WL[j] - 0.15);
     p.BR[j] = Math.max(p.AR[j] + 0.02, p.WR[j] + 0.15);
-    p.KERB[j] = 0.15 * ((S.tl === SIDE.KERB) * smooth(0, 14, s - q.s0) * smooth(0, 14, q.s1 - s));
+    p.KERB[j] = 0.15 * ((S.tl === SIDE.KERB) * smooth(0, 14, s - q.s0) * smooth(0, 14, q.s1 - s) * this.dip(q, s));
     p.GRIP[j] = mix('grip');
     p.PACE[j] = mix('pace');
     p.M[j] = M;
@@ -245,7 +245,13 @@ export class Path {
     p.TL[j] = tl;
     p.TR[j] = tr;
   }
-  /** Курс дороги в начале участка: у серпантина это направление спуска */
+  /** На перекрёстке тротуар опускается до мостовой: 0 — опущен, 1 — нет */
+  dip(q, s) {
+    const c = q.cross;
+    if (!c?.length) return 1;
+    const k = Math.min(Math.max(Math.round((s - c[0]) / BLOCK), 0), c.length - 1);
+    return smooth(6.1, 7.3, Math.abs(s - c[k]));
+  }
   /** Под каким углом к полотну видна дорога через d метров: туда и смотрит водитель */
   bearing(s, d) {
     const n = 6,
@@ -258,6 +264,7 @@ export class Path {
     }
     return sum / n;
   }
+  /** Курс дороги в начале участка: у серпантина это направление спуска */
   course(q) {
     return (q.h0 ??= this.val('H', q.s0));
   }
@@ -426,7 +433,7 @@ export class Path {
           y = lerp(y, h, hills);
         }
         if (rye > 0) y = lerp(y, 0.12 * rough * smooth(0, 6, w) + (rough * 5.5 + 1.5) * smooth(18, 160, w), rye);
-        if (city > 0) y = lerp(y, 0.15, city);
+        if (city > 0) y = lerp(y, kerb, city);
         if (wtr > 0) y = lerp(y, -16 - (py - this.val('Y', q.s0)), smooth(0.05, 0.6, wtr) * smooth(0, 1, w));
         D[i] = x;
         D[i + 1] = y;

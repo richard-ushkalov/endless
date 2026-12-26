@@ -16,6 +16,7 @@ import { clamp, damp, sat, seedToText } from '../rng.js';
 import { Osd } from '../ui/osd.js';
 import { Tracks } from '../view/tracks.js';
 import { Exhaust } from '../view/exhaust.js';
+import { Clutter } from './clutter.js';
 
 const V = () => new THREE.Vector3(),
   H = 1 / 120,
@@ -47,6 +48,7 @@ export class Game {
     this.head = new Head();
     this.tracks = new Tracks(kit);
     this.exhaust = new Exhaust(kit);
+    this.clutter = new Clutter(kit);
     this.ev = {};
     this.subs = {};
     this.mods = [];
@@ -116,6 +118,7 @@ export class Game {
     this.head.reset();
     this.tracks.reset(this);
     this.exhaust.reset();
+    this.clutter.reset();
     this.hero.repair();
     k.cockpit.g.uGone.value.set(0, 0);
     k.cockpit.glass[0].visible = true;
@@ -270,6 +273,7 @@ export class Game {
     this.ctl.flash = this.flashT > 0;
     this.ctl.horn = this.hornT > 0;
     this.meet(dt);
+    this.clutter.step(this, dt);
     c.control(dt, this.inp, kappa, tn);
     tr.minds(dt);
     const loose = tr.all.filter(o => o.state === 'loose' && Math.abs(o.body.s - c.s) < 320);
@@ -326,12 +330,13 @@ export class Game {
     for (const o of all) if (o.state === 'loose' && !o.body.asleep) hit.push(o.body);
     for (const a of hit)
       for (const o of all) {
-        if (o.state !== 'drive' && o.state !== 'parked') continue;
+        if (o.state !== 'drive' && o.state !== 'parked' && o.state !== 'cross') continue;
         const ds = o.s - a.s,
           dx = o.x - a.x,
           R = (o.L + a.c.L) / 2 + 1.2;
         if (Math.abs(ds) > R || Math.abs(dx) > R) continue;
-        const m = 0.06 + Math.abs(a.vS - o.v) * dt;
+        const lies = o.state === 'cross', // идёт поперёк: у него своя скорость и по x
+          m = 0.06 + (lies ? Math.hypot(a.vS, a.v.x - o.vn * o.go) : Math.abs(a.vS - o.v)) * dt;
         if (
           near(
             a.x,
@@ -344,7 +349,7 @@ export class Game {
             o.yaw,
             o.W,
             o.L,
-            Math.abs(dx) > (o.W + a.c.W) / 2 - 0.1 ? 0.07 : m,
+            !lies && Math.abs(dx) > (o.W + a.c.W) / 2 - 0.1 ? 0.07 : m,
           )
         )
           this.tr.loose(o);

@@ -73,6 +73,7 @@ export function present(G, dt) {
   spray(G, ds, all, 1 - tn, mode === CHASE ? 1.1 : 0.5);
   G.tracks.draw(G, ds);
   G.exhaust.draw(G, ds, all, !cabin);
+  G.clutter.draw(G, ds);
   shafts(G, all, mode === CHASE || mode === WITNESS, rain, fog);
   k.fx.update(ds, sc, null, G.vel, rain);
   const rear = behind(G, ds, all, po, Math.min(1, lit + tn));
@@ -260,7 +261,7 @@ function shadows(G, all, sc) {
   for (const o of all) {
     if (n >= 15) break;
     const d = o.s - sc;
-    if (d > 160 || d < -70) continue;
+    if (d > 160 || d < -70 || (o.spot && o.state === 'parked')) continue; // под рядом у тротуара тень своя
     const b = o.state === 'loose' ? o.body : null,
       up = b ? sat(1 - Math.max(0, b.p.y - b.cy) * 0.5) : 1;
     put(

@@ -21,15 +21,16 @@ export class Ride {
     this.ay = 0;
   }
 
-  /** x, s, yaw — место; v — скорость; ax — разгон вдоль; turn — ускорение от изгиба дороги; rough = 0 — без кочек (далеко) */
-  step(dt, surface, x, s, yaw, v, ax, turn, rough) {
+  /** x, s, yaw — место; v — скорость; ax — разгон вдоль; turn — ускорение от изгиба дороги; rough = 0 — без кочек (далеко);
+   *  lat — где машина поперёк своего пути: по нему видно, как она виляет */
+  step(dt, surface, x, s, yaw, v, ax, turn, rough, lat = x) {
     const c = this.c,
       q = this.comp;
     this.spin = (this.spin + (v / c.R) * dt) % 6.283185307;
     // боковое ускорение — из того, как машина смещается поперёк дороги
-    const vx = this.px === null ? 0 : (x - this.px) / dt,
+    const vx = this.px === null ? 0 : (lat - this.px) / dt,
       k = 1 - Math.exp(-dt * 9);
-    this.px = x;
+    this.px = lat;
     const a = (vx - this.vx) / dt;
     this.vx = vx;
     this.ay += ((Math.abs(a) < 12 ? a : 0) + turn - this.ay) * k;

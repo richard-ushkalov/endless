@@ -38,6 +38,10 @@ export function points(G, dt) {
   }
   const e = Math.abs(Math.sin(c.psi)) * c.L * 0.3;
   for (const o of [...G.tr.cars, G.tr.parked]) {
+    if (o.state === 'cross') {
+      shave(G, o, kmh);
+      continue;
+    }
     if (o.state !== 'drive' && o.state !== 'parked') continue;
     const d = o.s - c.s,
       R = (o.L + c.L) / 2;
@@ -61,7 +65,22 @@ export function points(G, dt) {
     }
   }
 }
-function take(G, o, rel) {
+/** Проскочил перед носом или за кормой машины, которая едет поперёк */
+function shave(G, o, kmh) {
+  const c = G.car,
+    d = o.s - c.s,
+    R = (o.W + c.L) / 2;
+  if (Math.abs(d) < R) o.min = Math.min(o.min, Math.abs(o.x - c.x) - (o.L + c.W) / 2);
+  else if (d < -R && !o.seen) {
+    o.seen = true;
+    if (o.min > 2.2 || kmh < 60) return;
+    G.taken++;
+    o.sd = Math.sign(o.x - c.x);
+    G.emit('pass', o.sd, c.vS, false, Math.max(0, o.min));
+    take(G, o, c.vS * 0.8, o.min < 0.8 ? 'ПЕРЕД НОСОМ' : 'НА КРАСНЫЙ');
+  }
+}
+function take(G, o, rel, name) {
   const g = o.min,
     n = ++G.combo;
   G.bestCombo = Math.max(G.bestCombo, n);
@@ -70,7 +89,10 @@ function take(G, o, rel) {
   let pts = g < 0.35 ? 350 : g < 0.85 ? 200 : 100,
     t =
       n === 12 ? 'ДАМКА' : g < 0.35 ? 'В КРАСКУ' : g < 0.85 ? 'ВПРИТИРКУ' : NAMES[n] || (n > 5 ? `ВЗЯЛ ${n}` : 'ВЗЯЛ');
-  if (zig) {
+  if (name) {
+    pts += 200;
+    if (n !== 12) t = name;
+  } else if (zig) {
     pts += 150;
     if (n !== 12 && g >= 0.35) t = G.sideT > 3 ? 'МЕЖДУ РЯДОВ' : 'ШАШКА';
     if (G.sideT > 3) pts += 150;

@@ -2,7 +2,9 @@
 // Ряды и повороты спрашивает у дороги, поэтому проезжает любой участок.
 window.__mkbot = (skill = 0.7, vmax = 58, raw = false) => {
   let L = null,
-    hold = 0;
+    hold = 0,
+    still = 0, // сколько секунд стоим
+    back = 0; // сколько ещё сдаём назад
   return inp => {
     const G = __G,
       c = G.car,
@@ -15,6 +17,18 @@ window.__mkbot = (skill = 0.7, vmax = 58, raw = false) => {
       open = i => T.lane(i, at) === 1 || (one && (wild ? i === 1 || i === 3 : T.lane(i, at) === -1));
     if (wild) ((X[1] = X[2] - 5.5), (X[3] = X[2] + 5.5));
     if (c.wreck) return;
+    // упёрлись в аварию: отъехать и объехать
+    still = Math.abs(v) < 1 ? still + 1 / 60 : 0;
+    if (still > 3.5) {
+      still = 0;
+      back = 1.7;
+      L = null;
+      hold = 0;
+    }
+    if ((back -= 1 / 60) > 0) {
+      Object.assign(inp, { steer: 0, thr: 0, brk: 1, hb: 0 });
+      return;
+    }
     const cur = T.nearest(c.x, c.s);
     if (L === null || !open(L)) L = T.nearest(c.x, at);
     hold -= 1 / 60;
@@ -42,6 +56,14 @@ window.__mkbot = (skill = 0.7, vmax = 58, raw = false) => {
         const ov = o.state === 'loose' ? -o.body.v.z : o.v;
         if (one && i !== 2 && ov < -1 && o.s > c.s - 5 && o.s - c.s < (v - ov) * 4.5 && Math.abs(o.x - X[i]) < 2)
           return -1;
+        if (o.state === 'cross') {
+          // едет поперёк: важно, где он окажется, когда мы до него доедем
+          const d = o.s - c.s - (o.W + c.L) / 2,
+            tc = Math.max(0, d) / Math.max(v, 1);
+          if (d < -(o.W + c.L) || tc > 4) continue;
+          if (Math.abs(o.x + o.go * o.vn * tc - X[i]) < (o.L + c.W) / 2 + 0.9) stop(Math.max(d, 1));
+          continue;
+        }
         const inl =
           Math.abs(o.x - X[i]) < (o.W + c.W) / 2 + 0.25 ||
           (o.k < 1 && X[o.tl] !== undefined && Math.abs(X[o.tl] - X[i]) < 1);
@@ -80,7 +102,9 @@ window.__mkbot = (skill = 0.7, vmax = 58, raw = false) => {
     if (wild) top = Math.min(top, 24);
     const s = score(L),
       e = X[L] - c.x;
-    const nose = Math.max(-0.45, Math.min(0.45, (e * 4.94) / Math.max(v, 4))); // круче к ряду не встаём
+    // вбок не быстрее, чем успеем погасить к середине ряда на мокром
+    const lat = Math.min(4.94 * Math.abs(e), 2.7 * Math.sqrt(Math.abs(e))),
+      nose = Math.sign(e) * Math.min(0.45, lat / Math.max(v, 4));
     inp.steer = Math.max(-1, Math.min(1, (nose - c.psi) * Math.max(v, 12) * 0.085));
     const need = 2.6 - skill * 1.3;
     inp.thr = v < top && s > need ? 1 : 0;

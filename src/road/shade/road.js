@@ -63,7 +63,6 @@ uniform int uCarN;
 uniform float uCheap;
 uniform vec2 uProjK;
 uniform vec4 uCrk[CRACKS],uHol[HOLES];
-uniform vec4 uCross; // перекрёстки: до первого, шаг, до последнего, полширины улицы
 float bx(vec2 d,vec2 h,float s){
   vec2 q=abs(d)-h;
   return smoothstep(s,-s,max(q.x,q.y));
@@ -179,10 +178,10 @@ void main(){
       +gut-.12)*wet;
     alb*=mix(1.,.56,wet*(1.-mark*.5));
     if(kd==2&&u>e0&&u<e1){
-      // люки
-      vec2 mc=vec2(xl-.35,mod(s+hash1(lane+3.)*37.,41.)-20.);
+      // люки; из некоторых идёт пар, их места повторяет vents() в road/city.js
+      vec2 mc=vec2(xl-.35,mod(s+lane*11.3,41.)-20.);
       float r=length(mc);
-      if(r<.42&&hash2(vec2(floor((s+hash1(lane+3.)*37.)/41.),lane))<.55){
+      if(r<.42&&hash2(vec2(floor((s+lane*11.3)/41.),lane))<.55){
         float pt=step(.5,fract(mc.x*9.))*step(.5,fract(mc.y*9.));
         alb=mix(alb,vec3(.040,.038,.036)*(.7+.7*pt),smoothstep(.36,.34,r));
         alb*=1.-.7*ln(r-.36,.02,aa);
@@ -319,6 +318,7 @@ void main(){
     float df=max(p.z+uTun.x,-uTun.y-p.z);
     if(df>0.&&df<60.)E+=vec3(.62,.44,.235)*.62*(1.-df/sqrt(df*df+33.))*smoothstep(13.,6.,abs(u-8.2))*(1.-tun);
   }
+  if(kd==2)E+=shopE(p,vec3(0.,1.,0.))+crossE(p,vec3(0.,1.,0.));
   E*=ao;
   E+=pool*mix(1.,.6,wet);
   float bl=length(vH);

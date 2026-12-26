@@ -1,4 +1,6 @@
 // Общие куски GLSL: изгиб дороги, фонари, фары, небо, туман.
+import { STREET } from './street.js';
+
 const ROAD = /* glsl */ `
 uniform sampler2D tRoad;
 uniform vec4 uRd; // сдвиг строки, сдвиг земли, путь по модулю 16 м, курс по компасу
@@ -69,6 +71,7 @@ vec3 lampCol(float led){ return mix(vec3(1.,.55,.205),vec3(.74,.90,1.)*.92,led);
 // каждый фонарь живёт своей жизнью: часть не горит, часть мигает
 float lampOn(float k){ return texelFetch(tLamp,ivec2(int(mod(k+.5,256.)),0),0).r; }
 
+${STREET}
 // путепровод: uOver — где его середина и есть ли он рядом. und — точка под плитой, brg — доходит ли до точки свет фонаря
 float und(vec3 p){ return uOver.y<.5?0.:smoothstep(6.4,3.8,abs(p.z-uOver.x))*step(p.y,6.3)*step(abs(p.x+9.),35.); }
 float brg(vec3 p,float lz){
@@ -173,6 +176,10 @@ vec3 env(vec3 p,vec3 r,float rough,vec4 A,vec4 B){
     c=mix(vec3(.010,.009,.008),lampCol(B.x)*.050,k)*mix(.18,1.,max(on,tn));
   }
   c+=envLamps(p,r,rough,on,B.x);
+  if(uCross.y>.5){
+    vec4 st=cityEnv(p,r,rough);
+    c=mix(c,st.rgb,st.a);
+  }
   if(uOver.y>.5&&r.y>0.){
     float zz=p.z+r.z*(6.3-p.y)/max(r.y,.02)-uOver.x;
     c=mix(c,vec3(.010,.009,.008)*(1.+on),smoothstep(6.2,5.0,abs(zz))*step(p.y,6.2));

@@ -128,6 +128,50 @@ export function pair(a, b, h, log) {
   oneWay(b, a, h, 0.55, log);
 }
 
+const POST_Y = [0.26, 0.46, 0.66, 0.88, 1.15, 1.6, 2.3];
+/**
+ * Кузов о столб p = { x, s, r — радиус, h — высота }. Столб тоньше, чем расстояние между точками кузова, поэтому ищет
+ * он сам: на каких высотах вошёл внутрь. Нос складывается вокруг него клином
+ */
+export function post(a, p, h, log) {
+  const A = a.crush,
+    sa = A.shape,
+    R = a.R.elements,
+    far = Math.hypot(p.x - a.p.x, -p.s - a.p.z),
+    k = Math.max(0, 1 - p.r / Math.max(far, 0.01)); // ближняя к машине образующая
+  if (far > a.reach + p.r + 0.3) return;
+  for (const y of POST_Y) {
+    if (y > p.h) break;
+    rb.set((p.x - a.p.x) * k, y - a.p.y, (-p.s - a.p.z) * k);
+    const lx = R[0] * rb.x + R[1] * rb.y + R[2] * rb.z,
+      ly = R[3] * rb.x + R[4] * rb.y + R[5] * rb.z + a.cy,
+      lz = R[6] * rb.x + R[7] * rb.y + R[8] * rb.z + a.cz;
+    if (Math.abs(lx) > sa.hx + 0.05 || Math.abs(lz) > sa.hz + 0.05) continue;
+    A.rest(lx, ly, lz, s3);
+    const o = sa.probe(s3[0], s3[1], s3[2], false);
+    if (o.d <= 0) continue;
+    const { nx, ny, nz } = o;
+    n.set(-(R[0] * nx + R[3] * ny + R[6] * nz), 0, -(R[2] * nx + R[5] * ny + R[8] * nz)).normalize();
+    a.velocityAt(rb, va);
+    const vn = va.dot(n);
+    A.at(s3[0], s3[1], s3[2], q);
+    const F0 = sa.strength(s3[0], s3[1], s3[2], Math.hypot(q[0], q[1], q[2])) * 1.5 * A.hard;
+    let mag = F0 * Math.min(1.5, o.d / GIVE);
+    if (vn > 0) mag *= Math.max(0.1, 1 - vn * 1.6);
+    else if (o.d > GIVE) {
+      const s = Math.min(o.d - GIVE, 0.12);
+      A.push(s3[0], s3[1], s3[2], -nx * s, -ny * s, -nz * s, 0.36);
+      a.work += s * F0;
+    }
+    f.copy(va).addScaledVector(n, -vn);
+    const vt = f.length();
+    f.multiplyScalar((-0.3 * mag) / (vt + 0.4)).addScaledVector(n, mag);
+    apply(a, rb, f, h, 0);
+    a.scrape = Math.max(a.scrape, vt);
+    if (log) log(a, null, rb.x + a.p.x, y, rb.z + a.p.z, vn, vt, mag, n, 3);
+  }
+}
+
 /** Кузов об асфальт и отбойники: они не мнутся, мнётся машина */
 export function world(a, h, log) {
   const A = a.crush,
