@@ -1,6 +1,8 @@
 // Вода из-под колёс и пар из-под капота.
 import * as THREE from 'three';
+import { KIND } from '../road/plan.js';
 import { sat } from '../rng.js';
+import { burst, plumes } from './plumes.js';
 
 const a = new THREE.Vector3(),
   R = Math.random;
@@ -12,6 +14,7 @@ export function spray(G, ds, all, dry, near) {
     sc = c.s,
     rate = ds * 34 * (0.4 + 0.6 * G.rain) * dry;
   if (ds <= 0) return;
+  const soil = k.track.int('KIND', sc) === KIND.DIRT ? 0.9 : 0.34;
   for (const o of all) {
     const d = o.s - sc;
     if ((o.state !== 'drive' && o.state !== 'loose') || d < -26 || d > 95) continue;
@@ -29,9 +32,27 @@ export function spray(G, ds, all, dry, near) {
       dry,
       Math.abs(d),
     );
+    // комья воды считаем только от тех, кто может нас достать
+    if (d > -4 && d < 34 && Math.abs(o.x - c.x) < 7.5) lumps(G, o, ds, dry, soil);
   }
   if (!c.wreck) wheels(k, c, c.x, c.s, c.vS, c.L, false, near, rate, ds, dry, 0);
+  plumes(G, ds);
   if (c.dmg > 55 || c.wreck) steam(G, F, ds);
+}
+/** Каждое колесо проверяет лужу под собой; переднее бьёт в неё сильнее заднего */
+function lumps(G, o, ds, dry, soil) {
+  const v = o.state === 'loose' ? Math.abs(o.body.vS) : o.v,
+    h = o.big ? 1.35 : 1,
+    half = o.big ? 1.05 : 0.78;
+  if (v < 9 || dry < 0.2) return;
+  for (const e of [0.32, -0.3])
+    for (const sd of [-1, 1]) {
+      const x = o.x + sd * half,
+        s = o.s + (o.dir < 0 ? -e : e) * o.L,
+        p = G.kit.pud(x, s) * dry;
+      if (p > 0.42 && R() < ds * 22 * p * (e > 0 ? 1 : 0.6))
+        burst(G, x + sd * 0.25, s, sd, v * (o.dir < 0 ? -1 : 1), p, h, soil);
+    }
 }
 function wheels(k, o, X, S, v, L, big, near, rate, ds, dry, ad) {
   const F = k.fx,
@@ -58,7 +79,7 @@ function wheels(k, o, X, S, v, L, big, near, rate, ds, dry, ad) {
               z,
               vx: sd * (1.6 + 6.2 * u * u) * h,
               vy: (1.0 + 4.2 * w * (1 - 0.45 * u)) * h,
-              vz: -v * (0.72 + 0.22 * R()),
+              vz: -v * (0.35 + 0.45 * R()),
               size: 0.06 + 0.1 * u,
               grow: 1.1 + 1.5 * u,
               life: 0.28 + 0.4 * R(),
@@ -73,7 +94,7 @@ function wheels(k, o, X, S, v, L, big, near, rate, ds, dry, ad) {
               z,
               vx: sd * (1.2 + 3.2 * u) * h,
               vy: (0.8 + 1.6 * R()) * h,
-              vz: -v * (0.62 + 0.2 * R()),
+              vz: -v * (0.35 + 0.35 * R()),
               size: 0.25,
               grow: 2.3,
               life: 0.5 + 0.6 * R(),

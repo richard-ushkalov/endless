@@ -7,8 +7,10 @@ import { armVS, BONES, inFS, inVS } from './inside.js';
 import { Hands } from '../arms/hands.js';
 import { lampsInside, slots } from './windows.js';
 import { aimPanes, Live, PANES } from './live.js';
+import { atlas, TEXEL, Water, WIPERS } from './water.js';
 import { clamp } from '../rng.js';
 
+const P = new THREE.Vector3();
 const V3 = THREE.Vector3,
   M4 = THREE.Matrix4,
   MASK = 'precision highp float; layout(location=0) out vec4 o; void main(){o=vec4(0.,0.,0.,3.);}';
@@ -48,6 +50,7 @@ export class Cockpit {
     this.hands = new Hands(models.arm.meta, me);
     this.pend = { a: 0, b: 0, va: 0, vb: 0, tw: 0.4, wt: 0, r: 0 };
     this.wipe = 0;
+    this.water = new Water(shared.tNoise.value);
     this.u = {
       uCar: F(this.car),
       uCarInv: F(this.carInv),
@@ -95,15 +98,20 @@ export class Cockpit {
     });
     this.g = {
       uRain: F(1),
-      uWind: F(0),
       uWipeT: F(0),
       uWipeP: F(1.25),
-      uWipeOn: F(1),
-      uDry: F(0),
+      uIdle: F(0),
+      tWater: F(null),
+      tTop: F(null),
+      tSmear: F(null),
+      uAtlas: F([0, 1, 2].map(atlas)),
+      uTexel: F(TEXEL),
       uCrack: F([0, 1, 2].map(() => new THREE.Vector4())),
       uGlowG: F(new V3(0.4, 0.9, 0.9)),
       uGone: F(new THREE.Vector2()),
     };
+    this.g.tWater.value = this.water.map.texture;
+    this.g.tTop.value = this.water.top.texture;
     const uni = { ...shared, ...this.u },
       mat = (u, vertexShader = inVS, fragmentShader = inFS) =>
         new THREE.ShaderMaterial({
@@ -150,6 +158,15 @@ export class Cockpit {
     this.screen.show(o);
   }
 
+  /** Где на экране оси щёток: вокруг них веером расходятся полосы света на стекле */
+  pivots(cam, a, b) {
+    [a, b].forEach((o, i) => {
+      const w = WIPERS[i];
+      P.set(w.x, 0.972 + 0.533 * w.y, -0.91 + 0.89 * w.y).applyMatrix4(this.car);
+      P.project(cam);
+      o.set(0.5 + 0.5 * P.x, 0.5 + 0.5 * P.y);
+    });
+  }
   /** Перед отрисовкой: где на экране участки стёкол, через которые светит улица */
   aim(cam) {
     aimPanes(cam, this.car, this.u.uPane.value);
@@ -197,10 +214,11 @@ export class Cockpit {
     u.uTunE.value = o.lampA.w;
     u.uGlow.value += (0.24 + 0.76 * Math.min(1, o.lampA.z + o.lampA.w) - u.uGlow.value) * ease(1.5);
     g.uRain.value += (o.rain - g.uRain.value) * ease(1.2);
-    g.uWind.value = clamp((o.v - 12) / 42, 0, 1);
     g.uWipeP.value += ((o.rain > 1.05 ? 0.78 : o.rain < 0.45 ? 1.7 : 1.25) - g.uWipeP.value) * ease(1.5);
-    this.wipe = (this.wipe + dt / g.uWipeP.value) % 1;
-    g.uWipeT.value = this.wipe;
+    const w = this.water;
+    w.step(dt, { rain: o.rain, v: o.v, ax: o.wreck ? 0 : c.ax, ay: o.wreck ? 0 : c.ay, period: g.uWipeP.value });
+    this.wipe = g.uWipeT.value = w.phase;
+    g.uIdle.value = w.quiet;
     u.uFold.value = deflated(o.bag);
     this.bags.forEach((b, i) => {
       b.x.visible = o.bag >= 0;

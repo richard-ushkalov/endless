@@ -1,8 +1,9 @@
-// Стёкла изнутри: капли, ручьи, дворники, плёнка воды и трещины.
+// Стёкла изнутри: вода из карты water.js, полосы от щёток, запотевшие края и трещины.
 import { CRACK, FRAG } from '../draw/glsl.js';
 import { WIN } from './inside.js';
+import { A0, A1, WIPERS } from './water.js';
 
-// Капли: клетки с круглой линзой; dt — сколько секунд стекло не трогали
+// Заднее стекло далеко и за спиной: ему хватает капель по клеткам. dt — сколько секунд стекло не трогали
 const DROPS = /* glsl */ `
 vec4 dropLayer(vec2 p,float cell,float dens,float dt,float T,float str,float sd){
   vec2 q=p/cell;
@@ -71,37 +72,39 @@ vec3 dashIn(vec3 p,vec3 r){
   float gr=.75+.5*texture(tNoise,h.xz*6.).g;
   return E*(.030+.010*hood)*gr*(1.-.75*vent)*m/PI;
 }`;
+const wiper = w => `vec4(${[w.x, w.y, w.r1, w.r0].map(x => x.toFixed(3)).join(',')})`;
 export const glFS =
   FRAG +
   DROPS +
   /* glsl */ `
 in vec3 vC,vP,vN;
 in vec2 vUv;
-uniform sampler2D tScene;
-uniform float uRain,uWind,uKind,uWipeT,uWipeP,uWipeOn,uDry;
+uniform sampler2D tScene,tSmear,tWater,tTop; // улица; она же, растянутая плёнкой на стекле; карта воды; крупные капли
+uniform float uRain,uKind,uWipeT,uWipeP,uIdle;
+uniform vec4 uAtlas[3];
+uniform vec2 uTexel;
 uniform vec4 uCrack[3];
 uniform vec4 uLampA,uLampB;
 uniform vec3 uGlowG;
 uniform vec2 uGone;
 ${WIN}${DASH}
-const vec4 WA=vec4(-.44,-.050,.615,.115),WB=vec4(.14,-.055,.500,.10);
-const float A0=.045,A1=1.83;
+const vec4 WA=${wiper(WIPERS[0])},WB=${wiper(WIPERS[1])};
+const float A0=${A0},A1=${A1};
 float ang(float t){ return mix(A0,A1,.5-.5*cos(6.28318*t)); }
-// время с последнего прохода щётки
-float since(vec2 p,vec4 W,out float in_){
+// q: x — внутри ли размаха щётки, y — сколько секунд назад она прошла, z — радиус, w — угол
+vec4 since(vec2 p,vec4 W){
   vec2 d=p-W.xy;
-  float r=length(d),a=atan(d.y,d.x);
-  in_=smoothstep(W.w-.01,W.w+.01,r)*smoothstep(W.z+.004,W.z-.006,r)*smoothstep(A0-.02,A0+.02,a)*smoothstep(A1+.02,A1
-    -.01,a);
-  if(in_<=0.)return 1e3;
+  float r=length(d),a=atan(d.y,d.x),
+    in_=smoothstep(W.w-.01,W.w+.01,r)*smoothstep(W.z+.004,W.z-.006,r)*smoothstep(A0-.02,A0+.02,a)
+    *smoothstep(A1+.02,A1-.01,a);
+  if(in_<=0.)return vec4(0.,1e3,r,a);
   float x=clamp((a-A0)/(A1-A0),0.,1.),t1=acos(1.-2.*x)/6.28318,t2=1.-t1;
-  float ph=uWipeT;
-  return min(mod(ph-t1,1.),mod(ph-t2,1.))*uWipeP;
+  return vec4(in_,min(mod(uWipeT-t1,1.),mod(uWipeT-t2,1.))*uWipeP+uIdle,r,a);
 }
 ${CRACK}float blade(vec2 p,vec4 W,out float hl){
   float a=ang(uWipeT);
   vec2 d=vec2(cos(a),sin(a)),n=vec2(-d.y,d.x);
-  float w=abs((A1-A0)*.5*6.28318*sin(6.28318*uWipeT)/uWipeP)*uWipeOn;
+  float w=abs((A1-A0)*.5*6.28318*sin(6.28318*uWipeT)/uWipeP)*step(uIdle,0.);
   vec2 q=p-W.xy;
   float r=dot(q,d),bl=w*max(r,0.)*.008+.0012;
   float s1=seg(p,W.xy+d*W.w+n*.004,W.xy+d*W.z+n*.004)-.0052,s2=seg(p,W.xy,W.xy+d*(W.z*.62)+n*.012)
@@ -110,13 +113,25 @@ ${CRACK}float blade(vec2 p,vec4 W,out float hl){
   hl=smoothstep(.004,.0,abs(s2+.004));
   return smoothstep(bl,-bl*.6,s);
 }
+// грязь и плёнка от щётки: x — рассеяние вдоль щётки, y — ровная муть, zw — сдвиг картинки
+vec4 track(vec4 q,float seed,float wet){
+  float arc=texture(tNoise,vec2(q.z*2.7+seed,q.w*.045)).r,fine=texture(tNoise,vec2(q.z*7.9+seed,q.w*.11+.4)).g;
+  float bad=smoothstep(.0055,.0015,abs(q.z-.318-seed*.09+.004*sin(q.w*3.)))+.8*smoothstep(.004,.001,
+    abs(q.z-.472+seed*.05)); // здесь резина прилегает плохо
+  float fresh=exp(-q.y*5.5)*wet,line=smoothstep(.56,.80,arc);
+  float s=.09+.13*arc*fine*2.+fresh*(.30+.5*arc)+line*.34*exp(-q.y*1.1)*wet+bad*(.10+.55*exp(-q.y*.7)*wet);
+  float h=(arc-.5)*fresh*.010+(line*.5+bad)*exp(-q.y*1.6)*wet*.006;
+  return vec4(s,.03+.10*fresh,cos(q.w)*h,sin(q.w)*h)*q.x;
+}
+vec3 street(vec2 uv,float lod){ return textureLod(tScene,clamp(uv,vec2(.003),vec2(.997)),lod).rgb; }
 void main(){
-  vec2 uv=gl_FragCoord.xy/uRes;
-  vec2 p=vUv;
-  vec4 D=vec4(0.);
-  float mist=0.,film=0.;
-  float hl=0.,bd=0.;
-  vec2 off=vec2(0.);
+  vec2 uv=gl_FragCoord.xy/uRes,p=vUv;
+  if(uKind>.5&&uKind<1.5&&(vC.x<0.?uGone.x:uGone.y)>.5){
+    outC=vec4(textureLod(tScene,uv,0.).rgb,1.);
+    return;
+  }
+  float hl=0.,bd=0.,cov=0.,big=.25,smear=.10,haze=0.,film=0.,dirt=0.;
+  vec2 off=vec2(0.),n=vec2(0.);
   vec4 K=vec4(0.);
   float caa=max(fwidth(vUv.x),fwidth(vUv.y));
   if(uKind<.5)for(int i=0;i<3;i++)if(uCrack[i].w>0.){
@@ -126,116 +141,82 @@ void main(){
     K.w=max(K.w,q.w);
   }
   off+=K.yz*.028;
-  if(uKind>.5&&uKind<1.5&&(vC.x<0.?uGone.x:uGone.y)>.5){
-    outC=vec4(textureLod(tScene,uv,0.).rgb,1.);
-    return;
+  if(uKind<1.5){
+    int id=uKind<.5?0:vC.x<0.?1:2;
+    vec2 m=p;
+    if(id>0&&m.x<-.165)m.x=-.165+mod(-.165-m.x,.93); // задняя дверь берёт воду с передней
+    vec2 a=uAtlas[id].xy+m*uAtlas[id].zw,e=uTexel;
+    vec4 w=texture(tWater,a);
+    n=vec2(texture(tWater,a+vec2(e.x,0.)).r-texture(tWater,a-vec2(e.x,0.)).r,
+      texture(tWater,a+vec2(0.,e.y)).r-texture(tWater,a-vec2(0.,e.y)).r)*(id==2?2.1:id==1?4.4:4.5)*-1.;
+    n/=max(1.,length(n));
+    cov=smoothstep(.020,.085,w.r);
+    film=w.g;
+    dirt=w.b;
+    big=.12+.5*w.r;
+    vec4 t=texture(tTop,a);
+    if(t.b>.01){
+      n=mix(n,t.rg*2.-1.,t.b);
+      cov=max(cov,t.b);
+      big=mix(big,.35+.65*t.a,t.b);
+    }
   }
   if(uKind<.5){
-    float ia,ib;
-    float ta=since(p,WA,ia),tb=since(p,WB,ib);
-    float tw=mix(1e3,1.,step(.001,uWipeOn));
-    float dt=min(ta,tb);
-    if(uWipeOn<.5)dt=uDry;
-    else if(dt>900.)dt=40.;
-    float zone=max(ia,ib);
-    float wet=uRain;
-    float T=mix(3.2,.75,wet);
-    vec2 pw=p+vec2(0.,-.0);
-    float str=1.+uWind*1.1;
-    vec4 a=dropLayer(pw,.0062,.80*wet+.10,dt,T,str,1.),b=dropLayer(pw+.37,.0125,.62*wet+.05,dt,T*1.6,str*1.15,2.),
-      c=dropLayer(pw+.71,.0240,.34*wet,dt,T*3.,str*1.25,3.);
-    D=a;
-    if(b.z>D.z)D=b;
-    if(c.z>D.z)D=c;
-    // бегущие вверх ручейки: ветер гонит крупные капли
-    {
-      float col=.034;
-      float ci=floor(p.x/col),h=hash1(ci+3.1),h2=hash1(ci*1.7+8.);
-      float spd=mix(-.05,.55,uWind)*(.5+h2);
-      float ph=fract(uTime*spd*.8+h*7.);
-      float cy=ph*1.05-.05,cx=(ci+.5)*col+.008*sin(p.y*23.+h*40.)+.004*sin(p.y*61.);
-      vec2 d=vec2(p.x-cx,(p.y-cy)*.62);
-      float r=.0042+.0032*h;
-      float l=length(d);
-      float actv=step(h2,.62*wet+.05)*step(.35,dt+(1.-zone)*9.);
-      if(actv>.5){
-        if(l<r){
-          float k=l/r;
-          D=vec4(d/r,smoothstep(1.,.75,k),1.-k*k);
-        } else{
-          float tr=(cy-p.y)*sign(spd);
-          if(tr>0.&&tr<.26){
-            float w=r*.55*(1.-tr/.26);
-            float e=abs(p.x-cx)/w;
-            if(e<1.){ D=vec4(vec2((p.x-cx)/w,0.)*.55,smoothstep(1.,.6,e)*.65*(1.-tr/.26),.4); }
-          }
-        }
-      }
-    }
-    mist=(.05+.42*smoothstep(0.,T*2.2,dt))*wet;
-    film=exp(-dt*9.)*wet*zone;
+    vec4 qa=since(p,WA),qb=since(p,WB);
+    float wet=sat(uRain*1.4);
+    vec4 k=qa.y<qb.y?track(qa,.0,wet):track(qb,1.,wet);
+    if(k.x<=0.)k=vec4(.16+.10*texture(tNoise,p*3.1).g,.05,0.,0.); // куда щётка не достаёт
+    smear=k.x;
+    haze=k.y+(.02+.10*smoothstep(0.,1.6,min(qa.y,qb.y)))*wet;
+    // изнутри стекло чуть запотело вдоль нижнего края и в углах: щётка этого не убирает
+    float in_=exp(-max(p.y-.012,0.)*17.)+.8*exp(-(.66-abs(p.x)+max(p.y-.25,0.)*.35)*19.);
+    haze+=.30*min(in_,1.)*(.6+.8*texture(tNoise,p*2.3).b);
+    off+=k.zw;
     float h1;
     bd=max(blade(p,WA,hl),blade(p,WB,h1));
     hl=max(hl,h1);
-    // плёнка воды за щёткой
-    off+=(vec2(texture(tNoise,p*vec2(9.,2.)+uTime*.05).g,texture(tNoise,p*vec2(3.,9.)).g)-.5)*film*.020;
-  } else{ // боковые и заднее: потёки назад и вниз
-    vec2 q=uKind<1.5?vec2(p.x,p.y):vec2(p.y,p.x);
-    vec2 f=vec2(q.x+uTime*uWind*.0,q.y);
-    vec4 a=dropLayer(f.yx*vec2(1.,1.),.0070,.55*uRain+.12,30.,1.,1.+uWind*2.2,5.),
-      b=dropLayer(f.yx+.31,.0150,.40*uRain+.05,30.,1.,1.+uWind*2.,6.);
-    D=a.z>b.z?a:b;
-    D.xy=D.yx;
-    float row=.026;
-    float ci=floor(q.y/row),h=hash1(ci+11.),h2=hash1(ci*1.9+2.);
-    float x=fract(uTime*(.10+.75*uWind)*(.5+h)+h2*5.)*2.4-1.2;
-    float cy=(ci+.5)*row+.006*sin(q.x*19.+h*30.)-.05*(q.x-x)*(1.-uWind);
-    vec2 d=vec2((q.x+x)*.45,q.y-cy);
-    float l=length(d),r=.0052;
-    if(h2<.6*uRain){
-      if(l<r){
-        float k=l/r;
-        D=vec4(-d/r,smoothstep(1.,.7,k),1.-k*k);
-      } else{
-        float tr=-(q.x+x)*-1.;
-        tr=-(q.x+x);
-        if(tr>0.&&tr<.35){
-          float e=abs(q.y-cy)/(r*.5*(1.-tr/.35));
-          if(e<1.)D=vec4(0.,(q.y-cy)/r*.6,smoothstep(1.,.6,e)*.6*(1.-tr/.35),.4);
-        }
-      }
-    }
-    mist=.16*uRain;
+  } else if(uKind<1.5){
+    haze=.05+.10*uRain+.35*exp(-max(p.y-.94,0.)*22.)*(.5+texture(tNoise,p*2.1).b);
+    smear=.05;
+  } else{ // заднее: капли по клеткам, стекают вниз
+    vec4 a=dropLayer(p,.0070,.55*uRain+.12,30.,1.,1.2,5.),b=dropLayer(p+.31,.0150,.40*uRain+.05,30.,1.,1.5,6.);
+    if(b.z>a.z)a=b;
+    n=a.xy;
+    cov=a.z;
+    haze=.14*uRain;
   }
-  vec3 base=textureLod(tScene,uv+off,film*1.2).rgb;
-  vec3 bl=textureLod(tScene,uv,4.2).rgb;
-  vec3 c=mix(base,bl,mist*.34)+bl*mist*.05;
-  if(D.z>0.){
-    vec2 r=-D.xy*vec2(.075,.12)*(.4+.6*(1.-D.w));
-    vec3 q=textureLod(tScene,clamp(uv+r,vec2(.004),vec2(.996)),1.6).rgb;
-    q=mix(q,textureLod(tScene,clamp(uv+r*1.8+vec2(0.,.05),vec2(.01),vec2(.99)),3.2).rgb,.45);
-    float ed=smoothstep(.35,.95,length(D.xy));
-    q*=1.-.62*ed*ed;
-    q+=bl*.10*(1.-ed);
-    c=mix(c,q,D.z*.94);
+  // лист воды от брызг: улица под ним плывёт
+  off+=(vec2(texture(tNoise,p*5.3+uTime*.11).g,texture(tNoise,p*4.1-uTime*.16).r)-.5)*film*.085;
+  smear=sat(smear+film*.45+dirt*.35);
+  haze=sat(haze+dirt*.42+film*.22);
+  vec3 soft=street(uv,3.4)*.55+street(uv,5.3)*.45;
+  vec3 c=mix(street(uv+off,film*2.6),texture(tSmear,uv+off*.5).rgb,uKind<1.5?smear*.62:0.);
+  c=mix(c,soft,haze*.62)*(1.-.22*dirt);
+  if(cov>0.){
+    // капля — короткофокусная линза: в ней вся улица, перевёрнутая и мелкая. В темноте ей нечего показать, и её не видно
+    float k=length(n),lod=mix(5.0,3.3,big);
+    vec2 r=-n*vec2(.17,.30);
+    vec3 q=street(uv+r,lod)*.62+street(uv+r*.62,lod-1.7)*.38;
+    q*=1.-.42*k*k*k*k;
+    c=mix(c,q,cov*(.55+.40*sat(big*2.5)));
   }
   if(K.x+K.w>0.){
-    vec3 lit=textureLod(tScene,vec2(.5,.62),5.).rgb;
-    vec3 ln=lit*1.5+textureLod(tScene,clamp(uv+vec2(.03,.06),vec2(0.),vec2(1.)),4.).rgb*.7+.0003;
+    vec3 lit=street(vec2(.5,.62),5.);
+    vec3 ln=lit*1.5+street(uv+vec2(.03,.06),4.)*.7+.0003;
     c=mix(c,ln,K.x*.50);
     float gr=smoothstep(.35,.8,texture(tNoise,p*31.).b*.6+texture(tNoise,p*90.).r*.5);
     c=mix(c,ln*(.35+.9*gr),K.w*.72);
   }
-  vec3 bc=vec3(.0025)+textureLod(tScene,vec2(.5,.75),6.).rgb*(.030+.22*hl);
+  vec3 bc=vec3(.0004)+street(vec2(.5,.75),6.)*(.018+.16*hl);
   c=mix(c,bc,bd);
   vec3 vv=normalize(uCam-vP);
   float F=pow(1.-sat(abs(dot(vv,normalize(vN)))),4.);
-  c+=uGlowG*(.00025+.006*F);
+  c+=uGlowG*(.00012+.004*F);
   if(uKind<.5){
     vec3 vc=normalize(vv*mat3(uCar)),nc=normalize(vN*mat3(uCar));
     if(dot(nc,vc)<0.)nc=-nc;
     float F2=.04+.96*pow(1.-sat(dot(nc,vc)),5.);
-    c+=dashIn(vC,reflect(-vc,nc))*min(F2*2.2,.8)*(1.-bd)*(1.-.5*D.z);
+    c+=dashIn(vC,reflect(-vc,nc))*min(F2*2.2,.8)*(1.-bd)*(1.-.5*cov);
   }
   outC=vec4(c,1.);
 }`;

@@ -6,6 +6,7 @@ import { LIGHTS, haloPass } from './post/halo.js';
 import { blurPass } from './post/blur.js';
 import { downPass, streakPass, upPass } from './post/bloom.js';
 import { opticsPass } from './post/optics.js';
+import { smearPass } from './post/smear.js';
 import { GRID, expoPass, meterPass } from './post/expo.js';
 import { filmPass } from './post/film.js';
 
@@ -49,6 +50,7 @@ export class Pipeline {
     this.up = upPass();
     this.strk = streakPass();
     this.opt = opticsPass();
+    this.smear = smearPass();
     this.meter = meterPass();
     this.expo = expoPass();
     this.fin = filmPass(N);
@@ -82,7 +84,7 @@ export class Pipeline {
     const W = Math.round((w * scale) / 2) * 2,
       Hh = Math.round((h * scale) / 2) * 2;
     if (W === this.w && Hh === this.h && w === this.ow && h === this.oh) return;
-    for (const k of ['out', 'refl', 'rv0', 'rv1', 'hal', 'scn', 'cab', 'glo']) this[k]?.dispose();
+    for (const k of ['out', 'refl', 'rv0', 'rv1', 'hal', 'scn', 'cab', 'glo', 'sme']) this[k]?.dispose();
     this.out?.depthTexture?.dispose();
     for (const b of this.blm || []) b.dispose();
     for (const b of this.blu || []) b.dispose();
@@ -110,6 +112,7 @@ export class Pipeline {
       if (i < 5) this.blu.push(rt(a, b));
     }
     this.glo = rt(W / 4, Hh / 4);
+    this.sme = rt(W / 4, Hh / 4);
     const asp = w / h;
     for (const c of [this.cam, this.rcam, this.ccam]) {
       c.aspect = asp;
@@ -117,6 +120,7 @@ export class Pipeline {
     }
     this.fin.u.uAsp.value = asp;
     this.opt.u.uAsp.value = asp;
+    this.smear.u.uAsp.value = asp;
     this.fin.u.uRes.value.set(w, h);
   }
   pass(p, target, clear) {
@@ -133,7 +137,18 @@ export class Pipeline {
       };
     take(this.kit.scene, this.cam, this.out);
     take(this.cabScene, this.ccam, this.cab);
-    for (const p of [this.halo, this.blur, this.down, this.up, this.strk, this.opt, this.meter, this.expo, this.fin]) {
+    for (const p of [
+      this.halo,
+      this.blur,
+      this.down,
+      this.up,
+      this.strk,
+      this.opt,
+      this.smear,
+      this.meter,
+      this.expo,
+      this.fin,
+    ]) {
       this.q.material = p.m;
       take(this.qs, this.qc, this.hal);
     }
@@ -297,9 +312,16 @@ export class Pipeline {
       cu.tScene.value = this.scn.texture;
       cu.tMirror.value = this.mir.texture;
       this.bg.material.uniforms.t.value = this.scn.texture;
+      this.ccam.updateMatrixWorld();
+      this.ccam.matrixWorldInverse.copy(this.ccam.matrixWorld).invert();
+      k.cockpit.water.draw(r);
+      const m = this.smear.u;
+      m.t.value = this.scn.texture;
+      k.cockpit.pivots(this.ccam, m.uA.value, m.uB.value);
+      this.pass(this.smear, this.sme);
+      k.cockpit.g.tSmear.value = this.sme.texture;
       r.setRenderTarget(this.cab);
       r.clear(true, true, false);
-      this.ccam.updateMatrixWorld();
       k.cockpit.aim(this.ccam);
       r.render(this.cabScene, this.ccam);
       src = this.cab;

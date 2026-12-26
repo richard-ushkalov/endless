@@ -9,6 +9,7 @@ import { PART } from '../draw/assets.js';
 import { aim, CHASE, HOOD, WITNESS } from './camera.js';
 import { lamps, near, glints } from './light.js';
 import { leaves } from './leaves.js';
+import { douse } from './plumes.js';
 import { spray } from './spray.js';
 import { shafts } from './shafts.js';
 import { flats } from './flats.js';
@@ -185,6 +186,7 @@ function bridge(G, ds, sc) {
     for (const e of [5.6, -5.6])
       if ((d0 - e) * (d - e) <= 0 && d !== d0) {
         G.spray = 1;
+        douse(G, 0.42 * Math.min(1, G.rain));
         G.emit('drip', Math.min(1, G.rain * 1.1));
       }
   G.brD = d;

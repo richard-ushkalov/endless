@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Debris } from '../sim/debris.js';
 import { THING } from '../road/things.js';
+import { douse } from '../view/plumes.js';
 import { vents } from '../road/city.js';
 import { clamp, hash, sat } from '../rng.js';
 
@@ -158,7 +159,10 @@ export class Clutter {
     const d = j.s - G.car.s,
       F = this.kit.fx;
     if (d < -40 || d > 150) return;
-    if (Math.hypot(d, j.x - G.car.x) < 3.4) G.spray = 1;
+    if (Math.hypot(d, j.x - G.car.x) < 3.4) {
+      if (G.spray < 0.4) douse(G, 0.9);
+      G.spray = 1;
+    }
     for (let q = ds * 90 + R(); q >= 1; q--)
       F.add({
         kind: 5,

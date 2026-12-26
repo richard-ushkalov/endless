@@ -130,6 +130,7 @@ export class Game {
     k.cockpit.g.uGone.value.set(0, 0);
     k.cockpit.glass[0].visible = true;
     k.cockpit.hands.reset();
+    k.cockpit.water.reset();
     this.jolt.set(0, 0, 0);
     // часы тоже с нуля: один и тот же номер трассы даёт один и тот же заезд, сколько бы ни крутилась заставка
     Object.assign(this, zero(), {
@@ -138,7 +139,6 @@ export class Game {
       was: undefined,
       pl: 1,
       plT: 0,
-      splT: 0,
       dead: 0,
       ts: 1,
       shake: 0,
@@ -418,7 +418,6 @@ export class Game {
       v1 = sat((c.vS - 12) / 30);
     let g = 0,
       sp = 0;
-    this.splT = Math.max(0, this.splT - dt);
     for (const o of this.tr.cars) {
       if (o.state !== 'drive') continue;
       const d = o.s - c.s,
@@ -440,13 +439,7 @@ export class Game {
           (o.big ? 1.15 : 0.7) *
           (1 - 0.5 * sat((ax - 2.4) / 3)) *
           dry;
-        if (q > 0.45) {
-          sp = Math.max(sp, q);
-          if (this.splT <= 0) {
-            this.splT = 0.55 + Math.random() * 0.5;
-            this.emit('splash', Math.sign(dx), q);
-          }
-        }
+        if (q > 0.45) sp = Math.max(sp, q);
       }
     }
     const kw = sat((c.vS - 9) / 30) * dry,
