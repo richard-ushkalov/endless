@@ -29,6 +29,22 @@ const NOLOOK = { yaw: 0, pitch: 0, back: 0 },
   seat = { ...seat0 };
 
 setting({
+  id: 'cam.view',
+  at: 1,
+  label: 'Вид',
+  hint: 'Снаружи виднее машину, из салона честнее скорость',
+  kind: 'pick',
+  options: [
+    [CABIN, 'из салона'],
+    [HOOD, 'с капота'],
+    [CHASE, 'сзади'],
+  ],
+  def: CABIN,
+  on: (v, { G }) => {
+    G.cam = v;
+  },
+});
+setting({
   id: 'cam.fov',
   label: 'Угол обзора из салона',
   hint: 'Шире — виднее зеркала и скорость, уже — ближе дорога',

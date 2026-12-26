@@ -48,8 +48,9 @@ export const PART = {
 
 export async function loadModels() {
   const manifest = JSON.parse(document.getElementById('manifest').textContent);
-  const b64 = document.getElementById('models').textContent.trim();
-  const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  const box = document.getElementById('models');
+  const bin = Uint8Array.from(atob(box.textContent.trim()), c => c.charCodeAt(0));
+  box.remove(); // текст в десять мегабайт больше не нужен
   const buf = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const out = {};
   for (const [name, j] of Object.entries(manifest)) {

@@ -69,6 +69,7 @@ const pictures = [
 ];
 const live = [
   ['клавиши и меню', ['test/keys.cjs']],
+  ['телефон', ['test/touch.cjs']],
   ['музыка и звук', ['test/radio.cjs']],
   ['готовый файл', ['test/final.cjs']],
 ];

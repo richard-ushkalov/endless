@@ -13,11 +13,17 @@ export class Lessons {
   /** Что сказать прямо сейчас */
   line(G) {
     const c = G.car,
-      touch = G.touch;
+      touch = G.touch; // чем рулят пальцы: tilt, tap или ''
     if (G.start.phase === 'walk' || (G.start.phase === 'in' && G.start.t < 1.2))
       return touch ? 'коснись — сразу за руль' : 'Enter — сразу за руль';
     if (G.state !== 'run' || G.store.d.runs >= RUNS) return '';
-    if (c.s < 0 && beyond(c.x)) return touch ? 'выезд впереди слева' : '↑ — газ, выезд впереди слева';
+    if (c.s < 0 && beyond(c.x)) {
+      if (touch && G.time < 5)
+        return touch === 'tilt'
+          ? 'наклоняй телефон — это руль, коснись — тормоз'
+          : 'руль — по краям экрана, тормоз внизу';
+      return touch ? 'выезд впереди слева' : '↑ — газ, выезд впереди слева';
+    }
     this.done = Math.max(this.done, G.combo);
     if (!this.done && c.s > 40 && c.s < 2500) return 'обгоняй вплотную: чем ближе, тем дороже';
     if (G.combo && this.done < 3) return 'ещё одного, пока полоса не кончилась';

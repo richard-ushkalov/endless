@@ -24,10 +24,24 @@ const INK = 'rgba(238,240,236,.96)',
   DIM = 'rgba(238,240,236,.68)',
   RED = '#e2341f',
   AMBER = '#ffb347',
-  LOW = 760; // высота холста у широкого экрана: от неё считаются все размеры
+  LOW = 760, // высота холста у широкого экрана: от неё считаются все размеры
+  EDGE = 34; // поле от края
 const p2 = n => String(n).padStart(2, '0');
 export const fmt = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
 export const km = m => (m / 1000).toFixed(2).replace('.', ',');
+
+/** Вырез и скруглённые углы экрана: сверху, справа, снизу, слева, в точках окна */
+let probe;
+function insets() {
+  if (!probe) {
+    probe = document.createElement('div');
+    probe.style.cssText =
+      'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+    document.body.append(probe);
+  }
+  const s = getComputedStyle(probe);
+  return [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map(v => parseFloat(v) || 0);
+}
 
 export class Osd {
   constructor() {
@@ -45,7 +59,10 @@ export class Osd {
   /** Холст той же формы, что и экран: на узком телефоне он выше, а буквы не сплющены */
   size(asp) {
     const w = Math.round(Math.max(540, LOW * asp) / 2) * 2,
-      h = Math.round(w / asp / 2) * 2;
+      h = Math.round(w / asp / 2) * 2,
+      k = w / Math.max(1, document.documentElement.clientWidth); // единиц холста в точке окна
+    // поля: обычные, а у выреза — сразу за ним
+    this.pad = insets().map(v => Math.max(EDGE, v * k + (v ? 6 : 0)));
     if (w === this.c.width && h === this.c.height) return;
     this.c.width = this.W = w;
     this.c.height = this.H = h;
@@ -128,16 +145,21 @@ export class Osd {
     this.g.clearRect(0, 0, this.W, this.H);
     this.tex.needsUpdate = true;
     if (h.hide) return;
+    this.up = h.play && h.dials && this.W < 760 ? 86 : 0; // узкий кадр: всё, что по центру внизу, встаёт над скоростью
     this.stamp(h);
     if (h.play) this.ride(h);
-    if (h.line) this.text(h.line, this.W / 2, this.H - 34 - (h.combo > 0 ? 72 : 26), 25, { a: 'center', c: INK });
+    if (h.line)
+      this.text(h.line, this.W / 2, this.H - this.pad[2] - this.up - (h.combo > 0 ? 72 : 26), 25, {
+        a: 'center',
+        c: INK,
+      });
     this.calls();
   }
   /** Правый верхний угол: что пишет сама камера */
   stamp(h) {
     const g = this.g,
-      W = this.W,
-      m = 34,
+      [m, right] = this.pad,
+      W = this.W - right,
       d = new Date(),
       o = -d.getTimezoneOffset(),
       z = (o < 0 ? '-' : '+') + p2((Math.abs(o) / 60) | 0) + p2(Math.abs(o) % 60),
@@ -145,39 +167,39 @@ export class Osd {
       t = h.time | 0;
     this.text(
       `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())} ${z}`,
-      W - m,
+      W,
       m + 13,
       16,
       f,
     );
-    const w = this.text(h.rec ? `REC ${p2((t / 60) | 0)}:${p2(t % 60)}` : 'STBY', W - m, m + 36, 16, f);
+    const w = this.text(h.rec ? `REC ${p2((t / 60) | 0)}:${p2(t % 60)}` : 'STBY', W, m + 36, 16, f);
     if (h.rec && d.getMilliseconds() < 620) {
       g.beginPath();
-      g.arc(W - m - w - 13, m + 30.5, 5, 0, 7);
+      g.arc(W - w - 13, m + 30.5, 5, 0, 7);
       g.fillStyle = RED;
       g.fill();
     }
-    this.text(`КАМ 64 ${h.code}`, W - m, m + 58, 14, { ...f, c: DIM });
+    this.text(`КАМ 64 ${h.code}`, W, m + 58, 14, { ...f, c: DIM });
   }
   ride(h) {
     const W = this.W,
-      H = this.H,
+      [top, right, bottom, m] = this.pad,
+      H = this.H - bottom,
       g = this.g,
-      m = 34,
       beat = h.best && h.score > h.best;
-    this.text(fmt(h.score), m, m + 34, 52, { w: 700 });
-    this.text(`${km(h.dist)} км${h.best ? ` · рекорд ${fmt(h.best)}` : ''}`, m + 1, m + 60, 20, {
+    this.text(fmt(h.score), m, top + 34, 52, { w: 700 });
+    this.text(`${km(h.dist)} км${h.best ? ` · рекорд ${fmt(h.best)}` : ''}`, m + 1, top + 60, 20, {
       c: beat ? AMBER : DIM,
     });
-    if (h.chase) this.wanted(h.chase, m + 1, m + 94);
+    if (h.chase) this.wanted(h.chase, m + 1, top + 94);
     if (h.dials) {
-      const w = this.text(String(Math.round(h.kmh)), m, H - m, 74, { w: 700 });
-      this.text('км/ч', m + w + 10, H - m, 21, { c: DIM });
-      if (h.gear) this.text(String(h.gear), m + w + 10, H - m - 25, 26, { w: 700, c: h.gear === 'R' ? AMBER : INK });
+      const w = this.text(String(Math.round(h.kmh)), m, H, 74, { w: 700 });
+      this.text('км/ч', m + w + 10, H, 21, { c: DIM });
+      if (h.gear) this.text(String(h.gear), m + w + 10, H - 25, 26, { w: 700, c: h.gear === 'R' ? AMBER : INK });
     }
     const hp = Math.max(0, 100 - h.dmg);
     if (h.sore)
-      this.text(`кузов ${Math.round(hp)} %`, W - m, H - m, 22, {
+      this.text(`кузов ${Math.round(hp)} %`, W - right, H, 22, {
         a: 'right',
         c: hp < 35 ? '#ff5a3c' : hp < 70 ? AMBER : INK,
       });
@@ -186,7 +208,7 @@ export class Osd {
         r = 9,
         st = 23,
         x0 = W / 2 - ((n - 1) * st) / 2,
-        y = H - m - 22,
+        y = H - 22 - this.up,
         king = h.combo >= 12;
       for (let i = 0; i < n; i++) this.piece(x0 + i * st, y, r, i < h.combo, king);
       g.fillStyle = 'rgba(238,240,236,.24)';

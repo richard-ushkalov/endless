@@ -6,22 +6,36 @@ import { onDoor } from './view/walk.js';
 import { Pace } from './view/pace.js';
 import { Store, SEEDS, HOME_SEED } from './game/store.js';
 import { Settings } from './game/settings.js';
-import { auto, remember } from './draw/quality.js';
+import { auto, lower, Q, remember } from './draw/quality.js';
 import { Input } from './ui/input.js';
+import { Phone } from './ui/phone.js';
 import { Ui } from './ui/ui.js';
 import { Clip } from './ui/clip.js';
 import { Audio } from './sound/audio.js';
 import { cues } from './sound/cues.js';
+import { beyond, lotNear } from './road/lot.js';
+import { sat } from './rng.js';
 
 const canvas = document.getElementById('c'),
   ui = new Ui(document.getElementById('ui')),
   load = ui.loading();
 
+/** Чего не хватает браузеру или видеокарте; пусто — всё есть */
+function missing() {
+  const gl = document.createElement('canvas').getContext('webgl2');
+  if (!gl) return 'Нужен браузер с WebGL 2: свежий Chrome, Safari или Firefox.';
+  // кадр собирается в числах ярче единицы: фары в тысячу раз ярче асфальта
+  const can = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  return can ? '' : 'Видеокарта не умеет рисовать в дробных числах, без этого ночной свет не собрать.';
+}
+
 (async () => {
   await new Promise(r => setTimeout(r, 30)); // дать браузеру показать строку загрузки
-  if (!document.createElement('canvas').getContext('webgl2')) {
+  const lack = missing();
+  if (lack) {
     load.done();
-    ui.fatal('Нужен браузер с WebGL 2: свежий Chrome, Safari или Firefox.');
+    ui.fatal(lack);
     return;
   }
   const store = new Store(),
@@ -32,7 +46,8 @@ const canvas = document.getElementById('c'),
     inp = new Input(canvas),
     snd = new Audio(store),
     pace = new Pace(kit, G),
-    clip = new Clip(canvas, snd, ui);
+    clip = new Clip(canvas, snd, ui),
+    phone = new Phone();
   ui.bind(set, store, snd.radio);
   pace.down = name => {
     remember(store, name);
@@ -55,11 +70,18 @@ const canvas = document.getElementById('c'),
       G.state = 'menu';
       ui.menu(G.code);
     },
+    /** Заезд начинается с нажатия: только сейчас браузер отдаст весь экран и датчик наклона */
+    arm = () => {
+      phone.enter();
+      inp.arm();
+    },
     go = () => {
+      arm();
       ui.hide();
       G.start.go(G);
     },
     again = () => {
+      arm();
       ui.hide();
       G.reset(store.seed);
       G.begin();
@@ -71,6 +93,7 @@ const canvas = document.getElementById('c'),
     },
     resume = () => {
       if (G.state !== 'pause') return;
+      arm();
       G.state = 'run';
       ui.hide();
     },
@@ -112,7 +135,7 @@ const canvas = document.getElementById('c'),
     KeyP: pause,
     Escape: pause,
     KeyR: () => G.state !== 'menu' && again(),
-    KeyC: () => (G.cam = (G.cam + 1) % 3),
+    KeyC: () => set.cycle('cam.view'),
     KeyF: () => {
       G.flashT = 0.55;
       snd.foley.relay();
@@ -149,7 +172,9 @@ const canvas = document.getElementById('c'),
     (KEYS[c] ?? keys.down[c])?.(e);
   };
   inp.on.up = c => keys.up[c]?.();
+  inp.on.pad = () => snd.start(); // кнопка геймпада для браузера тоже жест, но события у неё нет
   inp.on.blur = pause;
+  inp.on.deaf = () => ui.toast('датчик наклона молчит: рулим касаниями', 3000);
   inp.on.tap = () => {
     if (ui.cur === 'menu') go();
     else if (G.state === 'start') skip();
@@ -185,20 +210,28 @@ const canvas = document.getElementById('c'),
     for (const m of G.mods) m.hud?.(h, G);
     return h;
   };
+  /** На телефоне газ держится сам. На тесной площадке он не даёт разогнаться, иначе до выезда не довернуть */
+  const calm = q => {
+    const c = G.car;
+    if (inp.isTouch && lotNear(c.s) && beyond(c.x)) q.thr *= sat((9 - c.vS) / 3);
+    return q;
+  };
   let last = 0,
+    dead = false,
     work = 0; // мс, которые занял на прошлом кадре процессор
   const frame = now => {
     requestAnimationFrame(frame);
     const raw = now - last;
     last = now;
-    if (window.__manual || document.hidden) return;
+    if (window.__manual || document.hidden || dead) return;
     const dt = Math.min(0.05, raw / 1000 || 0.016);
     pace.lock = !!clip.rec;
     const from = performance.now();
     if (raw < 200) pace.step(raw, dt, kit.pipe.idle, work);
     G.look = inp.look();
-    G.touch = !!inp.isTouch;
-    G.update(dt, inp.read());
+    G.touch = inp.hands;
+    phone.awake(G.state === 'run' || G.state === 'start');
+    G.update(dt, calm(inp.read()));
     present(G, dt);
     if (ui.tag) ui.track(onDoor(G), kit.pipe);
     G.osd.draw(dt, hud());
@@ -212,7 +245,17 @@ const canvas = document.getElementById('c'),
     }
     work = performance.now() - from;
   };
-  set.bind({ G, kit, snd, inp, store, ui, keys, set, pace });
+  // видеокарта перезапустилась. Картинки мы после загрузки забыли, чтобы не занимать память, поэтому честнее начать сначала
+  canvas.addEventListener('webglcontextlost', e => {
+    e.preventDefault();
+    if (dead) return;
+    dead = true;
+    pause();
+    ui.hide();
+    if (set.get('gfx.quality') === 'auto') remember(store, lower(Q.name) ?? Q.name); // чаще всего ей не хватило памяти
+    ui.fatal('Видеокарта перезапустилась: обычно ей не хватает памяти. Рекорд на месте.', true);
+  });
+  set.bind({ G, kit, snd, inp, store, ui, keys, set, pace, phone });
   if (DEV) {
     Object.assign(window, { __clip: () => clip.toggle(), __rec: () => clip.rec, __set: set, __inp: inp, __Q: pace });
     Object.assign(window, { __G: G, __kit: kit, __present: present, __hud: hud, __store: store, __ui: ui, __snd: snd });

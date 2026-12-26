@@ -224,6 +224,39 @@ run(
     await wait(400);
     a = await st();
     ok('Enter — ещё раз', a.state === 'run' && !a.over);
+    // геймпад: настоящего здесь нет, подставляем его состояние
+    await p.evaluate(() => {
+      const pad = { axes: [0, 0, 0, 0], buttons: Array.from({ length: 16 }, () => ({ value: 0, pressed: false })) };
+      navigator.getGamepads = () => [pad];
+      window.__pad = (i, v) => (pad.buttons[i] = { value: v, pressed: v > 0.5 });
+      window.__stick = (x, y) => pad.axes.splice(0, 2, x, y);
+    });
+    const push = async i => {
+      await p.evaluate(i => __pad(i, 1), i);
+      await wait(60);
+      await p.evaluate(i => __pad(i, 0), i);
+      await wait(60);
+    };
+    await p.evaluate(() => __pad(7, 1));
+    await wait(700);
+    a = await st();
+    await p.evaluate(() => __pad(7, 0));
+    ok('геймпад: курок — газ', a.v > 3, `${a.v} км/ч`);
+    await push(9);
+    ok('Start — пауза', (await st()).state === 'pause');
+    const row = () => p.evaluate(() => document.querySelector('#ui .on')?.dataset.a || '');
+    const was = await row();
+    await push(13);
+    await push(13);
+    const now = await row();
+    await push(12);
+    await p.evaluate(() => __stick(0, 1));
+    await wait(60);
+    await p.evaluate(() => __stick(0, 0));
+    await wait(60);
+    ok('крестовина и стик ходят по меню', was !== now && (await row()) === now, `${was} → ${now}`);
+    await push(1);
+    ok('B — назад, в заезд', (await st()).state === 'run');
     console.log(bad ? `НЕ ПРОШЛО: ${bad}` : 'всё прошло');
     if (bad) process.exitCode = 1;
   },

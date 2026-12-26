@@ -1,9 +1,67 @@
-// Клавиатура, геймпад и касания сводятся к одному набору осей.
+// Клавиатура, геймпад, касания и наклон телефона сводятся к одному набору осей.
+import { setting } from '../game/settings.js';
+import { FINGER } from './phone.js';
+import { Tilt } from './tilt.js';
+
+// кнопка геймпада → что она значит. Крестовина и левый стик ходят по меню, за рулём их слова никто не слушает
+const PAD = [
+  [0, 'Enter'],
+  [1, 'PadB'],
+  [2, 'KeyF'],
+  [3, 'KeyC'],
+  [4, 'KeyQ'],
+  [5, 'KeyE'],
+  [8, 'KeyR'],
+  [9, 'PadStart'],
+  [12, 'PadUp', 1, -1],
+  [13, 'PadDown', 1, 1],
+  [14, 'PadLeft', 0, -1],
+  [15, 'PadRight', 0, 1],
+];
+
+const phone = () => FINGER && 'DeviceOrientationEvent' in window;
+setting({
+  id: 'ctl.touch',
+  at: 1,
+  label: 'Руль на телефоне',
+  hint: 'Наклон: держишь телефон, как баранку. Касания: левый и правый край экрана',
+  kind: 'pick',
+  options: [
+    ['tilt', 'наклон'],
+    ['tap', 'касания'],
+  ],
+  def: 'tilt',
+  show: phone,
+  on: (v, { inp }) => {
+    inp.way = v;
+    if (navigator.userActivation?.isActive) inp.arm();
+  },
+});
+setting({
+  id: 'ctl.tilt',
+  at: 2,
+  label: 'Наклон до упора',
+  hint: 'Меньше угол — острее руль',
+  kind: 'range',
+  min: 14,
+  max: 44,
+  step: 2,
+  unit: '°',
+  def: 26,
+  show: phone,
+  on: (v, { inp }) => {
+    inp.tilt.full = v;
+  },
+});
+
 export class Input {
   constructor(el) {
     this.k = new Set();
     this.on = {};
-    this.touch = new Map();
+    this.touch = new Map(); // палец → что под ним: l, r, brake или glass
+    this.isTouch = FINGER;
+    this.tilt = new Tilt();
+    this.way = 'tap'; // чем рулят на телефоне
     this.pad = {};
     this.el = el;
     const map = {
@@ -41,6 +99,7 @@ export class Input {
     addEventListener('pointercancel', drop);
     addEventListener('keydown', e => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.target?.type === 'url') return; // пишут адрес, а не рулят
+      this.isTouch = false; // у ноутбука бывает и сенсорный экран: чем тронули последним, тем и рулят
       const a = map[e.code];
       const ui = e.target?.closest?.('button,input,a');
       if (a) {
@@ -61,10 +120,6 @@ export class Input {
       drop();
       this.on.blur?.();
     });
-    const t = (e, d) => {
-      for (const q of e.changedTouches)
-        d ? this.touch.set(q.identifier, [q.clientX, q.clientY]) : this.touch.delete(q.identifier);
-    };
     addEventListener(
       'pointerdown',
       e => {
@@ -75,10 +130,13 @@ export class Input {
     el.addEventListener(
       'touchstart',
       e => {
-        if (e.changedTouches[0].clientY < innerHeight * 0.14) this.on.key?.('KeyP', {});
-        else {
-          t(e, 1);
-          this.on.tap?.();
+        for (const q of e.changedTouches) {
+          const z = this.zone(q);
+          if (z === 'top') this.on.key?.('KeyP', {});
+          else {
+            this.touch.set(q.identifier, z);
+            if (z === 'glass') this.on.key?.('KeyF', {});
+          }
         }
         e.preventDefault();
       },
@@ -87,12 +145,43 @@ export class Input {
     el.addEventListener(
       'touchmove',
       e => {
-        t(e, 1);
+        for (const q of e.changedTouches) {
+          const z = this.zone(q);
+          // палец, который начал рулить или тормозить, не моргает и не ставит паузу, если съехал выше
+          if (this.touch.has(q.identifier) && z !== 'top' && z !== 'glass') this.touch.set(q.identifier, z);
+        }
         e.preventDefault();
       },
       { passive: false },
     );
-    for (const n of ['touchend', 'touchcancel']) el.addEventListener(n, e => t(e, 0));
+    // касание засчитываем, когда палец убран: iPhone считает нажатием только это
+    el.addEventListener('touchend', () => this.on.tap?.());
+    for (const n of ['touchend', 'touchcancel'])
+      el.addEventListener(n, e => {
+        for (const q of e.changedTouches) this.touch.delete(q.identifier);
+      });
+  }
+  /** Что под пальцем: верхний край — пауза, середина стекла — моргнуть, под ней тормоз, по бокам руль */
+  zone(q) {
+    const b = this.el.getBoundingClientRect(), // не окно: на телефоне часть окна бывает под панелями браузера
+      x = (q.clientX - b.left) / b.width,
+      y = (q.clientY - b.top) / b.height;
+    if (y < 0.14) return 'top';
+    if (Math.abs(x - 0.5) < 0.17) return y < 0.68 ? 'glass' : 'brake';
+    return x < 0.5 ? 'l' : 'r';
+  }
+  /** Заезд начался нажатием: пора просить датчик наклона. Если он молчит, один раз скажем об этом в on.deaf */
+  arm() {
+    if (!this.isTouch || this.way !== 'tilt') return;
+    this.tilt.start().then(ok => {
+      if (ok || this.deaf) return;
+      this.deaf = true;
+      this.on.deaf?.();
+    });
+  }
+  /** Чем рулят пальцы: tilt, tap или '' — играют не на телефоне */
+  get hands() {
+    return !this.isTouch ? '' : this.way === 'tilt' && this.tilt.steer !== null ? 'tilt' : 'tap';
   }
   rumble(s, w, ms) {
     try {
@@ -135,15 +224,14 @@ export class Input {
         hb: k.has('hb') ? 1 : 0,
       };
     if (this.isTouch) {
-      o.thr = 1;
-      const W = innerWidth,
-        H = innerHeight;
-      for (const [x, y] of this.touch.values()) {
-        if (y > H * 0.72 && Math.abs(x - W / 2) < W * 0.18) {
-          o.thr = 0;
-          o.brk = 1;
-        } else o.steer = x < W / 2 ? -1 : 1;
-      }
+      const z = new Set(this.touch.values()),
+        l = z.has('l'),
+        r = z.has('r'),
+        tilt = this.hands === 'tilt',
+        stop = z.has('brake') || (tilt ? l || r : l && r); // телефоном рулят — значит, любое касание это тормоз
+      o.steer = tilt ? this.tilt.steer : r - l;
+      o.thr = stop ? 0 : 1; // газ держится сам
+      o.brk = stop ? 1 : 0;
     }
     const p = navigator.getGamepads ? [...navigator.getGamepads()].find(Boolean) : null;
     if (p) {
@@ -156,21 +244,21 @@ export class Input {
       o.thr = Math.max(o.thr, b(7));
       o.brk = Math.max(o.brk, b(6));
       o.hb = Math.max(o.hb, b(0));
-      const P = this.pad;
-      for (const [i, c] of [
-        [0, 'Enter'],
-        [9, 'PadStart'],
-        [3, 'KeyC'],
-        [2, 'KeyF'],
-        [1, 'KeyH'],
-        [8, 'KeyR'],
-        [4, 'KeyQ'],
-        [5, 'KeyE'],
-      ]) {
-        const n = b(i) > 0.5;
-        if (n && !P[i]) this.on.key?.(c, {});
-        if (!n && P[i]) this.on.up?.(c);
-        P[i] = n;
+      const P = this.pad,
+        now = performance.now();
+      for (const [i, c, axis, way] of PAD) {
+        const n = b(i) > 0.5 || (axis !== undefined && (p.axes[axis] || 0) * way > 0.6);
+        // держишь крестовину — строки листаются сами
+        if (n && (!P[i] || (way && now > P[i]))) {
+          this.isTouch = false; // геймпад бывает и у телефона: газ тогда на курке
+          this.on.pad?.();
+          this.on.key?.(c, {});
+          P[i] = now + (P[i] ? 130 : 420);
+        }
+        if (!n && P[i]) {
+          this.on.up?.(c);
+          P[i] = 0;
+        }
       }
     }
     return o;

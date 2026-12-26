@@ -26,8 +26,7 @@ export class Tag {
   /** Поставить к точке. Пока её не видно, подпись стоит внизу посередине: начать заезд можно всегда */
   put(at, pipe) {
     const q = onScreen(at, pipe),
-      W = innerWidth,
-      H = innerHeight,
+      { clientWidth: W, clientHeight: H } = pipe.r.domElement,
       seen = q && q[0] > 0.04 && q[0] < 0.96 && q[1] > 0.12 && q[1] < 0.9,
       x = seen ? q[0] * W : W / 2,
       y = seen ? q[1] * H : H * 0.8,

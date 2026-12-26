@@ -4,7 +4,10 @@ import { make, NAMES } from './synth.js';
 
 const RECORDS = (() => {
   try {
-    return JSON.parse(document.getElementById('sounds').textContent);
+    const box = document.getElementById('sounds'),
+      all = JSON.parse(box.textContent);
+    box.remove();
+    return all;
   } catch {
     return {}; // собрано без записей: игра обойдётся формулами
   }

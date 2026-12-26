@@ -4,6 +4,7 @@ import { fmt, km } from './osd.js';
 import { el, List } from './list.js';
 import { Tag } from './tag.js';
 import { GROUPS } from '../game/settings.js';
+import { FINGER as TOUCH, HOMELY } from './phone.js';
 
 export const FRAMED = (() => {
   try {
@@ -12,7 +13,6 @@ export const FRAMED = (() => {
     return true;
   }
 })(); // внутри чужой страницы скачивать нельзя, клип не предлагаем
-const TOUCH = matchMedia('(hover: none) and (pointer: coarse)').matches;
 const KEYS = [
   ['← →', 'руль'],
   ['↑ ↓', 'газ и тормоз; стоишь и держишь ↓ — поедешь назад'],
@@ -29,12 +29,22 @@ const KEYS = [
   FRAMED ? null : ['V', 'записать клип'],
   ['U', 'убрать надписи'],
 ].filter(Boolean);
-const FINGERS = [
-  ['слева, справа', 'руль'],
-  ['внизу по центру', 'тормоз, потом назад'],
-  ['верхний край', 'пауза'],
-  ['газ', 'держится сам'],
-];
+const FINGERS = tilt =>
+  [
+    ...(tilt
+      ? [
+          ['наклон', 'руль: держи телефон, как баранку'],
+          ['коснись', 'тормоз; стоишь и держишь — поедешь назад'],
+        ]
+      : [
+          ['слева, справа', 'руль'],
+          ['внизу по центру', 'тормоз; стоишь и держишь — поедешь назад'],
+        ]),
+    ['середина стекла', 'моргнуть дальним: уступят полосу'],
+    ['верхний край', 'пауза, камера и настройки'],
+    ['газ', 'держится сам'],
+    HOMELY ? ['без панелей', 'Поделиться → На экран «Домой»'] : null,
+  ].filter(Boolean);
 export const clock = t => `${(t / 60) | 0}:${String((t % 60) | 0).padStart(2, '0')}`;
 const dl = a => `<dl>${a.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
 
@@ -122,6 +132,7 @@ export class Ui {
       rows: [
         { t: 'ехать дальше', key: 'P', a: 'resume', go: () => on.resume() },
         { t: 'заново', key: 'R', a: 'again', go: () => on.again() },
+        TOUCH ? { id: 'cam.view', t: 'камера' } : null, // клавиши C у телефона нет
         { t: 'музыка', v: () => this.radio.title || 'нет', a: 'music', go: () => this.music(here) },
         { t: 'управление', a: 'keys', go: () => this.keys(here) },
         { t: 'настройки', a: 'set', go: () => this.settings(here) },
@@ -154,7 +165,7 @@ export class Ui {
   keys(back) {
     this.page('keys', {
       label: 'Управление',
-      top: `<h2>УПРАВЛЕНИЕ</h2>${TOUCH ? '' : dl(KEYS).replace('<dl>', '<dl class="keys">')}${TOUCH || navigator.maxTouchPoints > 1 ? dl(FINGERS) : ''}`,
+      top: `<h2>УПРАВЛЕНИЕ</h2>${TOUCH ? '' : dl(KEYS).replace('<dl>', '<dl class="keys">')}${TOUCH || navigator.maxTouchPoints > 1 ? dl(FINGERS(this.set.get('ctl.touch') === 'tilt')) : ''}`,
       back,
       rows: [{ t: 'назад', key: 'Esc', a: 'back', go: back }],
     });
@@ -268,7 +279,12 @@ export class Ui {
       done: () => n.remove(),
     };
   }
-  fatal(t) {
-    this.root.append(el(`<div class="warn"><h2>Не запускается</h2><p>${t}</p></div>`));
+  /** Дальше играть нельзя. again — предложить запустить страницу заново */
+  fatal(t, again = false) {
+    const n = el(
+      `<div class="warn"><h2>${again ? 'Остановилась' : 'Не запускается'}</h2><p>${t}</p>${again ? '<button type="button" class="r on"><span>запустить снова</span></button>' : ''}</div>`,
+    );
+    n.querySelector('button')?.addEventListener('click', () => location.reload());
+    this.root.append(n);
   }
 }

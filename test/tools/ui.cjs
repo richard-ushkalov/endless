@@ -1,5 +1,5 @@
 // Экраны игры на разных размерах окна: node test/tools/ui.cjs ПАПКА [ноутбук|окно|низкое|планшет|телефон|боком] [страницы].
-// Без второго слова — все размеры. Пишет, что вышло за край экрана и что листается.
+// Без второго слова — все размеры. Пишет, что вышло за край экрана и что листается. Телефоны — с вырезом, пальцами и плотным экраном.
 const run = require('../run.cjs'),
   [out, which, pages = 'стоянка,настройки,управление,музыка,посадка,заезд,пауза,итоги'] = process.argv.slice(2),
   want = new Set(pages.split(','));
@@ -12,12 +12,23 @@ const SIZE = {
   боком: [844, 390],
 };
 const look = (name, [w, h]) => {
-  const log = [];
+  const log = [],
+    phone = w < 500 || h < 500;
   return run(
-    async p => {
+    async (p, errs, ctx) => {
       const wait = ms => p.waitForTimeout(ms),
         key = k => p.keyboard.press(k),
         press = a => p.evaluate(a => document.querySelector(`[data-a="${a}"]`).click(), a);
+      if (phone) {
+        const [top, side, bottom] = w < h ? [59, 0, 34] : [0, 59, 21];
+        await (
+          await ctx.newCDPSession(p)
+        ).send('Emulation.setSafeAreaInsetsOverride', { insets: { top, bottom, left: side, right: side } });
+        await p.evaluate(() => {
+          __set.set('game.full', false); // снимок делаем с обычной страницы
+          __Q.fit();
+        });
+      }
       const shot = async n => {
         if (!want.has(n)) return;
         await p.screenshot({ path: `${out}/${name}-${n}.jpg`, type: 'jpeg', quality: 86 });
@@ -56,10 +67,11 @@ const look = (name, [w, h]) => {
       await key('Enter');
       await wait(300);
       await p.evaluate(() => __G.car.start(-1.8, 300, 30));
-      await p.keyboard.down('ArrowUp');
+      if (phone) await p.evaluate(() => (__inp.isTouch = true));
+      else await p.keyboard.down('ArrowUp');
       await wait(1800);
       await shot('заезд');
-      await p.keyboard.up('ArrowUp');
+      if (!phone) await p.keyboard.up('ArrowUp');
       await key('KeyP');
       await wait(400);
       await shot('пауза');
@@ -75,7 +87,7 @@ const look = (name, [w, h]) => {
       await shot('итоги');
       console.log(name + '\n  ' + log.join('\n  '));
     },
-    { w, h, ...(w < 500 || h < 500 ? { ctx: { hasTouch: true, isMobile: true } } : {}) },
+    { w, h, ...(phone ? { ctx: { hasTouch: true, isMobile: true, deviceScaleFactor: 2 } } : {}) },
   );
 };
 (async () => {
