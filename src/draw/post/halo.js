@@ -14,7 +14,9 @@ uniform vec3 uLc[${LIGHTS}];
 uniform int uN;
 uniform float uSig,uAirK;
 uniform vec4 uBm;
-uniform vec3 uBi;
+uniform vec4 uBi;
+uniform sampler2D tNoise;
+uniform vec3 uDrift; // куда ветер снёс туман
 float beam(vec3 p){
   vec3 d=p-uBm.xyz;
   float c=cos(uBm.w),s=sin(uBm.w),f=d.x*s-d.z*c;
@@ -49,22 +51,28 @@ void main(){
       vec3 e=normalize(uCam+d*t-uL[i].xyz);
       w=pow(max(e.z*(uL[i].w>2.5?-1.:1.),0.),3.)+.12;
     }
-    c+=uLc[i]*w*I*exp(-length(l)*uSig*1.1);
+    // туман и водяная пыль висят клочьями: конус под лампой рвётся тёмными просветами
+    vec3 g=uCam+d*clamp(b,0.,T)+uDrift;
+    float lump=textureLod(tNoise,vec2(g.x+g.y*.7,g.z+g.y*1.3)/38.,0.).g*.65+textureLod(tNoise,vec2(g.x-g.y,g.z*.8+g.y)/11.,0.).r*.35;
+    c+=uLc[i]*w*I*exp(-length(l)*uSig*1.1)*(.30+1.4*lump);
   }
   c*=uAirK;
   {
     float s=0.,t0=1.5,Tm=min(T,90.);
     for(int i=0;i<9;i++){
       float k=(float(i)+.5)/9.,t=t0+(Tm-t0)*k*k,dt=(Tm-t0)*2.*k/9.;
-      s+=beam(uCam+d*t)*dt;
+      vec3 g=uCam+d*t;
+      s+=beam(g)*dt*(.45+1.1*textureLod(tNoise,vec2(g.x+g.y*2.,g.z)/6.+uDrift.xz*.4,0.).g);
     }
     c+=vec3(1.,.90,.74)*s*760.*.030;
   }
   o=vec4(c*uSig/(1.+uSig*60.),1.); // в густом тумане свет рассеивается много раз и гаснет, а не заливает кадр
 }`;
 
-export const haloPass = () =>
+export const haloPass = noise =>
   new Pass(haloFS, {
+    tNoise: noise,
+    uDrift: new THREE.Vector3(),
     tDepth: null,
     uInvP: new THREE.Matrix4(),
     uCamR: new THREE.Matrix3(),
@@ -75,5 +83,5 @@ export const haloPass = () =>
     uSig: 0.003,
     uAirK: 0.032, // сколько света фонаря рассеивает воздух
     uBm: new THREE.Vector4(),
-    uBi: new THREE.Vector3(),
+    uBi: new THREE.Vector4(),
   });

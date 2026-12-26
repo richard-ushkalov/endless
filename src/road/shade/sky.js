@@ -7,7 +7,7 @@ export const skyFS =
   /* glsl */ `
 in vec2 vQ;
 uniform mat4 uInvP,uCamW;
-uniform vec4 uBolt; // молния: азимут, рисунок, яркость
+uniform vec4 uBolt; // молния: азимут и яркость в z; сам разряд — src/view/bolt.js
 ` +
   SKYLINE +
   /* glsl */ `
@@ -25,13 +25,10 @@ void main(){
     c=mix(c,mix(k.rgb,c,.30),k.a*land.z);
   }
   if(uBolt.z>.001){
-    // молния: ломаный ствол, пара ветвей и зарево в туче
-    float dx=mod(atan(d.x,-d.z)-uBolt.x+PI,2.*PI)-PI,y=d.y,sd=uBolt.y;
-    float p0=(texture(tNoise,vec2(y*.55+sd,.51)).r-.5)*.26+(texture(tNoise,vec2(y*1.3+sd,.23)).g-.5)*.07+(texture(tNoise,vec2(y*5.+sd,.37)).a-.5)*.012,w=abs(dx-p0);
-    float p1=p0+(.34-y)*.55*(texture(tNoise,vec2(sd,.7)).g-.1),w1=abs(dx-p1-(texture(tNoise,vec2(y*1.7+sd*2.,.9)).g-.5)*.06);
-    float cloud=smoothstep(.62,.30,y),lo=smoothstep(-.02,.0,y);
-    float st=(exp(-w*620.)+.10*exp(-w*46.))+step(y,.34)*(exp(-w1*760.)*.55+.04*exp(-w1*60.));
-    c+=vec3(.72,.80,1.)*uBolt.z*(st*cloud*lo*7.+.10*exp(-w*2.6-abs(y-.4)*2.));
+    // туча над разрядом светится изнутри, неровно
+    float w=abs(mod(atan(d.x,-d.z)-uBolt.x+PI,2.*PI)-PI),y=d.y;
+    float puff=texture(tNoise,vec2(atan(d.x,-d.z)*.35+uRd.w*.35,y*.8)).g;
+    c+=vec3(.72,.80,1.)*uBolt.z*(.4+1.3*puff)*(.13*exp(-w*2.6-abs(y-.45)*2.2)+.30*exp(-w*9.-abs(y-.5)*7.));
   }
   float hills=land.w,e=-d.y;
   if(hills>.01&&e>.004&&e<.33){

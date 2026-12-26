@@ -126,6 +126,22 @@ module.exports = {
     h.start(34034, 5640, 1.6, 15);
     return { len: 5, shots: [2.0, 3.5, 4.8], before: h.follow(15) };
   },
+  storm: h => {
+    h.start(34034, 5690, 1.6, 15);
+    const go = h.follow(15);
+    return {
+      len: 2.4,
+      shots: [1.55, 1.7, 1.8],
+      before: (t, i) => {
+        if (Math.abs(t - 1.5) < 0.012) {
+          h.G.bolts.strike();
+          h.G.thn = false;
+          h.G.ltT = 0.6;
+        }
+        return go(t, i);
+      },
+    };
+  },
   bridge: h => {
     h.start(34034, 2480, 1.8, 35);
     return { len: 4, shots: [1.5, 3.0], before: h.keep(1.8, 35) };

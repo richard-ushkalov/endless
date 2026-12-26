@@ -3,6 +3,8 @@
 export const LAMP = /* glsl */ `
 #define RED vec3(1.,.028,.012)
 #define AMB vec3(1.,.34,.03)
+// линза фары ярче дороги в сотни тысяч раз. Вблизи даём ей этот запас, вдали бережём кадр от мерцания точек
+float glare(){ return mix(5.,1.,smoothstep(14.,120.,length(vV))); }
 void headCell(inout Surf m,vec3 v){
   float side=sign(vL.x),br=side>0.?uBroken.y:uBroken.x,u=vUv.x;
   int code=int(vUv.y+.5);
@@ -13,14 +15,14 @@ void headCell(inout Surf m,vec3 v){
   m.coat=1.;
   if(code==0){ // линза проектора: горит вся, но слепит только спереди
     m.alb=vec3(.010,.012,.016);
-    m.em=uTone*low*live*(smoothstep(1.,.5,u)*(90.*near+7.*a4+.5)+.9*smoothstep(.7,1.,u)*ax);
+    m.em=uTone*low*live*(smoothstep(1.,.5,u)*(90.*near*glare()+7.*a4+.5)+.9*smoothstep(.7,1.,u)*ax);
   } else if(code==1||code==6||code==5){ // зеркальная чаша с лампой: 1 — дальний, 6 — ближний старого образца, 5 — без лампы
     float on=code==1?high:code==6?max(low,high):0.,rib=.82+.18*cos(vL.x*420.);
     m.alb=vec3(.82,.83,.85)*rib;
     m.metal=1.;
     m.coat=0.;
     m.rough=.09;
-    m.em=uTone*live*(on*(1.15-u)*(75.*near+8.*a4+.7)*rib+low*.12*(1.-u)*(code==5?.4:1.));
+    m.em=uTone*live*(on*(1.15-u)*(75.*near*glare()+8.*a4+.7)*rib+low*.12*(1.-u)*(code==5?.4:1.));
   } else if(code==2){ // габаритное кольцо видно со всех сторон
     m.alb=vec3(.5);
     m.em=uTone*uBeams.w*live*(1.4+4.6*ax);
@@ -72,7 +74,7 @@ void bigTail(inout Surf m){
   m.em*=1.-br;
 }
 void bigHead(inout Surf m,vec3 v){
-  float ax=max(dot(v,vec3(uFwdX,0.,uFwdZ)),0.),gl=pow(ax,22.)*75.+pow(ax,6.)*2.2+.22;
+  float ax=max(dot(v,vec3(uFwdX,0.,uFwdZ)),0.),gl=pow(ax,22.)*75.*glare()+pow(ax,6.)*2.2+.22;
   float br=vL.x>0.?uBroken.y:uBroken.x,bl=vL.x>0.?uLights.w:uLights.z;
   vec2 a=(vUv-vec2(.62,.5))*vec2(3.3,1.55),b=(vUv-vec2(.28,.5))*vec2(3.3,1.55);
   float l=exp(-dot(a,a)*9.)+.75*exp(-dot(b,b)*10.)+.05*exp(-dot(a,a)*1.6);

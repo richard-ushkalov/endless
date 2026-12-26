@@ -15,6 +15,7 @@ uniform float uSpeed,uDirt,uSpinV,uSeed,uPlate,uLivery,uLiv,uHero,uFwdX,uFwdZ,uH
 uniform vec4 uAx;
 uniform mat4 uFr;
 uniform sampler2D tDecal,tMirL,tMirR;
+uniform vec2 uShiver;
 uniform vec4 uCrk[3];
 uniform vec4 uNearP[4]; // чужие фары и фонари рядом: место и сила
 uniform vec4 uNearD[4]; // куда светят (x, z), полуширина пары, красный ли свет

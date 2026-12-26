@@ -351,7 +351,7 @@ void main(){
   vec3 E=L.d+ambient(n,vA,vB)*1.7*tunK*(1.-.6*und(vP))+glow;
   vec3 bd=normalize(vH),hb=beamE(vW);
   E+=hb*max(dot(n,bd),0.)+shotE(vP,n)+shopE(vP,n)+crossE(vP,n);
-  vec3 c=alb*(1.-metal*.6)*E/PI+L.s*mix(vec3(.04),alb,metal);
+  vec3 c=alb*(1.-metal*mix(1.,.6,smoothstep(.08,.3,rough)))*E/PI+L.s*mix(vec3(.04),alb,metal); // зеркало само не светлеет
   if(metal>.4||rough<.45)c+=env(vP,reflect(-v,n),rough,vA,vB)*mix(vec3(.04+.3*pow(1.-sat(dot(n,v)),5.)),alb,metal);
   if(retro>0.){
     vec3 sq=normalize(uShot.xyz-vP);

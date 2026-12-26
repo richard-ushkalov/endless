@@ -109,6 +109,7 @@ export class World {
       tReflV: F(null),
       uCarA: F(Array.from({ length: 16 }, () => new THREE.Vector4())),
       uCarB: F(Array.from({ length: 16 }, () => new THREE.Vector4())),
+      uCarV: F(new Float32Array(16)),
       uCarN: F(0),
       uCheap: F(0),
       uProjK: F(new THREE.Vector2(1, 1)),

@@ -191,8 +191,10 @@ void solidPass(vec3 n,vec3 v,float dist,bool back){
   if(vMat==1)discard;
   float on=vA.z,led=vB.x;
   if(uHero>.5&&vMat==3&&(vPart==5||vPart==6)&&vDmg<.35&&vNl.z>.6){ // в своих зеркалах настоящее отражение
-    vec2 mu=vec2(vPart==5?vUv.x:1.-vUv.x,vUv.y);
+    vec2 mu=vec2(vPart==5?vUv.x:1.-vUv.x,vUv.y)+uShiver,e=abs(vUv-.5)*2.;
     vec3 q=vPart==5?texture(tMirL,mu).rgb:texture(tMirR,mu).rgb;
+    float rim=smoothstep(.70,1.,max(e.x,e.y))*(.4+.8*texture(tNoise,vUv*.7).g);
+    q=mix(q,vec3(dot(q,vec3(.3)))*.6+.0006,rim*.55); // по краям присохшая грязь
     outC=vec4(safe(q*.82),.5+uSpeed/200.);
     return;
   }

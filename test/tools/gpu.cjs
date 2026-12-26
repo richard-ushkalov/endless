@@ -44,7 +44,7 @@ run(async p => {
       }
       const names = new Map([
         [P.halo, 'halo'],
-        [P.blur, 'blur'],
+        ...P.motion.passes().map(q => [q, 'blur']),
         [P.down, 'bloom'],
         [P.up, 'bloom'],
         [P.strk, 'streak'],

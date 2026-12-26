@@ -13,6 +13,7 @@ import { douse } from './plumes.js';
 import { spray } from './spray.js';
 import { shafts } from './shafts.js';
 import { flats } from './flats.js';
+import { movers } from './motion.js';
 import { mutual } from './mutual.js';
 
 const dq = new THREE.Quaternion(),
@@ -86,6 +87,7 @@ export function present(G, dt) {
   const om = spin(G, ds, cam.still ? 0 : T.curv(sc) * vs);
   G.vel.set(cam.still ? 0 : c.v.x, 0, cam.still ? 0 : c.v.z);
   const po = lamps(G, ds, rain, all);
+  movers(G, all, sc);
   mutual(G, all);
   spray(G, ds, all, 1 - tn, mode === CHASE ? 1.1 : 0.5);
   G.tracks.draw(G, ds);
@@ -162,7 +164,7 @@ export function present(G, dt) {
     car: cp.car,
     vel: G.vel,
     omega: om,
-    tau: (1 / 92) * (G.ts || 1) * (ds > 0 ? 1 : 0),
+    tau: P.shutter * (G.ts || 1) * (ds > 0 ? 1 : 0),
     dt: Math.max(dt, 0.001),
     hero: G.hero,
     near: G.view === HOOD ? 0.07 : cabin ? 0.16 : 0.22,
@@ -170,6 +172,7 @@ export function present(G, dt) {
     hideMir: hid | INNER | MIRRORS,
     sigma: fog * (1 + 0.5 * rain),
     cut: G.cut || cut,
+    quick: !!po && po.d < 4 && po.d > -90,
     time: t,
   });
   G.cut = false;
@@ -234,11 +237,19 @@ function hero(G, sc, t, wreck, ds) {
     fx = u.uFwdX.value,
     fz = u.uFwdZ.value,
     M = H.mesh.matrix.elements;
-  sh.uBeam.value.set(M[12] + fx * 2.25, 0.64 + c.p.y - c.cy, M[14] + fz * 2.25, Math.atan2(fx, -fz));
+  // одна лампа разбита — светит вторая, и пучок выходит из неё
+  const one = (br.x - br.y) * 0.62;
+  sh.uBeam.value.set(
+    M[12] + fx * 2.25 - fz * one,
+    0.64 + c.p.y - c.cy,
+    M[14] + fz * 2.25 + fx * one,
+    Math.atan2(fx, -fz),
+  );
   sh.uBeamI.value.set(
     Math.max(0.05, 1 - 0.48 * (br.x + br.y)) * (e[4] < 0.5 ? 0.1 : 1) * Math.max(G.lamps, hi, 0.001),
     hi,
     -0.004 - Math.asin(clamp(e[7], -1, 1)) * 0.8,
+    (1 - br.x) * (1 - br.y),
   );
   G.eyeY = damp(G.eyeY, hoodTop(G), 6, 1 / 60);
 }
@@ -272,13 +283,15 @@ function shadows(G, all, sc) {
   const {
       uCarA: { value: A },
       uCarB: { value: B },
+      uCarV: { value: V },
       uCarN,
     } = G.kit.world.road,
     tr = G.tr,
     H = G.hero,
     M = H.mesh.matrix.elements;
   let n = 0;
-  const put = (x, z, hw, hl, yaw, brk, head, h) => {
+  const put = (x, z, hw, hl, yaw, brk, head, h, v) => {
+    V[n] = v;
     A[n].set(x, z, hw, hl);
     B[n].set(yaw, brk, head, h);
     n++;
@@ -292,6 +305,7 @@ function shadows(G, all, sc) {
     G.car.driver.brake > 0.08 ? 1 : 0,
     0,
     1.3,
+    Math.abs(G.car.vS),
   );
   for (const o of all) {
     if (n >= 15) break;
@@ -308,6 +322,7 @@ function shadows(G, all, sc) {
       o.brk || 0,
       (o.state === 'parked' && o !== tr.guard && !o.unit) || o.dim < 0.5 ? 0 : 1,
       o.H,
+      o.state === 'parked' ? 0 : Math.abs(b ? b.vS : o.v),
     );
   }
   uCarN.value = n;

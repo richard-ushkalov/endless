@@ -63,7 +63,7 @@ export const LIGHT = /* glsl */ `
 uniform sampler2D tNoise, tLamp;
 uniform float uS, uTime, uWet;
 uniform vec2 uRes, uTun;
-uniform vec3 uBeamI;
+uniform vec4 uBeamI; // яркость, дальний, наклон, обе ли лампы целы
 uniform float uFlash,uFill;
 uniform vec4 uShot;
 uniform vec4 uShotC,uGas;
@@ -222,7 +222,7 @@ vec3 env(vec3 p,vec3 r,float rough,vec4 A,vec4 B){
 // сглаживание тянет данные за край грани: режем минус и NaN. Проверка по битам: от isnan() Metal отключает быструю математику во всём шейдере, кадр дорожает вдвое
 vec3 safe(vec3 c){
   uvec3 b=floatBitsToUint(c)&0x7fffffffu;
-  return clamp(mix(c,vec3(0.),greaterThan(b,uvec3(0x7f800000u))),vec3(0.),vec3(80.));
+  return clamp(mix(c,vec3(0.),greaterThan(b,uvec3(0x7f800000u))),vec3(0.),vec3(420.));
 }
 float beamPattern(vec3 p,out float reach){
   vec3 d=p-uBeam.xyz;
@@ -233,15 +233,18 @@ float beamPattern(vec3 p,out float reach){
   reach=dot(d,d);
   float ec=-.011+.085*smoothstep(.0,.30,a)*smoothstep(.75,.35,a);
   float v=smoothstep(ec+.020,ec-.018,e)*(exp(-sq((e-ec)/.055))+.42*exp(-sq((e-ec)/.20)));
-  float lo=v*(exp(-sq((a-.02)/.15))+.50*exp(-sq(a/.52))+.17*exp(-sq(a/1.2)))+.014*exp(-sq(a/.7)-sq(e/.4));
+  float lo=v*(exp(-sq((a-.02)/.15))+.38*exp(-sq(a/.52))+.12*exp(-sq(a/1.2)))+.014*exp(-sq(a/.7)-sq(e/.4));
   float hi=exp(-sq(a/.19)-sq((e-.008)/.062))*2.6+exp(-sq(a/.5)-sq((e-.03)/.19))*.62;
-  return (lo+hi*uBeamI.y)*uBeamI.x;
+  // рифление стекла и отражателя: пятна неподвижны относительно машины. Вблизи видно, что ламп две
+  float uneven=.72+.56*texture(tNoise,vec2(a*.62+.31,e*3.1+.17)).g;
+  uneven*=1.-.42*uBeamI.w*exp(-sq(a*f/.40)-f*.16);
+  return (lo*uneven+hi*uBeamI.y)*uBeamI.x;
 }
 // p — место в пространстве, а не на дороге: свет фар летит прямо и в повороте
 vec3 beamE(vec3 p){
   float r2;
   float b=beamPattern(p,r2);
-  return vec3(1.,.90,.74)*(b*780./(r2+24.));
+  return vec3(1.,.90,.74)*(b*560./(r2+40.));
 }
 // один яркий местный источник: вспышка камеры, фары свидетеля, шар дорожников или навес заправки
 vec3 shotE(vec3 p,vec3 n){
@@ -301,7 +304,9 @@ vec3 fogCol(vec4 A,vec4 B){
 // d — расстояние до камеры; цвет и плотность дымки накоплены вдоль дороги от камеры до места
 vec3 fog(vec3 c,vec3 p,float d,vec4 A,vec4 B){
   vec4 C=rd(-p.z,5);
-  float t=exp(-d*C.a*(1.-A.w*.6));
+  // дымка лежит неровно и ползёт по ветру
+  float w=texture(tNoise,vec2(p.x+uAir.x*uTime*.35,uS-p.z-uAir.y*uTime*.2)/210.).g;
+  float t=exp(-d*C.a*(1.-A.w*.6)*mix(1.,.55+.9*w,(1.-A.w)*sat(d*.02)));
   vec3 f=C.rgb;
   f=mix(f,vec3(.11,.080,.044),A.w*.8);
   return mix(f,c,t)+uFlash*vec3(.20,.24,.32)*(1.-t);

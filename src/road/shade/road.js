@@ -59,6 +59,7 @@ in vec2 vOpp;
 in vec4 vA,vB,vL,vE,vR,vQ;
 uniform sampler2D tRefl,tReflV;
 uniform vec4 uCarA[16],uCarB[16];
+uniform float uCarV[16]; // скорость: по ней тянется след колёс в воде
 uniform int uCarN;
 uniform float uCheap,uXoff; // uXoff — у ветвей развилки узор асфальта общий, хотя оси разные
 uniform vec2 uProjK;
@@ -68,6 +69,26 @@ float bx(vec2 d,vec2 h,float s){
   return smoothstep(s,-s,max(q.x,q.y));
 }
 float ln(float d,float h,float f){ return smoothstep(h+f,h-f,abs(d)); }
+// Асфальт неровен на любом масштабе. Поперечные волны рвут световую дорожку на куски; берём ту октаву, что видна
+// с этого расстояния: вблизи волны по десять сантиметров, вдали по нескольку метров
+float waves(vec2 q,float as){
+  float l=log2(max(as*7.,.11)/.11),i=floor(l),w=.11*exp2(i);
+  float a=texture(tNoise,vec2(q.x/(150.*w)+i*.37,q.y/(30.*w))).r,b=texture(tNoise,vec2(q.x/(300.*w)+(i+1.)*.37,q.y/(60.*w))).r;
+  return mix(a,b,l-i);
+}
+// круги от капель в луже: у каждой клетки своя капля и свой такт
+vec2 rings(vec2 q,float t){
+  vec2 g=vec2(0.);
+  for(int k=0;k<2;k++){
+    vec2 c=q*(k==0?4.2:6.1)+float(k)*17.3,i=floor(c);
+    float h=hash2(i+3.),ph=t*(1.5+.7*h)+h*7.,n=floor(ph);
+    ph-=n;
+    vec2 d=fract(c)-.5-(vec2(hash2(i+n*1.7+5.),hash2(i*1.3+n*2.3+9.))-.5)*.36;
+    float r=length(d);
+    g+=d/max(r,.02)*sin((r-ph*.34)*46.)*exp(-sq((r-ph*.34)*13.))*(1.-ph)*smoothstep(.5,.38,r);
+  }
+  return g;
+}
 void main(){
   vec4 A=vA;
   if(vP.x>11.4||vP.x<-29.2)A.w=0.;
@@ -307,7 +328,7 @@ void main(){
       }
     }
   }
-  float ao=1.;
+  float ao=1.,wake=0.;
   vec3 pool=vec3(0.);
   vec4 sh=vec4(1.);
   for(int i=0;i<uCarN;i++){
@@ -327,6 +348,11 @@ void main(){
     }
     float f=-dl.y-a.w,bk=dl.y-a.w;
     if(f>0.&&f<38.)pool+=vec3(1.,.88,.68)*b.z*46.*exp(-sq(dl.x/(.27*f+.75)))/(f*f+16.)*smoothstep(.1,2.2,f);
+    if(bk>-1.&&uCarV[i]>5.){
+      // колесо отжало воду: секунду за ним тянется матовая рябь, потом плёнка смыкается
+      float far=bk/(uCarV[i]*.55);
+      if(far<3.)wake=max(wake,exp(-sq((abs(dl.x)-a.z*.86)/.15))*exp(-max(far,0.)));
+    }
     if(bk>.3&&bk<14.){
       float hb=bk*bk+.72;
       pool+=vec3(1.,.035,.015)*(1.1+10.*b.y)*exp(-sq(dl.x/(.42*bk+.75))-2.4/(bk*bk))*.85/(hb*sqrt(hb))*step(.01,b.z
@@ -368,6 +394,15 @@ void main(){
   rough=mix(mix(.30,.21,trk),.055,pud);
   rough=mix(rough,.13,tar*(1.-pud));
   rough=mix(.42,rough,sat(wet*1.4));
+  wake*=wet;
+  k*=1.-.22*wake;
+  float wv=waves(q,as),cut=mix(mix(.10,1.9,smoothstep(.34,.66,wv)),1.,.8*pud*(1.-wake)); // тёмные просветы и яркие гребни
+  sl.y+=(wv-.5)*mix(.20,.02,pud)*(1.+wake);
+  vec2 rg=vec2(0.);
+  if(uCheap<.5&&wet>.05&&dist<34.){
+    rg=rings(q,uTime)*sat(uAir.w*1.3)*smoothstep(34.,12.,dist)*(.25+.75*pud)*(1.-tun);
+    sl+=rg*.045;
+  }
   if(uCheap<.5&&road>.01){
     vec2 uv=gl_FragCoord.xy/uRes;
     uv.y=1.-uv.y;
@@ -385,7 +420,7 @@ void main(){
     }
     rf/=ws;
     vec3 rs=textureLod(tReflV,clamp(uv+vec2(sl.x*.22,sl.y*.5),vec2(.004),vec2(.996)),0.).rgb;
-    rf=mix(rs,rf,sat(pud*1.15));
+    rf=mix(rs*cut,rf,sat(pud*1.15)*(1.-.6*wake));
     vec3 rr=normalize(r0+vec3(sl.x,0.,sl.y)*vec3(1.,0.,1.)*.8);
     vec3 le=vec3(0.);
     if(tun>.01)le=env(p,rr,rough,A,vB)*tun*.8;
@@ -393,15 +428,17 @@ void main(){
     c+=le*F*k*.35*ao;
     vec3 ns=normalize(vec3((nD.r-.5)*.10+(nA.r-.5)*.05,1.,(nD.a-.5)*.09*near+(nC.r-.5)*.07)*vec3(mix(1.,.12,pud),1.,
       mix(1.,.12,pud)));
-    float al=mix(mix(.17,.115,nA.g)*(1.-.26*trk)*(1.-.45*tar),.022,pud);
-    c+=lampStreaks(p,v,ns,al,on,led)*wet*road*(1.-mark*.25)*mix(.62,1.,pud)*mix(.35,1.,ao);
+    ns=normalize(ns+vec3(rg.x*.05,0.,rg.y*.05+(wv-.5)*mix(.13,.012,pud)));
+    float al=mix(mix(.155,.10,nA.g)*(1.-.26*trk)*(1.-.45*tar),.022,pud)*(1.+1.1*wake);
+    c+=lampStreaks(p,v,ns,al,on,led)*wet*road*(1.-mark*.25)*mix(.62,1.,pud)*mix(.35,1.,ao)*cut*(1.-.15*wake);
   } else{
     vec3 rr=normalize(r0+vec3(sl.x,0.,sl.y));
     c=mix(c,env(p,rr,rough,A,vB),sat(F*k*ao));
     if(road>.01){
       vec3 ns=normalize(vec3((nA.r-.5)*.06+(nC.g-.5)*.05,1.,(nC.r-.5)*.07)*vec3(mix(1.,.2,pud),1.,mix(1.,.2,pud)));
+      ns=normalize(ns+vec3(0.,0.,(wv-.5)*mix(.11,.012,pud)));
       c+=lampStreaks(p,v,ns,mix(mix(.145,.095,nA.g),.028,pud),on,led)*wet*road*(1.-mark*.25)*mix(.40,.85,pud)*mix(.35,
-        1.,ao);
+        1.,ao)*cut;
     }
   }
   outC=vec4(safe(fog(c,p,dist,A,vB)),.5);

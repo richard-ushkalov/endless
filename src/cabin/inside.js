@@ -193,6 +193,7 @@ uniform sampler2D tScene,tMirror,tFace,tLcd,tRadio,tMirL;
 uniform vec4 uGauge,uClock;
 uniform vec2 uLensK; // из направления взгляда в место на экране
 uniform float uCabinAmbient;
+uniform vec2 uShiver; // дрожь зеркала от мотора и дороги
 uniform vec2 uChalf;
 uniform float uGx,uGlow,uHi,uDead,uTunE,uDial;
 uniform vec4 uLampA,uLampB;
@@ -229,13 +230,13 @@ void main(){
   vec3 alb=vec3(.03),em=vec3(0.),wrap=vec3(0.);
   float rough=.6,spec=.04,metal=0.,sheen=0.;
   if(vMat==0){
-    alb=vec3(.021,.021,.022)*(.85+.3*nf.a*.5+.15*nz.g);
+    alb=vec3(.0145,.0145,.0155)*(.85+.3*nf.a*.5+.15*nz.g);
     // козырёк приборов — гладкий пластик: по его изгибу бежит блик фонаря, остальная торпедо матовая
     float hd=smoothstep(.235,.195,abs(vR.x+.37))*smoothstep(-.735,-.69,vR.z)*smoothstep(-.40,-.44,vR.z)*smoothstep(.90,.918,vR.y);
     rough=mix(.69,.53,hd)+(nz.g-.5)*.10+(nf.g-.5)*.05;
     spec=.040;
   } else if(vMat==1){
-    alb=vec3(.019,.019,.021)*(.85+.3*nz.g);
+    alb=vec3(.0135,.0135,.015)*(.85+.3*nz.g);
     rough=.64+(nz.g-.5)*.12;
   } else if(vMat==2){
     alb=vec3(.024,.022,.021)*(.8+.4*nz.g);
@@ -470,8 +471,10 @@ void main(){
     }
     c+=P*.02; // стекло приборов слегка мутит всё, что под ним
   } else if(vMat==10){
-    vec2 u=vec2(1.-vUv.x,vUv.y);
-    c=textureLod(tMirror,u,0.).rgb*.80+vec3(.0008);
+    vec2 u=vec2(1.-vUv.x,vUv.y)+uShiver,e=abs(vUv-.5)*2.;
+    float rim=smoothstep(.72,1.02,max(e.x*.97,e.y))*(.45+.8*nz.g);
+    c=textureLod(tMirror,u,0.).rgb*.80;
+    c=mix(c,textureLod(tMirror,u,3.).rgb*.55,clamp(rim+.16*smoothstep(.50,.80,nf.g),0.,1.)*.8)+vec3(.0008); // края и отпечатки пальцев мутнее
   } else if(vMat==16){
     if(vPart==0){
       vec3 t=texture(tRadio,vUv).rgb;
@@ -498,5 +501,11 @@ void main(){
     float g=step(.42,fract(vUv.x*2.+.25))*step(.35,fract(vUv.y*2.+.3));
     c+=vec3(.50,.90,.95)*uGlow*.13*b*g;
   }
-  outC=vec4(min(max(c,vec3(0.)),vec3(60.)),1.);
+  // что едет вместе с рулём: сам руль и кисти у обода
+  float held=vPart==1?1.:0.;
+  if(vPart==16){
+    vec3 q=vC-uWc,f=q-uWa*dot(q,uWa);
+    held=smoothstep(.095,.055,length(q-f*uRim/max(length(f),1e-4)));
+  }
+  outC=vec4(min(max(c,vec3(0.)),vec3(220.)),1.+held);
 }`;

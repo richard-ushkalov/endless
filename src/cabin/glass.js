@@ -127,7 +127,7 @@ vec3 street(vec2 uv,float lod){ return textureLod(tScene,clamp(uv,vec2(.003),vec
 void main(){
   vec2 uv=gl_FragCoord.xy/uRes,p=vUv;
   if(uKind>.5&&uKind<1.5&&(vC.x<0.?uGone.x:uGone.y)>.5){
-    outC=vec4(textureLod(tScene,uv,0.).rgb,1.);
+    outC=vec4(textureLod(tScene,uv,0.).rgb,0.);
     return;
   }
   float hl=0.,bd=0.,cov=0.,big=.25,smear=.10,haze=0.,film=0.,dirt=0.;
@@ -218,5 +218,5 @@ void main(){
     float F2=.04+.96*pow(1.-sat(dot(nc,vc)),5.);
     c+=dashIn(vC,reflect(-vc,nc))*min(F2*2.2,.8)*(1.-bd)*(1.-.5*cov);
   }
-  outC=vec4(c,1.);
+  outC=vec4(c,bd); // щётка — часть салона, улица за стеклом уже смазана
 }`;

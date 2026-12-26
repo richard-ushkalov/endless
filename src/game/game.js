@@ -17,6 +17,7 @@ import { Osd } from '../ui/osd.js';
 import { Tracks } from '../view/tracks.js';
 import { Trample } from '../view/trample.js';
 import { Exhaust } from '../view/exhaust.js';
+import { Bolt } from '../view/bolt.js';
 import { Clutter } from './clutter.js';
 import { Forks } from './forks.js';
 
@@ -52,6 +53,7 @@ export class Game {
     this.trample = new Trample(kit.shared);
     this.wind = { x: 0, z: 0, gust: 0, side: 0 };
     this.exhaust = new Exhaust(kit);
+    this.bolts = new Bolt(kit);
     this.clutter = new Clutter(kit);
     this.ev = {};
     this.subs = {};
@@ -152,7 +154,7 @@ export class Game {
       lamps: 1, // фары: без них полиции труднее тебя увидеть
       hornT: 0,
       ltT: 14,
-      bolt: { a: 0, r: 0, near: 0 },
+      bolt: { a: 0, near: 0 },
       rain: 0.8,
       sc: 0,
       idle: 0,
@@ -299,7 +301,7 @@ export class Game {
     tr.follow();
     this.feel(dt);
     this.shove(dt);
-    this.head.step(dt, c, this.inp.steer, !!c.wreck, this.face > 0 ? T.bearing(c.s, clamp(c.vS * 1.1, 6, 60)) : 0);
+    this.head.step(dt, this, this.face > 0 ? T.bearing(c.s, clamp(c.vS * 1.1, 6, 60)) : 0);
     if (!c.asleep) this.fit.step(dt);
     for (const o of loose) if (!o.body.asleep || (o.fit.open && o.body.still < 3)) o.fit.step(dt);
     this.impact.step(dt, loose);

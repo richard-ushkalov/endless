@@ -95,7 +95,8 @@ function storm(G, ds, rain, po) {
   const wild = sat((G.rain - 1.05) / 0.45); // в ливень и бурю бьёт чаще и ближе
   if (G.ltT < 0 || G.ltT > 60 - 46 * wild) {
     G.ltT = lerp(24 + Math.random() * 36, 4 + Math.random() * 10, wild);
-    G.bolt = { a: Math.random() * 6.28, r: Math.random() * 9, near: wild * Math.random() ** 1.5 };
+    G.bolt = { a: Math.random() * 6.28, near: wild * Math.random() ** 1.5 };
+    G.bolts.strike();
   }
   const near = G.bolt.near,
     // два удара подряд, без частого мигания: оно вредно для глаз
@@ -108,7 +109,9 @@ function storm(G, ds, rain, po) {
     dir.set(0, 0, -1).applyQuaternion(G.q);
     G.bolt.a = Math.atan2(dir.x, -dir.z) + (Math.random() - 0.5) * 1.9;
   }
-  sh.uBolt.value.set(G.bolt.a, G.bolt.r, wild > 0.05 && rain > 0.3 ? hit * (0.25 + 0.6 * near) : 0, 0);
+  const seen = wild > 0.05 && rain > 0.3 ? 0.25 + 0.6 * near : 0;
+  sh.uBolt.value.set(G.bolt.a, 0, hit * seen, 0); // зарево в туче рисует небо
+  G.bolts.draw(G.bolt.a, hit * seen * 90, b1 > 0 ? Math.exp(-b1 * 24) * seen * 34 : 0, k.pipe.focal);
   G.shotT = Math.max(0, (G.shotT || 0) - ds);
   const sq = 0.36 - G.shotT,
     sI = G.shotT > 0 ? Math.exp(-sq * 40) + (sq > 0.13 ? 0.85 * Math.exp(-(sq - 0.13) * 34) : 0) : 0,

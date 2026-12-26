@@ -8,7 +8,7 @@ import { Hands } from '../arms/hands.js';
 import { lampsInside, slots } from './windows.js';
 import { aimPanes, Live, PANES } from './live.js';
 import { atlas, TEXEL, Water, WIPERS } from './water.js';
-import { clamp } from '../rng.js';
+import { clamp, noise1 } from '../rng.js';
 
 const P = new THREE.Vector3();
 const V3 = THREE.Vector3,
@@ -93,6 +93,7 @@ export class Cockpit {
       uLiveC: F(this.live.color),
       uPane: F(PANES.map(() => new THREE.Vector2(0.5, 0.5))),
       uCabinAmbient: F(1),
+      uShiver: F(new THREE.Vector2()),
       uDial: F(0.12),
       uLensK: F(new THREE.Vector2(0.4, 0.8)),
     });
@@ -219,6 +220,13 @@ export class Cockpit {
     w.step(dt, { rain: o.rain, v: o.v, ax: o.wreck ? 0 : c.ax, ay: o.wreck ? 0 : c.ay, period: g.uWipeP.value });
     this.wipe = g.uWipeT.value = w.phase;
     g.uIdle.value = w.quiet;
+    {
+      // зеркало держится на одной ножке: на холостых и на неровностях картинка в нём мелко дрожит
+      const t = sh.uTime.value,
+        k = 0.0007 * o.head.hum + 0.00022 * Math.abs(o.head.jit);
+      u.uShiver.value.set(k * 0.6 * noise1(t * 31, 71), k * 3 * noise1(t * 27, 72));
+      sh.uShiver.value.copy(u.uShiver.value).multiplyScalar(1.6);
+    }
     u.uFold.value = deflated(o.bag);
     this.bags.forEach((b, i) => {
       b.x.visible = o.bag >= 0;
