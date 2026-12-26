@@ -193,6 +193,7 @@ uniform sampler2D tScene,tMirror,tFace,tLcd,tRadio;
 uniform vec4 uGauge,uClock;
 uniform vec2 uLensK; // из направления взгляда в место на экране
 uniform float uCabinAmbient;
+uniform vec3 uDome,uStart; // плафон и кнопка запуска
 uniform vec2 uShiver; // дрожь зеркала от мотора и дороги
 uniform vec2 uChalf;
 uniform float uGx,uGlow,uHi,uDead,uTunE,uDial;
@@ -348,6 +349,10 @@ void main(){
     alb=vec3(.26,.26,.25);
     rough=.22;
     spec=.05;
+  } else if(vMat==26){
+    alb=vec3(.010);
+    rough=.28;
+    spec=.05;
   } else if(vMat==9||vMat==16){
     rough=.10+.16*smoothstep(.45,.80,texture(tNoise,vR.xy*4.7+.21).g); // отпечатки на стекле видно, когда по нему идёт свет
     spec=.045;
@@ -433,6 +438,17 @@ void main(){
   vec3 rl=vec3(.0,.705,-.44)-vC;
   float rr=dot(rl,rl);
   E+=vec3(.30,.75,1.)*uGlow*.007*max(dot(nc,rl*inversesqrt(rr)),0.)/(rr+.008);
+  if(uDome.r>.001){
+    // плафон у зеркала: пока дверь открыта, салон видно целиком
+    vec3 dl=vec3(0.,1.27,-.13)-vC;
+    float dq=dot(dl,dl);
+    dl*=inversesqrt(dq);
+    float dw=arm?1.:capSh(vC,dl);
+    E+=uDome*(max(dot(nc,dl),0.)*dw*.9+.14)/(dq+.04);
+    vec3 h=normalize(dl+vc);
+    float nh=max(dot(nc,h),0.),q=nh*nh*(a2-1.)+1.;
+    S+=uDome*max(dot(nc,dl),0.)*dw*(a2/(PI*q*q))*.25/(dq+.04);
+  }
   E*=mix(.45,1.,ao);
   vec3 c=alb*(1.-metal*.7)*E/PI+S*mix(vec3(spec),alb,metal)*mix(.3,1.,ao);
   {
@@ -495,6 +511,14 @@ void main(){
       c=mix(c,vec3(.8,.05,.03)*(E*.3+.03),smoothstep(.04,.015,seg(q,-d*.2,d*.82)));
       c+=P*.02;
     }
+  } else if(vMat==26){ // кнопка запуска: кольцо и значок светятся сквозь чёрный пластик
+    vec2 q=vUv*2.-1.;
+    float r=length(q),aa=max(fwidth(r),.015),l=smoothstep(aa,-aa,abs(r-.84)-.045);
+    float g=length(q-vec2(0.,-.05)),a=smoothstep(.12,.30,abs(atan(q.x,q.y+.05))/PI*1.6);
+    l=max(l,smoothstep(aa,-aa,abs(g-.38)-.055)*a);
+    vec2 b=abs(q-vec2(0.,.27))-vec2(.0,.17);
+    l=max(l,smoothstep(aa,-aa,length(max(b,0.))-.055));
+    c=c*.35+uStart*(l*.85+.035*smoothstep(1.,.2,r));
   } else if(vMat==8){
     vec2 q=abs(vUv-.5);
     float b=smoothstep(.40,.30,max(q.x,q.y));

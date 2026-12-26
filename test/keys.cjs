@@ -27,22 +27,60 @@ run(
           rpm: G.car.rpm | 0,
         };
       });
+    let a;
     const wait = ms => p.waitForTimeout(ms),
       key = (k, ms = 70) => p.keyboard.press(k, { delay: ms });
     const toast = () => p.evaluate(() => document.querySelector('.toast')?.textContent || '');
     await wait(700);
-    ok('открылось меню', (await st()).state === 'menu');
+    /** Пустое шоссе, машина едет: дальше проверяем только управление */
+    const road = (x, s, v) =>
+      p.evaluate(
+        ([x, s, v]) => {
+          const t = __G.tr;
+          t.density = () => 0;
+          for (const q of t.cars) t.hide(q);
+          __G.car.start(x, s, v);
+        },
+        [x, s, v],
+      );
+    {
+      const m = await st();
+      ok('открылась стоянка, машина заперта', m.state === 'menu' && !m.rpm, `${m.state}, ${m.rpm} об/мин`);
+    }
+    await key('ArrowDown');
+    await key('ArrowDown');
+    await key('Enter');
+    await wait(120);
+    const page = () => p.evaluate(() => document.querySelector('#ui section')?.dataset.page || '');
+    ok('стрелками до «управления»', (await page()) === 'keys', await page());
+    await key('Escape');
+    await wait(120);
+    ok('Esc возвращает на стоянку', (await page()) === 'menu');
+    await key('Enter');
+    await wait(400);
+    ok('Enter — пошёл к машине', (await st()).state === 'start' && !(await page()));
+    await wait(1200);
     await key('Enter');
     await wait(300);
-    ok('Enter начинает заезд', (await st()).state === 'run');
-    await p.evaluate(() => {
-      const t = __G.tr;
-      t.density = () => 0;
-      for (const q of t.cars) t.hide(q);
-    });
+    {
+      const m = await st();
+      ok(
+        'ещё раз Enter — сразу за рулём, мотор работает',
+        m.state === 'run' && m.rpm > 500,
+        `${m.state}, ${m.rpm} об/мин`,
+      );
+    }
+    await p.keyboard.down('ArrowUp');
+    await wait(1500);
+    await p.keyboard.up('ArrowUp');
+    {
+      const m = await st();
+      ok('с площадки трогается', m.v > 8 && m.s > -111, `${m.v} км/ч`);
+    }
+    await road(-1.8, 300, 25);
     await p.keyboard.down('ArrowUp');
     await wait(2500);
-    let a = await st();
+    a = await st();
     ok('газ разгоняет', a.v > 95, a.v + ' км/ч, передача ' + a.gear);
     await key('KeyE');
     await wait(120);
@@ -119,20 +157,25 @@ run(
     await key('KeyP');
     await wait(200);
     ok('P — пауза', (await st()).state === 'pause');
+    await p.click('button[data-a="set"]');
+    await wait(120);
     const click = async n => {
-      await p.click(`button[data-a="${n}"]`);
+      await p.click(`button[data-id="${n}"]`);
       await wait(80);
-      return p.getAttribute(`button[data-a="${n}"]`, 'aria-pressed');
+      return p.evaluate(n => document.querySelector(`button[data-id="${n}"] b`).textContent, n);
     };
-    let v = await click('sway');
+    let v = await click('cam.sway');
     a = await st();
-    ok('«качка» выключается', v === 'false' && a.sway < 0.5, a.sway);
-    v = await click('help');
+    ok('качка камеры выключается', v === 'нет' && a.sway < 0.5, `«${v}», ${a.sway}`);
+    v = await click('ctl.help');
     a = await st();
-    ok('«помощь водителя» выключается', v === 'false' && !a.help, a.help);
+    ok('помощь водителя выключается', v === 'нет' && !a.help, `«${v}»`);
+    await key('Escape');
+    await wait(120);
+    ok('Esc из настроек — в паузу', (await page()) === 'pause' && (await st()).state === 'pause');
     await p.click('button[data-a="resume"]');
     await wait(200);
-    ok('«Продолжить» продолжает', (await st()).state === 'run');
+    ok('«Ехать дальше» продолжает', (await st()).state === 'run');
     for (const [k, n] of [
       ['KeyC', 1],
       ['KeyC', 2],
@@ -157,6 +200,9 @@ run(
     ok('настройки пережили перезагрузку', a.sway < 0.5 && !a.help);
     // финиш: в отбойник на полном ходу
     await key('Enter');
+    await wait(200);
+    await key('Enter');
+    await wait(200);
     await p.evaluate(() => {
       const G = __G;
       G.tr.density = () => 0;

@@ -36,10 +36,18 @@ const ok = (name, good, note = '') => {
   await wait(700);
   await shot('меню');
 
+  // подошёл, сел, завёл: первый раз смотрим всю сцену
   await p.keyboard.press('Enter');
+  await wait(1500);
+  ok('пошёл к машине, меню закрыто', (await text()) === '');
+  await shot('подошёл');
+  await wait(6500);
+  await shot('за рулём');
+  // R — сразу на шоссе и на ходу
+  await p.keyboard.press('r');
   await p.keyboard.down('ArrowUp');
   await wait(2500);
-  ok('заезд начался, меню закрыто', (await text()) === '');
+  ok('заезд идёт, на экране ничего лишнего', (await text()) === '');
   await shot('салон');
   await p.keyboard.press('c');
   await p.keyboard.press('c');
@@ -62,7 +70,7 @@ const ok = (name, good, note = '') => {
   // держу газ и увожу машину с дороги, пока не разобьюсь
   let over = '';
   await p.keyboard.down('ArrowRight');
-  for (let i = 0; i < 90 && !/Ещё раз/.test(over); i++) {
+  for (let i = 0; i < 90 && !/ещё раз/.test(over); i++) {
     await wait(300);
     over = await text();
     if (i === 12 || i === 40) {
@@ -71,16 +79,17 @@ const ok = (name, good, note = '') => {
     }
   }
   for (const k of ['ArrowRight', 'ArrowLeft', 'ArrowUp']) await p.keyboard.up(k);
-  ok('авария закончилась итогами', /Ещё раз/.test(over), over.slice(0, 110));
+  ok('авария закончилась итогами', /ещё раз/.test(over), over.slice(0, 110));
   await wait(500);
   await shot('итоги');
 
   await p.keyboard.press('Enter');
   await wait(900);
-  ok('«Ещё раз» начинает новый заезд', (await text()) === '');
+  ok('«ещё раз» начинает новый заезд', (await text()) === '');
   await p.reload();
   await p.waitForSelector('#ui h1', { timeout: launch.boot });
-  ok('рекорд пережил перезагрузку', /рекорд/.test(await text()));
+  const best = await p.evaluate(() => JSON.parse(localStorage.getItem('shashki.v1') || '{}').best);
+  ok('рекорд пережил перезагрузку', best?.score > 0 && best.dist > 0, `${best?.score} очков`);
   ok('в сеть игра не ходит', !net.length, net.slice(0, 3).join(' '));
   ok('ошибок в консоли нет', !errs.length, errs.slice(0, 4).join(' | '));
   await b.close();

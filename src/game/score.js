@@ -26,6 +26,7 @@ export const zero = () => ({
 export function points(G, dt) {
   const c = G.car,
     kmh = c.vS * 3.6;
+  if (c.s <= 0) return; // выезд с площадки ещё не заезд
   G.time += dt;
   G.top = Math.max(G.top, kmh);
   if (G.fukT > 0) G.fukT -= dt;

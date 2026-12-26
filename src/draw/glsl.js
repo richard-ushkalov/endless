@@ -66,7 +66,7 @@ uniform vec2 uRes, uTun;
 uniform vec4 uBeamI; // яркость, дальний, наклон, обе ли лампы целы
 uniform float uFlash,uFill;
 uniform vec4 uShot;
-uniform vec4 uShotC,uGas;
+uniform vec4 uShotC;
 uniform vec2 uOver;
 uniform vec4 uAir; // ветер: вправо и назад по дороге, м/с; порыв 0…1; сила дождя
 const float LP=32., PI=3.14159265;

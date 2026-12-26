@@ -1,11 +1,10 @@
-// Меню, пауза и итоги — обычный HTML поверх кадра.
+// Меню, пауза, итоги и настройки. Это меню самой камеры: строки поверх записи, без окон и рамок.
+// Стоянка — обычный кадр, главное действие висит на ручке двери.
 import { fmt, km } from './osd.js';
-const el = h => {
-  const t = document.createElement('template');
-  t.innerHTML = h.trim();
-  return t.content.firstChild;
-};
-const men = '<div class="men" aria-hidden="true">' + '<i></i>'.repeat(12) + '</div>';
+import { el, List } from './list.js';
+import { Tag } from './tag.js';
+import { GROUPS } from '../game/settings.js';
+
 export const FRAMED = (() => {
   try {
     return self !== top;
@@ -13,56 +12,177 @@ export const FRAMED = (() => {
     return true;
   }
 })(); // внутри чужой страницы скачивать нельзя, клип не предлагаем
-const KEYS = `<dl class="keys"><dt>← → или A D</dt><dd>руль</dd><dt>↑ ↓ или W S</dt><dd>газ и тормоз; стоишь и держишь ↓ — задний ход</dd><dt>Пробел</dt><dd>ручник</dd><dt>Q E</dt><dd>передача ниже и выше, T вернёт автомат</dd><dt>F</dt><dd>моргнуть дальним: уступят полосу</dd><dt>L</dt><dd>выключить фары: полиции труднее найти</dd><dt>H</dt><dd>сигнал</dd><dt>C</dt><dd>камера: салон, капот, сзади</dd><dt>Z X B</dt><dd>посмотреть влево, вправо и назад</dd><dt>P</dt><dd>пауза</dd><dt>R</dt><dd>сразу заново</dd>${FRAMED ? '' : '<dt>V</dt><dd>записать клип</dd>'}<dt>U</dt><dd>убрать надписи</dd></dl><p class="tch">Палец слева или справа: руль. Внизу по центру: тормоз. Верхний край: пауза. Газ держится сам.</p>`;
+const TOUCH = matchMedia('(hover: none) and (pointer: coarse)').matches;
+const KEYS = [
+  ['← →', 'руль'],
+  ['↑ ↓', 'газ и тормоз; стоишь и держишь ↓ — поедешь назад'],
+  ['Пробел', 'ручник'],
+  ['Q E', 'передача ниже и выше, T — снова автомат'],
+  ['F', 'моргнуть дальним: уступят полосу'],
+  ['L', 'погасить фары: полиции труднее найти'],
+  ['H', 'сигнал'],
+  ['C', 'камера: салон, капот, сзади'],
+  ['Z X B', 'взгляд влево, вправо и назад; мышью — с правой кнопкой'],
+  ['P', 'пауза'],
+  ['R', 'сразу заново'],
+  FRAMED ? null : ['V', 'записать клип'],
+  ['U', 'убрать надписи'],
+].filter(Boolean);
+const FINGERS = [
+  ['слева, справа', 'руль'],
+  ['внизу по центру', 'тормоз, потом назад'],
+  ['верхний край', 'пауза'],
+  ['газ', 'держится сам'],
+];
 export const clock = t => `${(t / 60) | 0}:${String((t % 60) | 0).padStart(2, '0')}`;
+const dl = a => `<dl>${a.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
 
 export class Ui {
   constructor(root) {
     this.root = root;
     this.on = {};
-    this.el = {};
-    root.addEventListener('click', e => {
-      const b = e.target.closest('[data-a]');
-      if (b) {
-        b.blur();
-        this.on[b.dataset.a]?.(b);
-      }
-    });
+    this.cur = null; // какая страница открыта
+    this.list = null;
+    this.tag = null;
+    this.touch = TOUCH;
   }
-  show(n, html) {
-    for (const k in this.el) this.el[k].remove();
-    this.el = {};
-    if (!n) return;
-    const e = (this.el[n] = el(html));
-    this.root.append(e);
-    this.cur = n;
+  bind(set, store) {
+    this.set = set;
+    this.store = store;
+  }
+  /** Открыть страницу. back — что показать по Esc */
+  page(name, { rows = [], top = '', cls = '', label = '', back = null, first = null }) {
+    this.hide();
+    const n = el(
+        `<section class="p ${cls}" data-page="${name}" aria-label="${label}">${top}<div class="at"></div><p class="hint" aria-live="polite"></p></section>`,
+      ),
+      list = new List(rows, { set: this.set, hint: n.querySelector('.hint'), first });
+    n.querySelector('.at').replaceWith(list.node);
+    if (first) n.append(first.node);
+    this.root.append(n);
+    this.node = n;
+    this.list = list;
+    this.cur = name;
+    this.back = back;
   }
   hide() {
-    this.show(null);
-    this.cur = null;
+    this.node?.remove();
+    this.node = this.list = this.cur = this.back = this.tag = null;
   }
-  opts(s) {
-    const b = (a, t, v) => `<button class="t" data-a="${a}" aria-pressed="${!!v}">${t}</button>`;
-    return `<div class="b">${b('snd', 'звук', s.vol)}${b('mus', 'музыка', s.music)}${b('grn', 'зерно', s.grain)}${b('sway', 'качка', s.sway)}${b('help', 'помощь водителя', s.help)}</div>`;
+  /** Клавиша для открытой страницы. true — игре её не отдаём */
+  key(c) {
+    if (!this.list) return false;
+    if (c === 'Escape' || c === 'KeyP' || c === 'PadBack') {
+      if (!this.back) return false;
+      this.back();
+      return true;
+    }
+    return this.list.key(c);
   }
-  menu(s, code) {
-    const b = s.best;
-    this.show(
-      'menu',
-      `<section class="p"><h1>ШАШКИ</h1>${men}<p>Обгоняй вплотную: растёт серия и множитель. Удар сжигает серию, сильный удар заканчивает заезд.</p>${b ? `<dl><dt>рекорд</dt><dd class="rec">${fmt(b.score)}</dd><dt>дистанция</dt><dd>${km(b.dist)} км</dd></dl>` : ''}<div class="b"><button class="go" data-a="go">Поехали <kbd>Enter</kbd></button><button data-a="road">трасса ${code}</button></div>${KEYS}${this.opts(s)}</section>`,
-    );
+
+  // ---------- страницы
+  /** Стоянка у кафе. Подпись держится за ручку двери, остальное — тихие строки в углу */
+  menu(code) {
+    const node = el(
+        `<button type="button" class="tag" data-a="go"><i></i><s></s><span>сесть в машину${TOUCH ? '' : '<kbd>Enter</kbd>'}</span></button>`,
+      ),
+      here = () => this.menu(code);
+    this.page('menu', {
+      label: 'Стоянка',
+      cls: 'lot',
+      top: '<h1>ШАШКИ</h1>',
+      first: { node, t: 'сесть в машину', up: true, go: () => this.on.go() },
+      rows: [
+        {
+          t: 'трасса',
+          v: code,
+          a: 'road',
+          go: () => this.on.road(),
+          hint: 'Нажми, чтобы сменить. Один номер — одна и та же дорога',
+        },
+        { t: 'управление', a: 'keys', go: () => this.keys(here) },
+        { t: 'настройки', a: 'set', go: () => this.settings(here) },
+      ],
+    });
+    this.tag = new Tag(node);
   }
-  pause(s) {
-    this.show(
-      'pause',
-      `<section class="p"><h2>ПАУЗА</h2><div class="b"><button class="go" data-a="resume">Продолжить <kbd>P</kbd></button><button data-a="again">Заново <kbd>R</kbd></button><button data-a="menu">В меню</button></div>${KEYS}${this.opts(s)}</section>`,
-    );
+  pause() {
+    const here = () => this.pause(),
+      on = this.on;
+    this.page('pause', {
+      label: 'Пауза',
+      top: '<h2>ПАУЗА</h2>',
+      back: () => on.resume(),
+      rows: [
+        { t: 'ехать дальше', key: 'P', a: 'resume', go: () => on.resume() },
+        { t: 'заново', key: 'R', a: 'again', go: () => on.again() },
+        { t: 'управление', a: 'keys', go: () => this.keys(here) },
+        { t: 'настройки', a: 'set', go: () => this.settings(here) },
+        { t: 'на стоянку', a: 'menu', go: () => on.menu() },
+      ],
+    });
   }
-  over(r, s) {
-    this.show(
-      'over',
-      `<section class="p">${r.bust ? '<h2>ОСТАНОВИЛИ</h2>' : ''}${r.record ? `<div class="rec">НОВЫЙ РЕКОРД${r.prev ? `, было ${fmt(r.prev)}` : ''}</div>` : `<div style="color:var(--dim)">рекорд ${fmt(s.best?.score || 0)}</div>`}<div class="sc">${fmt(r.score)}</div><dl><dt>дистанция</dt><dd>${km(r.dist)} км за ${clock(r.time)}</dd><dt>обогнал</dt><dd>${r.taken}</dd><dt>лучшая серия</dt><dd>${r.combo}${r.combo >= 12 ? ', дамка' : ''}</dd><dt>максимум</dt><dd>${Math.round(r.top)} км/ч</dd>${r.fines ? `<dt>штрафов с камер</dt><dd>${r.fines}</dd>` : ''}</dl><div class="b"><button class="go" data-a="again">Ещё раз <kbd>Enter</kbd></button><button data-a="road2">Другая трасса</button><button data-a="menu">В меню</button></div></section>`,
-    );
+  over(r) {
+    const on = this.on,
+      best = this.store.best?.score || 0,
+      made = r.record ? (r.prev ? `новый рекорд, было ${fmt(r.prev)}` : 'первый рекорд') : `рекорд ${fmt(best)}`,
+      facts = [
+        ['дистанция', `${km(r.dist)} км за ${clock(r.time)}`],
+        ['обогнал', r.taken],
+        ['лучшая серия', `${r.combo}${r.combo >= 12 ? ', дамка' : ''}`],
+        ['максимум', `${Math.round(r.top)} км/ч`],
+      ];
+    if (r.fines) facts.push(['штрафов с камер', r.fines]);
+    this.page('over', {
+      label: 'Итоги',
+      top: `${r.bust ? '<h2>ОСТАНОВИЛИ</h2>' : ''}<div class="sc">${fmt(r.score)}</div><p class="${r.record ? 'rec' : ''}">${made}</p>${dl(facts)}`,
+      back: () => on.menu(),
+      rows: [
+        { t: 'ещё раз', key: 'Enter', a: 'again', go: () => on.again() },
+        { t: 'другая трасса', a: 'road2', go: () => on.road2() },
+        { t: 'на стоянку', key: 'Esc', a: 'menu', go: () => on.menu() },
+      ],
+    });
+  }
+  keys(back) {
+    this.page('keys', {
+      label: 'Управление',
+      top: `<h2>УПРАВЛЕНИЕ</h2>${TOUCH ? '' : dl(KEYS).replace('<dl>', '<dl class="keys">')}${TOUCH || navigator.maxTouchPoints > 1 ? dl(FINGERS) : ''}`,
+      back,
+      rows: [{ t: 'назад', key: 'Esc', a: 'back', go: back }],
+    });
+  }
+  /** Настройки строятся из реестра: новая ручка появляется здесь сама */
+  settings(back) {
+    const rows = [];
+    for (const [g, name] of GROUPS) {
+      const ds = this.set.defs(g).filter(d => !d.show || d.show(this.set.ctx));
+      if (ds.length) rows.push({ head: name }, ...ds.map(d => ({ id: d.id })));
+    }
+    this.page('set', {
+      label: 'Настройки',
+      cls: 'wide',
+      top: '<h2>НАСТРОЙКИ</h2>',
+      back,
+      rows: [
+        ...rows,
+        { head: ' ' },
+        {
+          t: 'вернуть как было',
+          a: 'reset',
+          go: () => {
+            for (const [g] of GROUPS) this.set.reset(g);
+            this.list.show();
+          },
+        },
+        { t: 'назад', key: 'Esc', a: 'back', go: back },
+      ],
+    });
+  }
+
+  /** Раз в кадр на стоянке: подпись едет за ручкой двери вместе с качкой камеры */
+  track(at, pipe) {
+    this.tag?.put(at, pipe);
   }
   toast(t, ms = 2200) {
     this.t?.remove();
@@ -70,6 +190,14 @@ export class Ui {
     this.root.append(this.t);
     clearTimeout(this.tt);
     this.tt = setTimeout(() => this.t?.remove(), ms);
+  }
+  loading() {
+    const n = el('<div class="load" role="status"><i></i><span>камера включается</span></div>');
+    this.root.append(n);
+    return {
+      at: k => n.style.setProperty('--k', k),
+      done: () => n.remove(),
+    };
   }
   fatal(t) {
     this.root.append(el(`<div class="warn"><h2>Не запускается</h2><p>${t}</p></div>`));

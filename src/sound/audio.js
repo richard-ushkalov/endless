@@ -2,10 +2,41 @@
 import { clamp, lerp, sat } from '../rng.js';
 import { make, NAMES, RPM } from './synth.js';
 import { Sirens } from './siren.js';
+import { setting } from '../game/settings.js';
+
+setting({
+  id: 'snd.vol',
+  label: 'Громкость',
+  kind: 'range',
+  min: 0,
+  max: 100,
+  step: 5,
+  unit: '%',
+  def: 90,
+  on: (v, { snd }) => {
+    snd.loud = v / 100;
+    snd.vol();
+  },
+});
+setting({
+  id: 'snd.music',
+  label: 'Музыка',
+  kind: 'range',
+  min: 0,
+  max: 100,
+  step: 5,
+  unit: '%',
+  def: 70,
+  on: (v, { snd }) => {
+    snd.tune = v / 100;
+  },
+});
 
 export class Audio {
   constructor(store) {
     this.s = store;
+    this.loud = 0.9;
+    this.tune = 0.7;
     this.ready = false;
     this.sirens = new Sirens(this);
     const w = (this.wait = {});
@@ -216,7 +247,14 @@ export class Audio {
   }
   vol() {
     if (!this.ready) return;
-    this.mst.gain.setTargetAtTime(this.s.d.vol ? 0.9 : 0, this.ctx.currentTime, 0.05);
+    this.mst.gain.setTargetAtTime(this.loud, this.ctx.currentTime, 0.05);
+  }
+  /** Клавиша M: выключить звук и вернуть прежнюю громкость. true — стало тихо */
+  mute(set) {
+    const v = set.get('snd.vol');
+    if (v) this.was = v;
+    set.set('snd.vol', v ? 0 : this.was || 90);
+    return !!v;
   }
   shot(buf, g, rate = 1, pan = 0, dst) {
     if (!this.ready) return;
@@ -655,7 +693,7 @@ export class Audio {
     });
     set(
       this.engG.gain,
-      w || pz || (DEV && this.solo && this.solo !== 'eng')
+      w || pz || !car.engine || (DEV && this.solo && this.solo !== 'eng')
         ? 0
         : (cab ? 0.44 : 0.6) * (0.42 + 0.58 * thr) * (0.48 + 0.68 * sat(rpm / 6200)),
       0.06,
@@ -683,8 +721,8 @@ export class Audio {
     this.duck = Math.max(0, (this.duck || 0) - dt * 0.45);
     set(
       this.rg.gain,
-      this.s.d.music && !pz && (!DEV || !this.solo || this.solo === 'rad')
-        ? (cab ? 0.52 : 0.15) * (1 - 0.8 * this.duck) * (w ? 0.5 : 1)
+      !pz && (!DEV || !this.solo || this.solo === 'rad')
+        ? 1.43 * this.tune * (cab ? 0.52 : 0.15) * (1 - 0.8 * this.duck) * (w ? 0.5 : 1)
         : 0,
       0.12,
     );

@@ -3,6 +3,32 @@ import { Vehicle } from '../sim/vehicle.js';
 import { Driver } from '../sim/driver.js';
 import { chassis } from '../sim/specs.js';
 import { clamp, sat } from '../rng.js';
+import { setting } from './settings.js';
+
+setting({
+  id: 'ctl.help',
+  label: 'Помощь водителя',
+  hint: 'Выравнивает руль, ловит занос и не даёт колёсам буксовать',
+  kind: 'bool',
+  def: true,
+  on: (v, { G }) => {
+    G.car.driver.help = v ? 1 : 0;
+  },
+});
+setting({
+  id: 'ctl.box',
+  label: 'Коробка',
+  hint: 'На механике Q — ниже, E — выше',
+  kind: 'pick',
+  options: [
+    ['auto', 'сама'],
+    ['hand', 'механика'],
+  ],
+  def: 'auto',
+  on: (v, { G }) => {
+    G.car.driver.manual = v === 'hand';
+  },
+});
 
 export class Car extends Vehicle {
   constructor(meta) {
@@ -21,7 +47,14 @@ export class Car extends Vehicle {
     d.reset(v > 20 ? 4 : v > 1 ? 2 : 1);
     this.om = Math.max(this.om, d.speedRpm(d.gear) / 9.5493);
     this.rpm = this.om * 9.5493;
-    Object.assign(this, { dmg: 0, wreck: null, gust: 0, wet: 0, slip: 0, sdot: v, engine: true });
+    Object.assign(this, { dmg: 0, wreck: null, gust: 0, wet: 0, slip: 0, sdot: v, engine: true, off: false });
+  }
+  /** Поставить запертой: мотор молчит, водителя нет, машину держит ручник */
+  park(x, s) {
+    this.start(x, s, 0);
+    this.off = true;
+    this.engine = false;
+    this.om = this.rpm = 0;
   }
   get steer() {
     return this.driver.steer;
@@ -46,7 +79,8 @@ export class Car extends Vehicle {
     this.power = 1 - 0.35 * sat((hurt - 0.4) / 0.6);
     this.sdot = this.vS / Math.max(0.6, 1 - kappa * this.x);
     this.gusts = this.wreck ? 0 : this.gust;
-    if (!this.wreck) this.driver.step(dt, inp, kappa);
+    if (this.off) Object.assign(this.ctl, { steer: 0, throttle: 0, brake: 0, hand: 1, clutch: 0 });
+    else if (!this.wreck) this.driver.step(dt, inp, kappa);
   }
   /** После шага: насколько скользят шины — это слышно */
   after() {

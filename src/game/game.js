@@ -13,7 +13,7 @@ import { packWreck, unpackWreck, oldDents } from './save.js';
 import { points, photo, zero } from './score.js';
 import { BAG } from '../cabin/bag.js';
 import { clamp, damp, sat, seedToText } from '../rng.js';
-import { Osd } from '../ui/osd.js';
+import { fmt, km, Osd } from '../ui/osd.js';
 import { Tracks } from '../view/tracks.js';
 import { Trample } from '../view/trample.js';
 import { Exhaust } from '../view/exhaust.js';
@@ -21,6 +21,9 @@ import { Bolt } from '../view/bolt.js';
 import { Clutter } from './clutter.js';
 import { Forks } from './forks.js';
 import { Street } from '../people/street.js';
+import { Start } from './start.js';
+import { Lessons } from './lessons.js';
+import { beyond, LOT, lotNear } from '../road/lot.js';
 
 const V = () => new THREE.Vector3(),
   H = 1 / 120,
@@ -80,6 +83,8 @@ export class Game {
     this.lampB = new THREE.Vector4();
     this.bd = {};
     kit.police.bind(this.tr);
+    this.start = this.use(new Start());
+    this.lessons = this.use(new Lessons());
     this.police = this.use(kit.police);
     this.use(new Street());
     this.use(new Forks(kit)); // последним: дорога меняется, когда такт уже посчитан
@@ -110,13 +115,15 @@ export class Game {
     return m;
   }
 
-  reset(seed, menu) {
+  /** Новый заезд. lot — начинается на площадке у запертой машины, иначе сразу на шоссе и на ходу */
+  reset(seed, lot) {
     const k = this.kit,
       c = this.car;
     this.seed = seed;
     k.track.reset(seed);
     this.code = seedToText(seed);
-    c.start(k.track.laneX(1, 0), 0, menu ? 25 : 27);
+    if (lot) c.park(LOT.own.x, LOT.own.s);
+    else c.start(k.track.laneX(1, 0), 0, 27);
     this.tr.reset(seed);
     this.tr.fill(c, true);
     this.tr.stop = false;
@@ -141,8 +148,6 @@ export class Game {
       t: 0,
       acc: 0,
       was: undefined,
-      pl: 1,
-      plT: 0,
       dead: 0,
       ts: 1,
       shake: 0,
@@ -153,14 +158,12 @@ export class Game {
       cut: true,
       bag: -1,
       flashT: 0,
-      lamps: 1, // фары: без них полиции труднее тебя увидеть
+      lamps: lot ? 0 : 1, // фары: без них полиции труднее тебя увидеть
       hornT: 0,
       ltT: 14,
       bolt: { a: 0, near: 0 },
       rain: 0.8,
       sc: 0,
-      idle: 0,
-      stuck: 0,
       view: 0,
       extOnce: false,
       pud: 0,
@@ -177,7 +180,10 @@ export class Game {
     this.osd.clear();
     this.osd.pop.length = 0;
     this.placeGhost();
-    for (const m of this.mods) m.reset?.(this, seed, !!menu);
+    k.plate.write(this.code); // номер машины — это и есть номер трассы
+    const b = this.store.best;
+    k.board.write(b ? `РЕКОРД ${fmt(b.score).replace(/\u2009/g, ' ')} · ${km(b.dist)} КМ` : 'ОТКРЫТО ВСЮ НОЧЬ');
+    for (const m of this.mods) m.reset?.(this, seed, !!lot);
   }
   /** Разбитая машина лучшего заезда стоит там, где он кончился */
   placeGhost() {
@@ -214,7 +220,9 @@ export class Game {
     p.view.livery(2, 0.56, 0.57, 0.58);
     Object.assign(p, parked, { s: b.dist - 13, x: this.kit.track.wallR(b.dist - 13) - 1.2, yaw: -0.05, haz: 1 });
   }
+  /** Старт с ходу: так начинаются повторный заезд и проверки */
   begin() {
+    if (this.car.off) this.reset(this.seed);
     this.state = 'run';
     this.emit('start');
     if (this.car.vx < 22) this.car.start(this.car.x, this.car.s, 25);
@@ -223,6 +231,10 @@ export class Game {
   // ---------- время
   update(dt, inp) {
     if (this.state === 'pause') return;
+    if (this.start.due) {
+      this.start.due = false;
+      this.start.enter(this);
+    }
     const c = this.car,
       t = this.crashT;
     if (this.state === 'crash') {
@@ -231,7 +243,6 @@ export class Game {
     }
     dt *= this.ts;
     this.dtS = dt;
-    this.t += dt;
     this.acc = Math.min(this.acc + dt, 0.05);
     while (this.acc >= H) {
       this.acc -= H;
@@ -249,19 +260,19 @@ export class Game {
     const c = this.car,
       nose = Math.cos(c.psi),
       back = this.face > 0 ? nose < -0.35 || c.vS < -2.5 : nose > 0.35 && c.vS > -0.5;
-    this.turnT = back ? this.turnT + dt : 0;
+    // на площадке можно вертеться как угодно: трасса от этого не разворачивается
+    this.turnT = back && !(lotNear(c.s) && beyond(c.x)) ? this.turnT + dt : 0;
     if (this.turnT > 0.9 && this.state === 'run') {
       this.face = -this.face;
       this.turnT = 0;
     }
     this.tr.face = this.face;
   }
-  /** Кто держит руль: игрок, автопилот заставки или никто */
+  /** Кто держит руль: игрок или никто */
   steerBy(inp) {
     const c = this.car,
       i = this.inp;
     if (this.state === 'run') Object.assign(i, inp);
-    else if (this.state === 'menu') this.pilot();
     else {
       Object.assign(i, NOTHING);
       if (this.busted) {
@@ -272,6 +283,7 @@ export class Game {
     }
   }
   tick(dt, inp) {
+    this.t += dt; // часы идут тактами, а не кадрами: заезд не должен зависеть от частоты экрана
     const c = this.car,
       k = this.kit,
       T = k.track,
@@ -313,11 +325,6 @@ export class Game {
     this.air(dt);
     if (this.state !== 'crash') photo(this, dt, run);
     for (const m of this.mods) m.after?.(this, dt);
-    if (this.state === 'menu') {
-      // на перевале после чужой аварии машины могут запереть друг друга: заставка начинает заново
-      this.stuck = c.vS < 1 ? this.stuck + dt : 0;
-      if (c.dmg > 3 || this.stuck > 20) this.reset(this.seed, true);
-    }
   }
   /** Звуки подвески и коробки: колесо ударилось о край ямы, рычаг вошёл в передачу */
   feel(dt) {
@@ -376,43 +383,6 @@ export class Game {
           this.tr.loose(o);
       }
   }
-  pilot() {
-    // автопилот для заставки: едет ровно и сам обгоняет
-    const c = this.car,
-      i = this.inp,
-      T = this.kit.track,
-      B = this.tr.block,
-      open = L => T.lane(L, c.s) === 1 && T.lane(L, c.s + 160) === 1;
-    let g = 200,
-      v = 40;
-    const free = L => {
-      if (B && L === B.lane && c.s > B.s0 - 420 && c.s < B.s1 + 10) return false;
-      for (const o of this.tr.cars)
-        if (o.state !== 'off' && (o.lane === L || o.tl === L) && o.s - c.s > -16 && o.s - c.s < 42) return false;
-      return true;
-    };
-    for (const o of this.tr.cars) {
-      const d = o.s - c.s;
-      if (o.state !== 'off' && d > 0 && Math.abs(o.x - T.laneX(this.pl, c.s)) < 2.3 && d < g) {
-        g = d;
-        v = o.v;
-      }
-    }
-    const shut = !open(this.pl);
-    if (shut || ((g < 36 || (B && this.pl === B.lane && c.s > B.s0 - 380 && c.s < B.s0)) && this.t - this.plT > 1.6))
-      for (const L of this.pl < 2 ? [this.pl + 1, this.pl - 1] : [this.pl - 1, this.pl + 1])
-        if (open(L) && (shut || free(L))) {
-          this.pl = L;
-          this.plT = this.t;
-          break;
-        }
-    i.steer = clamp((T.laneX(this.pl, c.s) - c.x) * 0.1 - c.psi * 1.6, -0.35, 0.35);
-    const want = Math.min(31, g < 30 ? v : 99, this.tr.flow.bends({ s: c.s, dir: 1, big: false, bold: 0.9 }));
-    i.thr = c.vx < want ? 0.55 : 0;
-    i.brk = c.vx > want + 3 ? 0.35 : 0;
-    i.hb = 0;
-  }
-
   // ---------- воздух, вода и полоса: фура толкает бортом, из-под её колёс летит пыль, обочина гудит
   air(dt) {
     const c = this.car,
@@ -446,6 +416,7 @@ export class Game {
         if (q > 0.45) sp = Math.max(sp, q);
       }
     }
+    this.rain = clamp(T.rainAt(c.s), 0.1, 2);
     const kw = sat((c.vS - 9) / 30) * dry,
       w = c.wheels;
     c.wet = Math.max(w[0].wet, w[1].wet) * kw;
@@ -535,7 +506,7 @@ export class Game {
     this.over = true;
     const c = this.car,
       st = this.store,
-      dist = c.s,
+      dist = Math.max(0, c.s),
       prev = st.best,
       r = {
         score: Math.round(this.score),

@@ -2,7 +2,19 @@
 // по их собственному движению и повороту. Потом кадр собирается вдоль самой быстрой скорости рядом, с оглядкой
 // на глубину: у летящей мимо машины смазан и край, а сосед на той же скорости остаётся резким.
 import * as THREE from 'three';
+import { setting } from '../../game/settings.js';
 import { Pass } from './pass.js';
+
+setting({
+  id: 'cam.blur',
+  label: 'Смаз движения',
+  hint: 'Как у камеры с выдержкой 1/60. Выключи, если рябит в глазах',
+  kind: 'bool',
+  def: true,
+  on: (v, { kit }) => {
+    kit.pipe.shutter = v ? 1 / 60 : 0;
+  },
+});
 
 export const MOVERS = 10;
 export const TILE = 16; // пикселей половинного буфера в клетке

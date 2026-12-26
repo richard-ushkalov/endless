@@ -1,5 +1,6 @@
 // Приборы: рисованные шкалы, дисплей коробки и магнитола.
 import { cv, tex } from '../draw/textures.js';
+import { DASH } from '../ui/font.js';
 
 /** Шкалы: r — белые штрихи, g — красная зона, b — подложка */
 export function faceTex() {
@@ -37,14 +38,14 @@ export function faceTex() {
       if (big) {
         const n = Math.round(v * max);
         g.fillStyle = n >= red ? 'rgb(0,255,0)' : 'rgb(255,0,0)';
-        g.font = `600 ${i ? 21 : 29}px "DIN Alternate","PT Sans Narrow",Arial`;
+        g.font = `600 ${i ? 21 : 29}px ${DASH}`;
         g.textAlign = 'center';
         g.textBaseline = 'middle';
         g.fillText(String(n), x + d[0] * R * 0.665, cy + d[1] * R * 0.665);
       }
     }
     g.fillStyle = 'rgb(180,0,0)';
-    g.font = '500 15px "DIN Alternate",Arial';
+    g.font = `500 15px ${DASH}`;
     g.fillText(lab, x, cy + R * 0.4);
   };
   dial(0, 8, 1, 5, 'об/мин ×1000', 6.8);
@@ -71,9 +72,9 @@ export class Screens {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillStyle = '#dffbff';
-    g.font = '600 84px "DIN Alternate",Arial';
+    g.font = `600 84px ${DASH}`;
     g.fillText(o.gear, 64, 62);
-    g.font = '500 25px "DIN Alternate",Arial';
+    g.font = `500 25px ${DASH}`;
     g.fillStyle = '#9fd6dc';
     g.fillText(o.km, 64, 138);
     if (o.hi) {
@@ -93,9 +94,9 @@ export class Screens {
     g.fillStyle = '#8fe9ff';
     g.textAlign = 'left';
     g.textBaseline = 'middle';
-    g.font = '600 82px "DIN Alternate",Arial';
+    g.font = `600 82px ${DASH}`;
     g.fillText(o.time, 24, 58);
-    g.font = '500 32px "DIN Alternate",Arial';
+    g.font = `500 32px ${DASH}`;
     g.fillStyle = '#4fb4cf';
     g.fillText(o.track, 26, 126);
     g.textAlign = 'right';

@@ -61,6 +61,7 @@ export class Driver {
     this.slide = 0; // 0 — едем ровно, 1 — машина идёт боком
     this.lift = 0; // угол растёт слишком быстро — водитель сбросил газ
     Object.assign(this.car.ctl, { steer: 0, throttle: 0, brake: 0, hand: 0, clutch: 1, gear });
+    this.car.ctl.esc?.fill(0); // иначе новый заезд начинается с притормаживанием из прошлого
   }
   /** Положение руля в радианах, вправо — плюс */
   get wheel() {

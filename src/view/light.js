@@ -62,24 +62,32 @@ export function lamps(G, ds, rain, all) {
     const wl = k.works.draw(sc, li, bd),
       gs = T.nearGas(sc + 250, 600),
       gd = gs ? gs - sc : 1e9;
-    sh.uGas.value.set(25.5, -gd, 26, gs ? 1 : 0);
     if (gs)
       for (const z of [-8, 0, 8]) {
         const d = gd + z;
         if (d < -40) continue;
-        T.place(25.5, 4.4, d, bd);
+        T.place(25.5, 5.4, d, bd);
         li.push({ x: bd.x, y: bd.y, z: bd.z, k: 0, r: 250, g: 245, b: 225, d: Math.abs(d) + 14 });
       }
     if (gs) {
       const q = 1700 * sat((640 - gd) / 120);
-      k.spots.add(T, 25, 4.1, gd, q, q * 0.97, q * 0.9, 7.7);
+      k.spots.add(T, 25, 5.1, gd, q, q * 0.97, q * 0.9, 7.7);
     }
+    // плафон открытой машины и поворотники, которые отвечают брелоку
+    if (G.start.outside) unlocked(G);
     if (wl) k.spots.add(T, wl.x, wl.y, wl.d, wl.w * 46 * wl.c[0], wl.w * 46 * wl.c[1], wl.w * 46 * wl.c[2], 3);
   }
   k.spots.end();
   li.sort((x, y) => x.d - y.d);
   storm(G, ds, rain, po);
   return po;
+}
+function unlocked(G) {
+  const { spots, track: T } = G.kit,
+    { x, s } = G.car,
+    { dome, blink } = G.start;
+  if (dome > 0.01) spots.add(T, x - 0.1, 1.18, 0.1, 3.4 * dome, 2.3 * dome, 1.35 * dome, 0.35);
+  if (blink) for (const d of [2.1, -2.2]) spots.add(T, x - 0.95, 0.66, d, 9, 3.4, 0.12, 0.3);
 }
 /** Молния, вспышка камеры и фары свидетеля */
 function storm(G, ds, rain, po) {

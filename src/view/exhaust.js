@@ -23,7 +23,7 @@ export class Exhaust {
       gas = c.ctl.throttle;
     if (!c.wreck) {
       this.pops(G, ds, gas, tips, out);
-      if (out) {
+      if (out && c.engine) {
         const v = Math.abs(c.vS),
           n = ds * tips.length * (6.5 * sat(1 - v / 24) + 7 * gas * sat(1 - v / 45));
         this.puff(G, G.hero, c.v, tips, n, 0.2 + 0.06 * gas, 0);

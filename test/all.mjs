@@ -44,7 +44,7 @@ async function batch(jobs) {
 
 const life = [
   'nohelp',
-  'menu',
+  'lot',
   'works',
   'same',
   'stop',

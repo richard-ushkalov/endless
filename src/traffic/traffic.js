@@ -129,6 +129,7 @@ export class Traffic {
     this.r = new Rng(seed * 7 + 3);
     this.n = 0;
     this.t = 0;
+    this.half = false;
     this.chk = 0;
     this.nextPark = 1500 + 900 * hash(seed, 5);
     this.block = this.gate = null;
@@ -338,7 +339,7 @@ export class Traffic {
       const g = road.nearGas(p.s + 300, 260);
       if (g && g > p.s + 60) {
         this.setType(q, r.pick(['hatch', 'sedan', 'suv', 'old']), r.int(1e9));
-        Object.assign(q, still, { s: g + r.pick([-6.3, 1.7, 9.6]), x: 19.35, y: -1.02, state: 'parked', seen: true });
+        Object.assign(q, still, { s: g + r.pick([-6.3, 1.7, 9.6]), x: 19.35, state: 'parked', seen: true });
       }
     }
   }
@@ -354,6 +355,7 @@ export class Traffic {
       else if (c.state === 'onc') this.pass(c, dt);
       else if (c.state === 'cross') this.cross.drive(c, dt, p, ctl);
     }
+    if ((this.half = !this.half)) this.rock(dt * 2, p.s);
     if (ctl.flash || ctl.horn) this.flow.ask(p);
     if ((this.chk -= dt) < 0) {
       this.chk = 0.4;
@@ -454,6 +456,20 @@ export class Traffic {
     R.spin = b.wheels[0].spin;
   }
 
+  /** Кузова на пружинах, 60 раз в секунду. Это физика, а не картинка: при касании машина переходит в полный расчёт с тем
+   *  креном, который у неё был */
+  rock(dt, s) {
+    for (const c of this.all) {
+      if (c.state === 'off' || c.state === 'loose') continue;
+      const own = c.state === 'drive' || c.state === 'cross',
+        lies = c.state === 'cross',
+        f = nose(c),
+        turn = lies ? 0 : c.dir * this.road.curv(c.s) * f * f,
+        rough = own && Math.abs(c.s - s) < 170;
+      c.ride.step(dt, this.kit.surface, c.x, c.s, c.yaw, f, own ? c.a : 0, turn, rough, lies ? 0 : c.x);
+    }
+  }
+
   // ---------- внешний вид. sc — путь камеры
   draw(sc, dt) {
     this.rows.draw(sc);
@@ -461,9 +477,7 @@ export class Traffic {
     for (const c of this.all) {
       if (c.state === 'off' || !c.view.mesh.visible) continue;
       const v = c.view,
-        u = v.u,
-        d = c.s - sc,
-        far = Math.abs(d);
+        u = v.u;
       let head = c.dark ? 0 : 1,
         tail = head;
       if (c.state === 'loose') {
@@ -478,13 +492,7 @@ export class Traffic {
         const R = c.ride,
           A = c.at,
           e = A.R.elements,
-          own = c.state === 'drive' || c.state === 'cross',
           f = nose(c);
-        if (dt > 0) {
-          const lies = c.state === 'cross',
-            turn = lies ? 0 : c.dir * this.road.curv(c.s) * f * f;
-          R.step(dt, this.kit.surface, c.x, c.s, c.yaw, f, own ? c.a : 0, turn, far < 170 && own, lies ? 0 : c.x);
-        }
         R.matrix(c.yaw, e);
         A.p.x = c.x + e[6] * A.cz;
         A.p.y = A.cy + R.y + c.y;

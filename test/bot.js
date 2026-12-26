@@ -130,3 +130,18 @@ window.__mkbot = (skill = 0.7, vmax = 58, raw = false, way = '') => {
     }
   };
 };
+
+// Выехать с площадки: прямо вдоль острова, за его концом — налево, в правый ряд. true — ещё не на шоссе
+window.__leave = () => inp => {
+  const c = __G.car,
+    T = __G.kit.track,
+    k = Math.min(1, Math.max(0, (c.s + 78) / 100)),
+    x = 22 + (T.laneX(3, c.s) - 22) * k * k * (3 - 2 * k),
+    e = x - c.x;
+  if (c.s > 30 && c.x < 7) return false;
+  inp.steer = Math.max(-1, Math.min(1, (Math.atan2(e, 9 + c.vS * 0.6) * 1.6 - c.psi) * Math.max(c.vS, 7) * 0.14));
+  inp.thr = c.vS < 11 ? 0.7 : 0;
+  inp.brk = c.vS > 13 ? 0.4 : 0;
+  inp.hb = 0;
+  return c.s < 60;
+};

@@ -13,7 +13,7 @@ export const peopleVS =
 in vec4 tone,si,sw;
 in float row;
 uniform sampler2D tBones;
-out vec3 vP,vN;
+out vec3 vP,vN,vO;
 out vec2 vUv;
 out float vAo;
 out vec4 vA,vB;
@@ -30,6 +30,7 @@ void main(){
   vZone=int(tone.x*255.+.5);
   vAo=tone.z;
   vUv=uv;
+  vO=position;
   // четыре кости смешиваем двойными кватернионами
   vec4 r=vec4(0.),t=vec4(0.),r0=cell(int(si.x)*2),q;
   float w;
@@ -49,13 +50,13 @@ void main(){
   vP=vec3(p.xy,p.z-d);
   vA=tubed(vP,rd(d,3));
   vB=rd(d,4);
-  if(kit>0&&((mask>>kit)&1)==0)gl_Position=vec4(2.,2.,2.,0.);
+  if(kit>0&&((mask>>kit)&1)==0||((mask>>14)&1)==1&&(vZone==0||vZone==2))gl_Position=vec4(2.,2.,2.,0.);
 }`;
 
 export const peopleFS =
   FRAG +
   /* glsl */ `
-in vec3 vP,vN;
+in vec3 vP,vN,vO;
 in vec2 vUv;
 in float vAo;
 in vec4 vA,vB;
@@ -109,8 +110,18 @@ void main(){
     alb=vec3(.03);
     em=vec3(1.,.05,.03)*9.*step(.075,q);
   }
+  // собственный рукав в полуметре от камеры: складки поперёк руки и плетение ткани
+  float near1=(vZone==4||vZone==5)?smoothstep(1.7,.8,dist):0.;
+  if(near1>0.){
+    vec3 q=vO*vec3(3.4,3.4,2.1);
+    vec4 f=texture(tNoise,q.xy+q.z*.7),g=texture(tNoise,q.zy*2.3+q.x*1.9);
+    n=normalize(n+((f.rgb-.5)*1.1+(g.gbr-.5)*.45)*near1);
+    float weave=sin(dot(vO,vec3(1250.,420.,300.)))*sin(dot(vO,vec3(-420.,1250.,900.)));
+    alb*=mix(1.,(.62+.75*f.g)*(1.+.30*weave),near1);
+    rough=mix(rough,.95,near1);
+  }
   // ткань темнеет и блестит там, куда падает дождь
-  float wet=uWet*(1.-vA.w)*step(.99,vTop.w)*(vZone==9?1.:.35+.65*sat(n.y*1.4+.2));
+  float wet=uWet*(1.-vA.w)*step(.99,vTop.w)*(vZone==9?1.:.35+.65*sat(n.y*1.4+.2))*(1.-.75*near1);
   if(vZone!=11&&vZone!=2)alb*=1.-.38*wet;
   rough=mix(rough,min(rough,.36),wet*.8);
   float in1=vTop.w,ao=mix(.3,1.,vAo),aoL=mix(.55,1.,vAo);

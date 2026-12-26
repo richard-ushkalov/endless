@@ -1,15 +1,14 @@
 // Вывески проспекта: сверху 16 вертикальных клеток 128×1024, снизу 24 надписи над витринами 512×128 и бегущие строки.
 import { SHOPS, BLADES } from '../road/city.js';
+import { DASH } from '../ui/font.js';
 import { cv, tex } from './textures.js';
-
-const FONT = '"PT Sans Narrow","Roboto Condensed","Arial Narrow",Arial,sans-serif';
 
 /** Стеклянная трубка: цветное свечение, цветной контур и белая сердцевина */
 function tube(g, text, x, y, px, color, sx = 1, sy = 1) {
   g.save();
   g.translate(x, y);
   g.scale(sx, sy);
-  g.font = `700 ${px}px ${FONT}`;
+  g.font = `700 ${px}px ${DASH}`;
   g.lineJoin = g.lineCap = 'round';
   g.shadowColor = color;
   g.shadowBlur = 22;
@@ -28,7 +27,7 @@ function tube(g, text, x, y, px, color, sx = 1, sy = 1) {
 function solid(g, text, x, y, px, color, wide) {
   g.save();
   g.translate(x, y);
-  g.font = `700 ${px}px ${FONT}`;
+  g.font = `700 ${px}px ${DASH}`;
   const k = Math.min(1.25, wide / g.measureText(text).width);
   g.scale(k, 1);
   g.shadowColor = color;
@@ -87,7 +86,7 @@ export function neonAtlas() {
         g.save();
         g.translate(x + 64, y);
         g.scale(1, sy);
-        g.font = `700 ${px}px ${FONT}`;
+        g.font = `700 ${px}px ${DASH}`;
         g.fillText(text[k], 0, 0);
         g.restore();
       } else tube(g, text[k], x + 64, y, px, color, 1, sy);
@@ -105,7 +104,7 @@ export function neonAtlas() {
       g.fillStyle = color;
       g.fillRect(x + 6, y + 10, 500, 108);
       g.fillStyle = '#100b09';
-      g.font = `700 96px ${FONT}`;
+      g.font = `700 96px ${DASH}`;
       const k = Math.min(1.3, 440 / g.measureText(text).width);
       g.save();
       g.translate(x + 256, y + 69);
@@ -113,7 +112,7 @@ export function neonAtlas() {
       g.fillText(text, 0, 0);
       g.restore();
     } else if (i % 3 === 1) {
-      g.font = `700 98px ${FONT}`;
+      g.font = `700 98px ${DASH}`;
       tube(g, text, x + 256, y + 68, 98, color, Math.min(1.25, 450 / g.measureText(text).width));
     } else solid(g, text, x + 256, y + 68, 100, color, 450);
     g.restore();
@@ -125,7 +124,7 @@ export function neonAtlas() {
     g.fillRect(0, y, 2048, 64);
     g.fillStyle = '#fff';
     g.textAlign = 'left';
-    g.font = `700 54px ${FONT}`;
+    g.font = `700 54px ${DASH}`;
     const k = 2048 / g.measureText(t).width;
     g.save();
     g.translate(0, y + 35);

@@ -326,7 +326,18 @@ void main(){
     rough=.07;
     em=vec3(.010,.017,.014)*smoothstep(.2,-.6,n.y);
   } else if(k==38)rough=.24; // крашеный борт
-  else if(k==32){ // солома: спираль намотки и торчащие стебли
+  else if(k==39){ // комната за стеклом: свет уже посчитан в вершинах, на полу плитка в шашку
+    float ch=vUv.x>50.?step(.4,fract((floor(vUv.x)+floor(vUv.y))*.5)):0.;
+    vec2 q=abs(n.x)>.6?vec2(s,vP.y):abs(n.y)>.6?vec2(vP.x,s):vP.xy;
+    em=vC.rgb*mix(1.,.08,ch)*(.93+.14*texture(tNoise,q*.09).g)*1.5;
+    alb=vec3(.02);
+  } else if(k==40){ // бетон под побелкой: подтёки, понизу грязь
+    vec2 q=vec2(vP.x+s,vP.y);
+    vec4 a=texture(tNoise,q/7.),b=texture(tNoise,q/1.9+.3);
+    alb*=(.62+.55*a.g+.24*(b.r-.5))*(.84+.32*vI.y);
+    alb*=1.-.5*smoothstep(.45,.9,texture(tNoise,vec2(q.x*.6,q.y*.06)).r);
+    alb=mix(alb,vec3(.040,.040,.028),smoothstep(.9,.05,vP.y+(a.r-.5)*.5)*.75);
+  } else if(k==32){ // солома: спираль намотки и торчащие стебли
     vec4 a=texture(tNoise,vec2(s*.9+vP.y*.4,vP.y*1.7)),b=texture(tNoise,vec2(s*4.,vP.y*5.+vP.x*3.));
     alb*=.35+.8*a.g+.5*(b.r-.4);
     n=normalize(n+vec3(b.r-.5,b.g-.5,a.b-.5)*.7);

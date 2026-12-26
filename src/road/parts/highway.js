@@ -7,6 +7,7 @@ import { Build } from '../build.js';
 import { bridgeGeo, bannerGeo, overCars } from '../bridge.js';
 import { strip, V, TO } from '../strip.js';
 import { gas } from './gas.js';
+import { LOT } from '../lot.js';
 
 const hw = (t, s) => t.on(s).type === 'hw';
 
@@ -68,7 +69,7 @@ export function highway(W) {
   W.pool(lampB.geo(), W.mInst, LAMP_P, 840, 130, (t, k) => {
     const s = (k + 0.5) * LAMP_P,
       q = t.on(s);
-    if (!free(t, s) || (q.type !== 'hw' && q.type !== 'fork')) return null;
+    if (!free(t, s) || (q.type !== 'hw' && q.type !== 'fork') || (s > LOT.dark[0] && s < LOT.dark[1])) return null;
     const x = q.type === 'fork' ? lampShift(s - q.nose) : 0;
     return x !== null && [x, 0, s, 1, 1, 1, 0, 0];
   });

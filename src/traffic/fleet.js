@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { makeCarMaterials } from '../draw/car/index.js';
 import { hash } from '../rng.js';
 import { CrushTex, unbind } from '../draw/crushtex.js';
+import { OWN } from '../draw/textures.js';
 
 const C = (r, g, b) => new THREE.Color(r, g, b);
 // краски в линейном пространстве; тона приглушённые, как у настоящего потока
@@ -135,7 +136,7 @@ export class CarView {
       u.uWipe.value.set(0, ...w.axis);
     }
     u.uSeed.value = h(2);
-    u.uPlate.value = (h(3) * 16) | 0;
+    u.uPlate.value = type === 'hero' ? OWN : (h(3) * OWN) | 0;
     u.uLivery.value = (h(4) * 6) | 0;
     u.uDirt.value = 0.25 + 0.6 * h(5);
     u.uColor.value.copy(paintOf(type, seed));

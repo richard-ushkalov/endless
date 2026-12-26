@@ -4,11 +4,11 @@ import { bagGeo, bagMatrix, deflated } from './bag.js';
 import { faceTex, Screens } from './dials.js';
 import { glFS, glVS } from './glass.js';
 import { armVS, BONES, inFS, inVS } from './inside.js';
-import { Hands } from '../arms/hands.js';
+import { BUTTON, Hands } from '../arms/hands.js';
 import { lampsInside, slots } from './windows.js';
 import { aimPanes, Live, PANES } from './live.js';
 import { atlas, TEXEL, Water, WIPERS } from './water.js';
-import { clamp, noise1 } from '../rng.js';
+import { clamp, damp, noise1 } from '../rng.js';
 
 const P = new THREE.Vector3();
 const V3 = THREE.Vector3,
@@ -34,6 +34,57 @@ const MB = r =>
     0,
     1,
   );
+
+/** Матрица предмета, который смотрит из торпедо на водителя */
+function place({ at, n }) {
+  const z = new V3(...n).normalize(),
+    x = new V3(0, 1, 0).cross(z).normalize();
+  return new M4().makeBasis(x, new V3().crossVectors(z, x), z).setPosition(...at);
+}
+/** Кнопка запуска: металлическое кольцо и чуть утопленная крышка со значком */
+function button() {
+  const p = [],
+    n = [],
+    uv = [],
+    ids = [],
+    I = [],
+    N = 40,
+    // профиль: радиус, высота, нормаль наружу и вверх, материал
+    ring = [
+      [0.0182, -0.002, 1, 0, 3],
+      [0.0182, 0.0022, 0.8, 0.6, 3],
+      [0.017, 0.0034, 0.2, 0.98, 3],
+      [0.0158, 0.0032, -0.6, 0.8, 3],
+      [0.0152, 0.0006, -1, 0.1, 3],
+      [0.0152, 0.0006, 0.2, 0.98, 26],
+      [0.0135, 0.0018, 0.1, 0.99, 26],
+      [0, 0.0014, 0, 1, 26],
+    ];
+  for (const [r, h, nr, nz, m] of ring)
+    for (let i = 0; i <= N; i++) {
+      const a = (i / N) * Math.PI * 2,
+        c = Math.cos(a),
+        s = Math.sin(a);
+      p.push(c * r, s * r, h);
+      n.push(c * nr, s * nr, nz);
+      uv.push(0.5 + (c * r) / 0.0304, 0.5 + (s * r) / 0.0304);
+      ids.push(m, 0, 235, 0);
+    }
+  for (let k = 0; k < ring.length - 1; k++)
+    if (k !== 4)
+      for (let i = 0; i < N; i++) {
+        const a = k * (N + 1) + i,
+          b = a + N + 1;
+        I.push(a, a + 1, b, b, a + 1, b + 1);
+      }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('ids', new THREE.Uint8BufferAttribute(ids, 4));
+  g.setIndex(I);
+  return g;
+}
 
 export class Cockpit {
   constructor(models, shared, scene, street) {
@@ -93,6 +144,8 @@ export class Cockpit {
       uLiveC: F(this.live.color),
       uPane: F(PANES.map(() => new THREE.Vector2(0.5, 0.5))),
       uCabinAmbient: F(1),
+      uDome: F(new V3()), // плафон у зеркала
+      uStart: F(new V3()), // подсветка кнопки запуска
       uShiver: F(new THREE.Vector2()),
       uDial: F(0.12),
       uLensK: F(new THREE.Vector2(0.4, 0.8)),
@@ -132,6 +185,8 @@ export class Cockpit {
     this.inner = add(M.geo, mat({}), 1);
     this.obj = F(new M4());
     this.piece = add(M.piece, mat({ uObj: this.obj, uIsObj: F(1) }), 1);
+    add(button(), mat({ uObj: F(place(BUTTON)), uIsObj: F(1) }), 1);
+    this.on = 1;
     this.bags = [0, 1].map(i => {
       const o = F(new M4()),
         s = F(new V3(1, 1, 1)),
@@ -174,7 +229,7 @@ export class Cockpit {
     const f = 0.5 / Math.tan((cam.fov * Math.PI) / 360);
     this.u.uLensK.value.set(f / cam.aspect, f);
   }
-  /** o: car, wreck, head, rpm, kmh, rain, v, bag, lampA, lampB, jolt */
+  /** o: car, wreck, head, rpm, kmh, rain, v, bag, lampA, lampB, jolt; on, sweep, push, dome — питание, проверка стрелок, рука на кнопке, плафон */
   update(dt, o) {
     const u = this.u,
       g = this.g,
@@ -194,6 +249,7 @@ export class Cockpit {
       hand: d.hand,
       lever: d.lever,
       hb: o.wreck ? 0 : d.handbrake,
+      push: o.push,
       head: o.head,
       wreck: o.wreck,
       bag: o.bag,
@@ -202,7 +258,13 @@ export class Cockpit {
     u.uSt.value = -d.wheel;
     u.uLev.value.copy(this.hands.leverCar);
     u.uHb.value = this.hands.hb * 0.42;
-    u.uGauge.value.set(o.kmh / 260, o.rpm / 8000, 0, 0);
+    const run = o.sweep || 0; // при включении стрелки пробегают шкалу до конца и обратно
+    u.uGauge.value.set(Math.max(o.kmh / 260, run), Math.max(o.rpm / 8000, run), 0, 0);
+    this.on = damp(this.on, o.on ?? 1, 14, dt);
+    u.uDome.value.set(1, 0.7, 0.42).multiplyScalar(0.42 * (o.dome || 0));
+    // машина открыта, мотор молчит: кнопка дышит и зовёт
+    const call = o.on ? 0.16 : 0.75 + 0.45 * Math.sin(sh.uTime.value * 4.2);
+    u.uStart.value.set(1, 0.16, 0.06).multiplyScalar(call);
     {
       const t = new Date(),
         s = t.getSeconds(),
@@ -213,11 +275,19 @@ export class Cockpit {
     u.uLampA.value.copy(o.lampA);
     u.uLampB.value.copy(o.lampB);
     u.uTunE.value = o.lampA.w;
-    u.uGlow.value += (0.24 + 0.76 * Math.min(1, o.lampA.z + o.lampA.w) - u.uGlow.value) * ease(1.5);
+    this.glow = (this.glow ?? 1) + (0.24 + 0.76 * Math.min(1, o.lampA.z + o.lampA.w) - (this.glow ?? 1)) * ease(1.5);
+    u.uGlow.value = this.glow * this.on;
     g.uRain.value += (o.rain - g.uRain.value) * ease(1.2);
     g.uWipeP.value += ((o.rain > 1.05 ? 0.78 : o.rain < 0.45 ? 1.7 : 1.25) - g.uWipeP.value) * ease(1.5);
     const w = this.water;
-    w.step(dt, { rain: o.rain, v: o.v, ax: o.wreck ? 0 : c.ax, ay: o.wreck ? 0 : c.ay, period: g.uWipeP.value });
+    w.step(dt, {
+      dead: o.on === 0,
+      rain: o.rain,
+      v: o.v,
+      ax: o.wreck ? 0 : c.ax,
+      ay: o.wreck ? 0 : c.ay,
+      period: g.uWipeP.value,
+    });
     this.wipe = g.uWipeT.value = w.phase;
     g.uIdle.value = w.quiet;
     {

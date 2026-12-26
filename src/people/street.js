@@ -1,12 +1,14 @@
-// Люди у дороги: прохожие проспекта, пешеходы на зебре, очередь на остановке, дорожники и инспекторы у заслона.
+// Люди у дороги: прохожие проспекта, пешеходы на зебре, очередь на остановке, посетители кафе у стартовой площадки,
+// дорожники и инспекторы у заслона.
 // На заезд они не влияют и под колёса не попадают: каждый следит за машиной и успевает отскочить.
 import * as THREE from 'three';
-import { clamp, damp, hash, sat } from '../rng.js';
+import { clamp, damp, hash, sat, smooth } from '../rng.js';
 import { BLOCK } from '../road/plan.js';
 import { FACE, LINE, heart, metro, stopAt } from '../road/city.js';
 import { beat, main } from '../road/signal.js';
+import { FOLK, lotNear } from '../road/lot.js';
 import { KIT, look } from './crowd.js';
-import { STRIDE, baton, phone, pockets, stand, umbrella, walk } from './pose.js';
+import { STRIDE, baton, phone, pockets, sit, stand, umbrella, walk } from './pose.js';
 
 const PI = Math.PI,
   AHEAD = 170,
@@ -36,6 +38,27 @@ class Someone {
   }
 }
 
+/** Посетитель кафе у площадки */
+function visitor(o, i) {
+  const p = new Someone(8100 + i * 3, 'walk', o.x, o.s, o.yaw, o.wet),
+    w = p.who,
+    top = (1 << KIT.BROLLY) | (1 << KIT.HOOD) | (1 << KIT.PHONE);
+  p.ground = o.y;
+  p.in = !!o.in;
+  p.sit = !!o.sit;
+  w.kit &= ~top;
+  w.umbrella = !!o.umbrella;
+  w.phone = o.phone ? 0.05 : 0;
+  if (o.umbrella) w.kit |= 1 << KIT.BROLLY;
+  if (o.phone) w.kit |= 1 << KIT.PHONE;
+  // за стойкой ни куртки с капюшоном, ни шапки: тёмная рубашка и волосы
+  if (o.apron)
+    Object.assign(w, { kit: (1 << KIT.SUIT) | (1 << KIT.HAIR_B), top: [0.25, 0.3, 0.27], low: [0.25, 0.25, 0.26] });
+  if (o.sit) w.kit &= ~(1 << KIT.SKIRT); // полы плаща в сиденье не гнутся
+  if (o.a) p.go = { dir: -1, a: o.a, b: o.b, back: true };
+  return p;
+}
+
 export class Street {
   reset() {
     this.cells = new Map();
@@ -43,6 +66,7 @@ export class Street {
     this.men = [];
     this.wk = null;
     this.crew = [];
+    this.folk = null;
   }
 
   draw(G, ds) {
@@ -59,6 +83,7 @@ export class Street {
     }
     this.guards(G, ds);
     this.workers(G, ds);
+    if (lotNear(s, 60)) for (const p of (this.folk ??= FOLK.map(visitor))) this.live(G, p, ds);
   }
 
   // ---------- кто где стоит
@@ -207,7 +232,7 @@ export class Street {
       }
       p.x += vx * ds;
       p.s += vs * ds;
-      run = this.escape(G, p, ds);
+      run = p.in ? 0 : this.escape(G, p, ds);
     }
     const mx = p.x - x0,
       ms = p.s - s0,
@@ -216,7 +241,7 @@ export class Street {
     p.run = damp(p.run || 0, Math.max(run, sat((p.v - 2.3) / 1.6)), 8, ds);
     if (p.v > 0.35 && ds > 0) p.yaw += turn(Math.atan2(mx, ms) - p.yaw) * Math.min(1, ds * 8);
     else p.yaw += turn(p.face - p.yaw) * Math.min(1, ds * 3);
-    p.y = p.who.kit & (1 << KIT.VEST) ? 0 : 0.15 * sat((Math.abs(p.x) - KERB + 0.15) / 0.3);
+    p.y = p.ground ?? (p.who.kit & (1 << KIT.VEST) ? 0 : 0.15 * sat((Math.abs(p.x) - KERB + 0.15) / 0.3));
     this.show(G, p, ds, d);
   }
 
@@ -335,7 +360,15 @@ export class Street {
       want = Math.abs(seen) < 2 ? clamp(seen, -1.25, 1.25) : 0.25 * Math.sin(G.t * 0.4 + p.seed * 30);
     p.head = damp(p.head, want, 5, ds);
     const reading = w.kit & (1 << KIT.PHONE) && !(dist < 16 && Math.abs(c.vS) > 9) ? 1 : 0;
-    if (p.v > 0.2 || p.run > 0.15) {
+    if (p.sit) {
+      const q = (G.t * 0.09 + p.seed * 9) % 1; // раз в одиннадцать секунд — глоток
+      sit(P, {
+        look: p.head * 0.7,
+        nod: reading * 0.5,
+        cup: reading ? 0 : smooth(0.7, 0.78, q) * smooth(0.96, 0.88, q),
+        lean: 0.35 + 0.3 * Math.sin(G.t * 0.11 + p.seed * 40),
+      });
+    } else if (p.v > 0.2 || p.run > 0.15) {
       const size = clamp(p.v / 1.42, 0.35, 1.2) * (1 + 0.1 * p.run);
       p.u += (p.v * ds) / (STRIDE * size * (1 + 0.75 * p.run) * w.k);
       walk(P, p.u, { size, run: p.run, arms: 1, turn: p.head, nod: reading * 0.5 + 0.1 * this.wet });

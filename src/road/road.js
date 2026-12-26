@@ -3,11 +3,15 @@ import { hash, lerp, noise1, sat, smooth } from '../rng.js';
 import { BLOCK, LAMP_P } from './plan.js';
 import { PAGE, Path, ROWS } from './path.js';
 import { FORK } from './fork.js';
+import { LOT, lotNear, paved, rim } from './lot.js';
 import { litter, posts } from './city.js';
 import { decor } from './decor.js';
 import { rainAt, windAt } from './weather.js';
 
 const WORK_P = 3800; // раз в столько метров попадается ремонт, если есть место
+/** Заправка: раз в столько метров, если есть место; откуда начинаются, на сколько может сдвинуться; бетон вокруг колонок */
+const GAS = { step: 4700, from: 1250, play: 3900 };
+export const APRON = { x0: 14.2, x1: 47, half: 28 };
 
 export class Road extends Path {
   start(seed, only, way) {
@@ -182,28 +186,62 @@ export class Road extends Path {
 
   // ---------- заправки справа
   gas(k) {
-    return this.once('gas', k, () => this.station(k));
+    return k < 0 ? 0 : this.once('gas', k, () => this.station(k));
   }
   station(k) {
-    const s = 1250 + k * 4700 + hash(this.seed, 95, k) * 1500,
-      j = Math.round(s / 3100);
-    if (!this.plain(s - 60, s + 60, 200)) return 0;
+    const h = hash(this.seed, 95, k) * 1500;
+    for (let d = h; d < GAS.play; d += 300)
+      if (this.fits(GAS.from + k * GAS.step + d)) return GAS.from + k * GAS.step + d;
+    return 0;
+  }
+  /** На метре s помещается заправка */
+  fits(s) {
+    const j = Math.round(s / 3100);
+    if (!this.plain(s - 60, s + 60, 200)) return false;
     if (Math.min(Math.abs(this.over(j) - s), Math.abs(this.over(j - 1) - s), Math.abs(this.over(j + 1) - s)) < 70)
-      return 0;
-    if (this.at(s, 'town') < 0.12 || !this.clear(s - 90, s + 90)) return 0;
-    for (let i = Math.max(0, k - 1); i < k + 2; i++) {
-      const w = this.work(i);
-      if (w && w[0] - 240 < s && w[1] + 80 > s) return 0;
+      return false;
+    if (this.at(s, 'town') < 0.12 || !this.clear(s - 90, s + 90)) return false;
+    const w = Math.floor((s - 2900) / WORK_P);
+    for (let i = Math.max(0, w - 1); i < w + 2; i++) {
+      const o = this.work(i);
+      if (o && o[0] - 240 < s && o[1] + 80 > s) return false;
     }
-    return s;
+    return true;
   }
   nearGas(s, r) {
-    const k = Math.floor((s - 1250) / 4700);
-    for (let j = Math.max(0, k - 1); j <= k + 1; j++) {
-      const g = this.gas(j);
+    // только те, что вообще могут оказаться рядом: чтобы узнать место, дорогу до него надо построить
+    const a = Math.max(0, Math.ceil((s - r - GAS.from - GAS.play) / GAS.step)),
+      b = Math.floor((s + r - GAS.from) / GAS.step);
+    for (let k = a; k <= b; k++) {
+      const g = this.gas(k);
       if (g && Math.abs(g - s) < r) return g;
     }
     return 0;
+  }
+  // ---------- площадки: стартовая и у заправок
+  /** Площадка у метра s, не дальше r: { gas — середина заправки или 0 у стартовой, s0, s1 } */
+  yard(s, r = 0) {
+    if (lotNear(s, r)) return { gas: 0, s0: LOT.in[0], s1: LOT.out[1] };
+    const g = this.nearGas(s, APRON.half + r);
+    return g ? { gas: g, s0: g - APRON.half, s1: g + APRON.half } : null;
+  }
+  inYard(x, s) {
+    if (lotNear(s, 4)) {
+      const { cafe: c } = LOT,
+        house = Math.min(s - c.s0 + 3, c.s1 + 3 - s) > 0 ? c.x + c.deep + 1 : 0;
+      return Math.min(x - 10, Math.max(rim(s) + 2.6, house) - x, s - LOT.in[0], LOT.out[1] - s);
+    }
+    const g = this.nearGas(s, APRON.half + 4);
+    return g ? Math.min(x - APRON.x0, APRON.x1 - x, APRON.half - Math.abs(s - g)) : -1e3;
+  }
+  paved(x, s) {
+    if (lotNear(s, 4)) return paved(x, s);
+    const g = x > APRON.x0 && this.nearGas(s, APRON.half);
+    return !!g && x < APRON.x1;
+  }
+  /** Где справа нет фонарей шоссе: выезд со стартовой площадки или мост. { s0, s1 } рядом с метром s или null */
+  unlit(s) {
+    return s < 1200 ? { s0: LOT.dark[0], s1: LOT.dark[1] } : this.deck(s);
   }
 
   // ---------- перекрёстки проспекта

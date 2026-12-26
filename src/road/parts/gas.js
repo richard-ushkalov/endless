@@ -5,7 +5,7 @@ import { Build } from '../build.js';
 
 export function gas(W) {
   const b = new Build(),
-    y = -1.02,
+    y = 0,
     white = [0.6, 0.61, 0.6, 0],
     dark = [0.1, 0.1, 0.11, 0],
     red = [0.42, 0.03, 0.04, 0],

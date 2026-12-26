@@ -3,6 +3,7 @@
 import { lerp, noise1, sat, smooth } from '../rng.js';
 import { BLOCK, SIDE } from './plan.js';
 import { FORK, mound, tail, widen } from './fork.js';
+import { LOT, beyond, isle, lotNear, rim } from './lot.js';
 import { route } from './route.js';
 import { sky } from './weather.js';
 
@@ -286,6 +287,8 @@ export class Path {
         tr = SIDE.VALLEY;
       }
     }
+    // у въезда на стартовую площадку и у выезда с неё отбойника нет
+    if (i === 0 && lotNear(s) && !isle(s)) tr = SIDE.OPEN;
     p.TL[j] = tl;
     p.TR[j] = tr;
     if (q.type === 'fork' || q.type === 'ramp') this.split(p, j, q, s - q.nose);
@@ -413,11 +416,14 @@ export class Path {
     }
     return b;
   }
-  /** Стены в точке x. За развилкой между дорогами стоит остров, и у каждой стена своя; без x — у главной */
+  /** Стены в точке x. За развилкой между дорогами стоит остров, и у каждой стена своя; без x — у главной.
+   *  Так же и у стартовой площадки: пока не кончился остров, у неё и у шоссе свои стены */
   wallL(s, x) {
+    if (beyond(x) && isle(s)) return LOT.back;
     return x > FORK.gap && this.isle(s) ? FORK.axis - FORK.half : this.val('WL', s);
   }
   wallR(s, x) {
+    if (x !== undefined && lotNear(s) && (beyond(x) || !isle(s))) return rim(s);
     return !(x > FORK.gap) && this.isle(s) ? FORK.axis - FORK.half - 1.4 : this.val('WR', s);
   }
   /** Между дорогами остров: главная слева, труба съезда справа */
@@ -535,10 +541,19 @@ export class Path {
         }
         if (city > 0) y = lerp(y, kerb, city);
         if (wtr > 0) y = lerp(y, -16 - (py - this.val('Y', q.s0)), smooth(0.05, 0.6, wtr) * smooth(0, 1, w));
+        if (side) y = lerp(y, -0.07, smooth(-2.5, 0, this.inYard(x, s))); // под площадкой земля ровная
         D[i] = x;
         D[i + 1] = y;
       }
     }
+  }
+  /** Метров от точки до края площадки у дороги, внутри — больше нуля. Какие они бывают, знает Road */
+  inYard() {
+    return -1e3;
+  }
+  /** Точка — на асфальте площадки */
+  paved() {
+    return false;
   }
   /** Высота земли в точке x, s — туда ставятся деревья и столбы */
   ground(x, s) {

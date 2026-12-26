@@ -312,6 +312,42 @@ export function pockets(p) {
   return p;
 }
 
+/**
+ * Сидит за столиком: стул позади начала координат, стол впереди. cup — 0 руки лежат на столе, 1 подносит кружку;
+ * lean — наклон к столу
+ */
+export function sit(p, { look = 0, nod = 0, cup = 0, lean = 0 } = {}) {
+  const { rest } = p.body;
+  p.clear();
+  p.bend(B.HIPS, 0.1 - lean * 0.2)
+    .bend(B.WAIST, -0.1 - lean * 0.12)
+    .bend(B.CHEST, -0.1 - lean * 0.1, look * 0.1);
+  p.bend(B.NECK, 0.02 - nod * 0.4, look * 0.4).bend(B.HEAD, 0.06 + lean * 0.2 - nod * 0.6, look * 0.5);
+  a.addVectors(rest[B.THIGH_L], rest[B.THIGH_R]).multiplyScalar(0.5);
+  p.root
+    .subVectors(rest[0], a)
+    .applyQuaternion(p.l[0])
+    .add(b.set(0, 0.565, 0.05));
+  p.solve();
+  for (const [i, s] of [
+    [B.THIGH_L, -1],
+    [B.THIGH_R, 1],
+  ]) {
+    p.limb(i, foot.set(s * 0.13, rest[i + 2].y, -0.36 - 0.05 * s), pole.set(s * 0.12, 1, -0.6));
+    p.q[i + 2].setFromAxisAngle(Y, -s * 0.12);
+    p.follow(i + 3, i + 2);
+  }
+  for (const [i, s] of [
+    [B.ARM_L, -1],
+    [B.ARM_R, 1],
+  ]) {
+    const k = s > 0 ? cup : 0;
+    p.limb(i, hold.set(s * (0.17 - 0.07 * k), 0.815 + 0.27 * k, -0.4 + 0.12 * k), pole.set(s * 0.8, -0.8, 0.45));
+    p.hand(s < 0 ? 'L' : 'R', u1.set(-s * 0.45, 0.35 * k - 0.05, -0.85), w1.set(-s * (1 - k), 0.15 + k, 0));
+  }
+  return p;
+}
+
 const rimC = V(),
   rimV = V(),
   rimN = V(),

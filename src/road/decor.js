@@ -2,6 +2,7 @@
 // это сделано — в parts/, чем светится — в view/roadside.js. Предмет: { kind, x, y, s, a — поворот, k — случайное, flip }.
 import { hash } from '../rng.js';
 import { FORK } from './fork.js';
+import { furnish } from './lot.js';
 import { SIDE } from './plan.js';
 import { THING } from './things.js';
 
@@ -138,7 +139,12 @@ function pipe(s0, x, put) {
   for (let s = 0; s < FORK.tube; s += 20) put({ kind: 'tube', x, y: 0, s: s0 + s, a: 0, k: 0 });
 }
 
-const MAKE = { touge, field, bridge, fork, ramp };
+/** Шоссе: с его первого участка всё начинается, там стоянка */
+function hw(road, q, put) {
+  if (q.i === 0) furnish(put);
+}
+
+const MAKE = { hw, touge, field, bridge, fork, ramp };
 
 /** Предметы участка q, один раз на участок: их клетки по 32 м раздаёт road.decor() */
 export function decor(road, q) {
@@ -147,7 +153,7 @@ export function decor(road, q) {
     // то, что сбивается, живёт по тем же правилам, что городская мелочь
     if (e.thing) {
       const { r, h, hold } = THING[e.kind];
-      Object.assign(e, { r, h, hold, turn: 0, gone: false });
+      Object.assign(e, { r, h, hold, turn: e.turn || 0, gone: false });
     }
     o.push(e);
   });

@@ -62,6 +62,7 @@ export class Surface {
       kind = T.int('KIND', s),
       g = T.val('GRIP', s),
       out = Math.max(T.val('EL', s) - x, x - T.val('ER', s)); // метры за краевой линией
+    if (out > 0.5 && T.paved(x, s)) return g * 0.96;
     if (kind === KIND.DIRT) return out > 0.5 ? g * 0.8 : g;
     if (kind === KIND.CITY) return out > 2.7 ? g * 0.93 : g;
     return out > 0.55 ? g * 0.72 : g;
@@ -71,7 +72,7 @@ export class Surface {
   soft(x, s) {
     const T = this.road;
     if (T.int('KIND', s) === KIND.DIRT) return T.laneX(2, s) - x > 2.4 || x - T.laneX(2, s) > 2.4 ? 0.105 : 0.026;
-    return Math.max(T.val('EL', s) - x, x - T.val('ER', s)) > 1 ? 0.022 : 0.011;
+    return Math.max(T.val('EL', s) - x, x - T.val('ER', s)) > 1 && !T.paved(x, s) ? 0.022 : 0.011;
   }
 
   /** Поперечный шов номер k: место, высота валика и глубина просадки */
@@ -184,6 +185,7 @@ export class Surface {
     // за краевой линией обочина: щебень и волны; у горной дороги — водосточный лоток
     const out = Math.max(T.val('EL', s) - x, x - T.val('ER', s)),
       off = sat((out - 0.5) / 0.5);
+    if (off > 0 && T.paved(x, s)) return h;
     if (kind === KIND.OLD) return h - 0.05 * smooth(0.55, 0.75, out) * smooth(1.05, 0.9, out);
     if (off > 0) h += off * (0.011 * noise2(x / 0.6, s / 1.1, 5) + 0.02 * noise2(x / 2, s / 5, 6) - 0.012);
     return h;

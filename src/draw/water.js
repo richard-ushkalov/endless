@@ -23,6 +23,18 @@ export function makePuddles(tex, road) {
     );
   };
   return (x, s) => {
+    if (x > 10 && road.paved(x, s)) {
+      const m = ((s % 4096) + 4096) % 4096;
+      if (s > 100) return 0.8 * smooth(0.5, 0.62, g(x / 16, m / 16)); // плиты заправки
+      return smooth(
+        0.5,
+        0.7,
+        g(x / 64 + 0.37 + m / 512, m / 64 + 0.37) * 0.8 +
+          (g(x / 96 + 0.13, m / 409.6) - 0.5) * 0.62 +
+          (g(x / 8, m / 8) - 0.5) * 0.3 -
+          0.07,
+      );
+    }
     const kind = road.int('KIND', s),
       ox = road.val('OX', s),
       opp = x < road.val('BL', s) && x < ox,

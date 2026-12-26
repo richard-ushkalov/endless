@@ -51,6 +51,7 @@ in float vD,vTop;
   SKYLINE +
   /* glsl */ `
 void main(){
+  if(uMirror<0.&&vP.y<-.03)discard; // из лужи не видно того, что ниже неё; под площадкой земля лежит чуть глубже асфальта
   vec3 n=normalize(vN),v=vV;
   float dist=length(v),s=uS-vP.z,D=-vP.z;
   v/=dist;

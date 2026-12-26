@@ -1,7 +1,8 @@
-// Машины у тротуара. Рядом с игроком это настоящие машины, которые можно помять, но рисуют их дешёвые копии одним
+// Машины у тротуара и на стартовой площадке. Рядом с игроком это настоящие машины, которые можно помять, но рисуют их дешёвые копии одним
 // вызовом на модель: полный шейдер нужен, только когда едешь медленно или уже задел. Тронутое место остаётся пустым.
 import * as THREE from 'three';
 import { BAY, bay } from '../road/city.js';
+import { LOT, PARKED, lotNear } from '../road/lot.js';
 import { hash } from '../rng.js';
 import { parkedVS, parkedFS, shadeVS, shadeFS } from '../road/shade/parked.js';
 import { KEEP_ALPHA } from '../draw/car/index.js';
@@ -88,6 +89,21 @@ export class Kerb {
   at(side, k) {
     return this.road.once(side < 0 ? 'bayL' : 'bayR', k, () => bay(this.road, side, k));
   }
+  /** Всё, что стоит на метрах a…b */
+  *spots(a, b) {
+    const T = this.road;
+    if (lotNear(a) || lotNear(b) || (a < LOT.in[0] && b > LOT.out[1]))
+      for (let k = 0; k < PARKED.length; k++) {
+        const o = T.once('lot', k, () => ({ ...PARKED[k] }));
+        if (!o.gone && o.s > a && o.s < b) yield o;
+      }
+    if (![a, (a + b) / 2, b].some(s => T.on(s).cross?.length)) return;
+    for (let k = Math.floor(a / BAY); k <= Math.ceil(b / BAY); k++)
+      for (const side of [-1, 1]) {
+        const o = this.at(side, k);
+        if (o && !o.gone) yield o;
+      }
+  }
   /** Задетую машину дальше ведёт физика, её место пустеет */
   settle() {
     for (const c of this.real)
@@ -115,36 +131,33 @@ export class Kerb {
       this.fine = !this.fine;
       this.key = NaN;
     }
-    if (!this.road.on(p.s).cross?.length && !this.road.on(p.s + 60 * F).cross?.length) return;
-    for (let k = Math.floor(a / BAY); k <= Math.ceil(b / BAY); k++)
-      for (const side of [-1, 1]) {
-        const o = this.at(side, k);
-        if (!o || o.gone || o.near || o.s < a || o.s > b) continue;
-        const c = this.real.find(q => q.state === 'off');
-        if (!c) return;
-        tr.setType(c, o.type, o.seed);
-        Object.assign(c, {
-          state: 'parked',
-          x: o.x,
-          s: o.s,
-          yaw: o.yaw,
-          v: 0,
-          a: 0,
-          dir: 1,
-          lane: 9,
-          tl: 9,
-          bl: 0,
-          brk: 0,
-          haz: 0,
-          min: 9,
-          seen: true,
-          spot: o,
-          dark: 1, // хозяин ушёл: огни погашены
-          id: ++tr.n,
-        });
-        o.near = true;
-        this.key = NaN;
-      }
+    for (const o of this.spots(a, b)) {
+      if (o.near || o.s < a || o.s > b) continue;
+      const c = this.real.find(q => q.state === 'off');
+      if (!c) return;
+      tr.setType(c, o.type, o.seed);
+      Object.assign(c, {
+        state: 'parked',
+        x: o.x,
+        s: o.s,
+        yaw: o.yaw,
+        v: 0,
+        a: 0,
+        dir: 1,
+        lane: 9,
+        tl: 9,
+        bl: 0,
+        brk: 0,
+        haz: 0,
+        min: 9,
+        seen: true,
+        spot: o,
+        dark: 1, // хозяин ушёл: огни погашены
+        id: ++tr.n,
+      });
+      o.near = true;
+      this.key = NaN;
+    }
   }
   /** Расставить копии заново, когда сдвинулись на одно место */
   draw(sc) {
@@ -158,18 +171,14 @@ export class Kerb {
     for (const r of this.sets) r.n = 0;
     const a = sc - (F > 0 ? 60 : AHEAD),
       b = sc + (F > 0 ? AHEAD : 60);
-    if (this.road.on(a).cross?.length || this.road.on(b).cross?.length || this.road.on(sc).cross?.length)
-      for (let k = Math.floor(a / BAY); k <= Math.ceil(b / BAY); k++)
-        for (const side of [-1, 1]) {
-          const o = this.at(side, k);
-          if (!o || o.gone) continue;
-          const me = this.kit.models[o.type].meta;
-          put(this.shade, o, me.W / 2, me.L / 2, 0, 0);
-          if (o.near && this.fine) continue;
-          const c = paintOf(o.type, o.seed),
-            close = Math.abs(o.s - sc) < SHARP;
-          put(this.rows[close ? 'lod' : 'far'][o.type], o, c.r, c.g, c.b, hash(o.seed, 2, 77));
-        }
+    for (const o of this.spots(a, b)) {
+      const me = this.kit.models[o.type].meta;
+      put(this.shade, o, me.W / 2, me.L / 2, 0, 0);
+      if (o.near && this.fine) continue;
+      const c = paintOf(o.type, o.seed),
+        close = Math.abs(o.s - sc) < SHARP;
+      put(this.rows[close ? 'lod' : 'far'][o.type], o, c.r, c.g, c.b, hash(o.seed, 2, 77));
+    }
     for (const r of this.sets) {
       r.g.instanceCount = r.n;
       r.a.needsUpdate = r.c.needsUpdate = true;

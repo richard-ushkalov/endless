@@ -89,24 +89,44 @@ module.exports = {
     // третью зону бот иногда не проезжает: стартует в закрытой полосе и не может вклиниться
     return [passed >= 2 && G.state === 'run' && c.dmg < 20, out.join('\n')];
   },
-  menu: () => {
-    const G = __G;
-    let resets = 0;
-    const f = G.reset.bind(G);
-    G.reset = (...a) => {
-      resets++;
-      f(...a);
-    };
-    let v = 0,
-      n = 0;
+  lot: () => {
+    // стоянка: минуту никто не трогает, потом сесть в машину, выехать на шоссе и ехать дальше
+    const G = __G,
+      c = G.car,
+      out = [],
+      idle = { steer: 0, thr: 0, brk: 0, hb: 0 };
+    let hits = 0,
+      worst = 0;
+    G.on('hit', k => {
+      hits++;
+      worst = Math.max(worst, k);
+    });
+    G.reset(34034, true);
     G.state = 'menu';
-    for (let i = 0; i < 60 * 240; i++) {
-      G.update(1 / 60, { steer: 0, thr: 0, brk: 0, hb: 0 });
-      v += G.car.vS;
-      n++;
+    const x0 = c.x,
+      s0 = c.s;
+    for (let i = 0; i < 3600; i++) G.update(1 / 60, idle);
+    const slid = Math.hypot(c.x - x0, c.s - s0),
+      quiet = slid < 0.03 && !c.engine && !c.dmg && !G.time && !hits;
+    out.push(`минута у машины: сдвинулась на ${(slid * 100).toFixed(1)} см, ударов ${hits}`);
+    G.start.go(G);
+    let t = 0;
+    for (; t < 12 && G.state !== 'run'; t += 1 / 60) G.update(1 / 60, idle);
+    out.push(`за рулём через ${t.toFixed(1)} с, мотор ${c.engine ? 'работает' : 'молчит'}, ${c.rpm | 0} об/мин`);
+    const ready = G.state === 'run' && c.engine && Math.abs(c.x - x0) < 0.1,
+      go = __leave(),
+      bot = __mkbot(0.5, 40),
+      inp = { ...idle, thr: 1 };
+    let on = 0;
+    for (let i = 0; i < 60 * 45 && G.state === 'run'; i++) {
+      if (go(inp)) on = i / 60;
+      else bot(inp);
+      G.update(1 / 60, inp);
     }
-    const text = `автопилот меню 4 минуты: проехал ${(G.car.s / 1000).toFixed(1)} км, средняя ${((v / n) * 3.6).toFixed(0)} км/ч, сбросов из-за аварий ${resets}`;
-    return [resets <= 2 && v / n > 20, text];
+    out.push(
+      `на шоссе через ${on.toFixed(1)} с, за 45 с проехал ${c.s | 0} м, ударов ${hits}, сильнейший ${worst.toFixed(2)}, кузов ${(100 - c.dmg) | 0}%, состояние ${G.state}`,
+    );
+    return [quiet && ready && G.state === 'run' && c.s > 500 && c.dmg < 12, out.join('\n')];
   },
   nohelp: () => {
     const G = __G,
@@ -137,21 +157,34 @@ module.exports = {
     return [avg.every(x => x > 1), out.join('\n')];
   },
   same: () => {
-    // один номер трассы — один и тот же заезд, сколько бы до этого ни крутилась заставка
+    // один номер трассы — один и тот же заезд: сколько бы игрок ни стоял у машины и сел он сам или пропустил посадку
     const G = __G,
-      c = G.car;
-    const go = warm => {
+      c = G.car,
+      idle = { steer: 0, thr: 0, brk: 0, hb: 0 };
+    const go = (warm, skip, half) => {
+      const step = inp => {
+        // та же секунда другими кадрами: 60 или 120 в секунду, с картинкой и без
+        if (!half) return G.update(1 / 60, inp);
+        G.update(1 / 120, inp);
+        G.update(1 / 120, inp);
+        if (!(++n % 25)) __present(G, 1 / 60);
+      };
+      let n = 0;
+      G.reset(34034, true);
       G.state = 'menu';
-      for (let i = 0; i < warm; i++) G.update(1 / 60, { steer: 0, thr: 0, brk: 0, hb: 0 });
+      for (let i = 0; i < warm; i++) G.update(1 / 60, idle);
       G.runs = 0;
-      G.reset(34034);
-      G.begin();
-      const bot = __mkbot(0.7, 50),
-        inp = { steer: 0, thr: 1, brk: 0, hb: 0 };
+      G.start.go(G);
+      for (let i = 0; i < 30; i++) G.update(1 / 60, idle);
+      if (skip) G.start.skip(G);
+      for (let i = 0; i < 900 && G.state !== 'run'; i++) G.update(1 / 60, idle);
+      const out = __leave(),
+        bot = __mkbot(0.7, 50),
+        inp = { ...idle, thr: 1 };
       let i = 0;
-      for (; i < 2400 && G.state === 'run'; i++) {
-        bot(inp);
-        G.update(1 / 60, inp);
+      for (; i < 3000 && G.state === 'run'; i++) {
+        if (!out(inp)) bot(inp);
+        step(inp);
       }
       return [
         i,
@@ -163,8 +196,12 @@ module.exports = {
         ...G.tr.cars.map(o => (o.state === 'off' ? 0 : o.s + o.x)),
       ].join();
     };
-    const [a, b] = [go(37), go(301)];
-    return [a === b, `повтор ${a === b ? 'совпал' : 'разошёлся'}: ${(c.s / 1000).toFixed(2)} км, ${G.score | 0} очков`];
+    const [a, b, d] = [go(37), go(301, true), go(120, true, true)],
+      ok = a === b && a === d;
+    return [
+      ok,
+      `повтор ${ok ? 'совпал' : `разошёлся: ${a === b ? '' : 'посадка и её пропуск '}${a === d ? '' : '60 и 120 кадров'}`}: ${(c.s / 1000).toFixed(2)} км, ${G.score | 0} очков`,
+    ];
   },
   ghost: () => {
     const G = __G,

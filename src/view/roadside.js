@@ -16,6 +16,18 @@ const GLOW = {
     { at: [2.35, 1.25, 0.6], c: [7, 4.1, 1.5], size: 0.4, halo: 1.5 },
   ],
 };
+for (const [kind, c, arms] of [
+  ['lotcold', [150, 172, 190], [0]],
+  ['lotwarm', [185, 102, 38], [0]],
+  ['lotside', [170, 94, 35], [-1.5]],
+])
+  GLOW[kind] = arms.map(x => ({ at: [x, 7.5, 0], c, size: 1.8, down: 1, halo: 1 }));
+// кафе светит на площадку широким окном, вывеска подкрашивает крышу и мокрый асфальт
+GLOW.cafe = [
+  { at: [-0.6, 1.9, 0], c: [58, 38, 20], size: 6, halo: 0 },
+  { at: [-3.2, 5.3, -1.5], c: [30, 22, 15], size: 3, halo: 0.6 },
+];
+GLOW.totem = [{ at: [0, 3, 0], c: [9, 5.5, 4], size: 1.5, halo: 0.8 }];
 const FORE = 460,
   AFT = 90;
 
@@ -37,8 +49,9 @@ export function roadside(G, li) {
           z = q.at[2] * ca - q.at[0] * sa,
           y = o.y + q.at[1];
         k.spots.add(T, x, y, d - z, q.c[0], q.c[1], q.c[2], q.size, q.down || 0);
-        T.place(x, y, d - z, bd);
         const h = q.halo;
+        if (!h) continue;
+        T.place(x, y, d - z, bd);
         li.push({
           x: bd.x,
           y: bd.y,

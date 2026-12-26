@@ -1,10 +1,10 @@
 // Реклама для экранов проспекта: двенадцать картинок 512×512 в одном атласе. Всё важное — в середине: экраны бывают
 // и узкие, и широкие, края обрезаются.
 import { Rng } from '../rng.js';
+import { DASH } from '../ui/font.js';
 import { cv, tex } from './textures.js';
 
-const N = '"PT Sans Narrow","Roboto Condensed","Arial Narrow",Arial,sans-serif',
-  S = '"Avenir Next","Segoe UI","Helvetica Neue",Arial,sans-serif',
+const S = '"Avenir Next","Segoe UI","Helvetica Neue",Arial,sans-serif',
   T = 'Didot,"Bodoni 72","Playfair Display",Georgia,serif';
 const C = 512;
 
@@ -75,7 +75,7 @@ const ADS = [
     g.fillRect(226, 380, 12, 5);
     g.fillRect(274, 380, 12, 5);
     g.shadowBlur = 0;
-    line(g, 'ТРЕТИЙ РЯД', 178, `700 74px ${N}`, '#fff3e2', 7);
+    line(g, 'ТРЕТИЙ РЯД', 178, `700 74px ${DASH}`, '#fff3e2', 7);
     line(g, 'В КИНО С 28 ДЕКАБРЯ', 446, `400 23px ${S}`, 'rgba(255,225,200,.85)', 5);
   },
   // часы
@@ -193,7 +193,7 @@ const ADS = [
       g.quadraticCurveTo(256, 236 + k * 13, 256 + 56 - k * 10, 178 + k * 15);
       g.stroke();
     }
-    line(g, 'ДАМКА', 440, `700 62px ${N}`, '#ffeed6', 12);
+    line(g, 'ДАМКА', 440, `700 62px ${DASH}`, '#ffeed6', 12);
     line(g, 'КОФЕ ВСЮ НОЧЬ', 478, `400 21px ${S}`, 'rgba(255,238,214,.8)', 6);
   },
   // телефон на белом
@@ -275,16 +275,16 @@ const ADS = [
     g.lineTo(-12, 0);
     g.fill();
     g.restore();
-    line(g, 'К МОРЮ', 130, `700 86px ${N}`, '#ffffff', 5);
-    line(g, 'ДО РАССВЕТА', 180, `400 40px ${N}`, 'rgba(255,255,255,.92)', 8);
+    line(g, 'К МОРЮ', 130, `700 86px ${DASH}`, '#ffffff', 5);
+    line(g, 'ДО РАССВЕТА', 180, `400 40px ${DASH}`, 'rgba(255,255,255,.92)', 8);
   },
   // социальная реклама
   g => {
     g.fillStyle = '#ffc400';
     g.fillRect(0, 0, C, C);
-    line(g, 'ТЫ', 168, `700 120px ${N}`, '#101010', 2);
-    line(g, 'НЕ ОДИН', 274, `700 112px ${N}`, '#101010', 2);
-    line(g, 'НА ДОРОГЕ', 368, `700 92px ${N}`, '#101010', 1);
+    line(g, 'ТЫ', 168, `700 120px ${DASH}`, '#101010', 2);
+    line(g, 'НЕ ОДИН', 274, `700 112px ${DASH}`, '#101010', 2);
+    line(g, 'НА ДОРОГЕ', 368, `700 92px ${DASH}`, '#101010', 1);
     g.fillStyle = '#101010';
     for (let k = 0; k < 9; k++) {
       g.save();
@@ -355,7 +355,7 @@ const ADS = [
       g.lineWidth = 2;
       g.stroke();
     }
-    line(g, '103.4', 140, `700 120px ${N}`, '#ff3a24', 2);
+    line(g, '103.4', 140, `700 120px ${DASH}`, '#ff3a24', 2);
     line(g, 'НОЧНОЙ ЭФИР', 472, `500 32px ${S}`, '#f2f2f4', 9);
   },
   // газировка
@@ -391,7 +391,7 @@ const ADS = [
     g.translate(256, 226);
     g.rotate(-Math.PI / 2);
     g.transform(1, 0, -0.15, 1, 0, 0);
-    line(g, 'ШТОРМ', 32, `700 96px ${N}`, '#ffffff', 0, 0);
+    line(g, 'ШТОРМ', 32, `700 96px ${DASH}`, '#ffffff', 0, 0);
     g.restore();
     const r = new Rng(9);
     for (let k = 0; k < 170; k++) {
@@ -407,7 +407,7 @@ const ADS = [
       g.arc(x - R * 0.25, y - R * 0.3, R * 0.45, 0, 7);
       g.fill();
     }
-    line(g, 'ХОЛОДНЕЕ ДОЖДЯ', 452, `700 44px ${N}`, '#ffffff', 3);
+    line(g, 'ХОЛОДНЕЕ ДОЖДЯ', 452, `700 44px ${DASH}`, '#ffffff', 3);
   },
   // клуб
   g => {
@@ -445,7 +445,7 @@ const ADS = [
       [7, 5],
       [5, 5],
     ].forEach(([x, y]) => man(x, y, '#efeae0', '#9a948a'));
-    line(g, 'КЛУБ 64', 446, `700 62px ${N}`, '#efeae0', 8);
+    line(g, 'КЛУБ 64', 446, `700 62px ${DASH}`, '#efeae0', 8);
     line(g, 'ДО УТРА', 480, `500 22px ${S}`, '#e8261a', 12);
   },
   // мода: профиль на свету

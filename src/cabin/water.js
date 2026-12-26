@@ -233,6 +233,7 @@ void main(){float w=.5+.5*sin(vR*410.)*sin(vR*173.+1.);o=vec4(.0,.12,.46+.34*w*w
     this.fresh = true;
     this.quiet = 0;
     this.on = true;
+    this.phase = 0;
     this.carry.fill(0);
   }
   put(p, u, v, r, vu = 0, vv = 0) {
@@ -323,7 +324,10 @@ void main(){float w=.5+.5*sin(vR*410.)*sin(vR*173.+1.);o=vec4(.0,.12,.46+.34*w*w
       this.quiet += dt;
       if (this.dry < 0.1 && !o.dead) this.on = true;
     }
-    if (this.fresh) this.prime(o, flow);
+    if (this.fresh) {
+      if (o.dead) this.on = false; // мотор ещё не заведён: щётки лежат, стекло в каплях
+      this.prime(o, flow);
+    }
     if (dt <= 0) return;
     const D = this.drops,
       a0 = blade(from),

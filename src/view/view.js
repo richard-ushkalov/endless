@@ -6,7 +6,7 @@ import { KIND } from '../road/plan.js';
 import { FORK } from '../road/fork.js';
 import { BAG } from '../cabin/bag.js';
 import { PART } from '../draw/assets.js';
-import { aim, CHASE, HOOD, WITNESS } from './camera.js';
+import { aim, CHASE, HOOD, WALK, WITNESS } from './camera.js';
 import { lamps, near, glints } from './light.js';
 import { leaves } from './leaves.js';
 import { douse } from './plumes.js';
@@ -16,6 +16,7 @@ import { flats } from './flats.js';
 import { movers } from './motion.js';
 import { mutual } from './mutual.js';
 import { drivers } from '../people/drivers.js';
+import { self } from './walk.js';
 
 const dq = new THREE.Quaternion(),
   iq = new THREE.Quaternion(),
@@ -51,7 +52,7 @@ export function present(G, dt) {
     sh.uTube.value.set(0, 1e6, 1e6, 0);
     sh.uFork.value.set(1e6, 0, 0, 0);
   }
-  const deck = T.deck(sc);
+  const deck = T.unlit(sc);
   sh.uDeck.value.set(deck ? deck.s0 - sc : 1e6, deck ? deck.s1 - sc : 1e6);
   sh.uXoff.value = T.xoff;
   sh.uFace.value = G.face;
@@ -61,7 +62,6 @@ export function present(G, dt) {
     tn = T.tunNear(0),
     led = T.ledNear(0),
     fog = T.fogNear(0);
-  G.rain = clamp(T.rainAt(sc), 0.1, 2);
   T.windAt(sc, t, vs, G.wind);
   sh.uAir.value.set(G.wind.x, G.wind.z, G.wind.gust, G.rain);
   bridge(G, ds, sc);
@@ -87,18 +87,20 @@ export function present(G, dt) {
   } // в темноте место аварии светит фарами остановившийся свидетель
   const om = spin(G, ds, cam.still ? 0 : T.curv(sc) * vs);
   G.vel.set(cam.still ? 0 : c.v.x, 0, cam.still ? 0 : c.v.z);
+  if (mode === WALK && !G.dbg) G.vel.add(G.walkV);
   const po = lamps(G, ds, rain, all);
   movers(G, all, sc);
   mutual(G, all);
   k.crowd.begin();
   drivers(G, all, ds, cam);
+  if (mode === WALK && !G.dbg) self(G);
   spray(G, ds, all, 1 - tn, mode === CHASE ? 1.1 : 0.5);
   G.tracks.draw(G, ds);
   G.trample.draw(G, ds);
   G.exhaust.draw(G, ds, all, !cabin);
   flats(G, ds, all);
   G.clutter.draw(G, ds);
-  shafts(G, all, mode === CHASE || mode === WITNESS, rain, fog);
+  shafts(G, all, mode >= CHASE, rain, fog);
   k.fx.update(ds, sc, sh.uAir.value, G.vel, rain);
   leaves(G, ds);
   if (cabin) near(G, all, Math.min(1, lit + tn));
@@ -117,6 +119,10 @@ export function present(G, dt) {
     rain: rain + (wreck ? 0 : G.spray) * 0.8,
     v: Math.abs(vs),
     bag: G.bag,
+    on: G.start.power,
+    sweep: G.start.sweep,
+    push: G.start.push,
+    dome: G.start.dome,
     lampA: G.lampA,
     lampB: G.lampB,
   });
@@ -126,7 +132,7 @@ export function present(G, dt) {
     const d = new Date(),
       g = c.driver.gear;
     cp.screens({
-      gear: wreck ? '—' : g < 0 ? 'R' : g === 0 ? 'N' : String(g),
+      gear: wreck ? '—' : c.off ? 'N' : g < 0 ? 'R' : g === 0 ? 'N' : String(g),
       km: (Math.max(0, sc) / 1000).toFixed(1).replace('.', ','),
       time: two(d.getHours()) + ':' + two(d.getMinutes()),
       track: G.radio || 'НОЧНОЙ ЭФИР',
@@ -152,11 +158,16 @@ export function present(G, dt) {
     G.extOnce = true;
   }
   u.uDead.value = G.dead;
-  u.uLens.value = cabin ? 0.035 : mode === CHASE ? 0.028 : 0.075; // сзади снимает длинный объектив: бочка сплющила бы машину
+  u.uFade.value = G.start.shade;
+  const gleam = P.gleam ?? 1; // настройка «блики объектива»
+  u.uBloom.value = 0.085 * gleam;
+  u.uVeil.value = 0.012 * gleam;
+  P.opt.u.uOpt.value.set(0.05 * gleam, 0.004 * gleam, 0.004 * gleam, 9);
+  u.uLens.value = gleam * (cabin || mode === WALK ? 0.035 : mode === CHASE ? 0.028 : 0.075); // сзади снимает длинный объектив: бочка сплющила бы машину
   G.lensW = damp(G.lensW ?? 0.6, rain, rain > (G.lensW || 0) ? 1.2 : 0.35, ds);
-  u.uDrops.value = cabin ? 0 : G.lensW * (ext ? 0.75 : 1);
+  u.uDrops.value = cabin ? 0 : G.lensW * (ext ? 0.75 : mode === WALK ? 0.6 : 1);
   u.uCA.value = 0.0022 + 0.004 * Math.min(1, S);
-  u.uA.value = cabin ? (G.lens ?? 0.95) : 0.84;
+  u.uA.value = cabin || mode === WALK ? (G.lens ?? 0.95) : 0.84;
   const hid = G.hidden;
   for (const m of G.mods) m.draw?.(G, ds, cam);
   k.crowd.end();
@@ -171,7 +182,7 @@ export function present(G, dt) {
     tau: P.shutter * (G.ts || 1) * (ds > 0 ? 1 : 0),
     dt: Math.max(dt, 0.001),
     hero: G.hero,
-    near: G.view === HOOD ? 0.07 : cabin ? 0.16 : 0.22,
+    near: G.view === HOOD ? 0.07 : mode === WALK ? 0.1 : cabin ? 0.16 : 0.22,
     hideMain: cabin ? hid | INNER | (1 << BAG) : hid,
     hideMir: hid | INNER | MIRRORS,
     sigma: fog * (1 + 0.5 * rain),
@@ -218,7 +229,7 @@ function hero(G, sc, t, wreck, ds) {
     g.set(gone(17) ? 1 : 0, gone(18) ? 1 : 0);
     G.kit.cockpit.glass[0].visible = !p.some(q => q.kind === 'front' && q.st === 2);
   }
-  const bl = (wreck || c.dmg > 85) && Math.sin(t * 9.4) > 0 ? 1 : 0;
+  const bl = G.start.blink || ((wreck || c.dmg > 85) && Math.sin(t * 9.4) > 0 ? 1 : 0);
   G.far = distant(G, ds);
   const hi = G.flashT > 0 ? (Math.sin(t * 30) > -0.35 ? 1 : 0) : G.far,
     stop = d.brake > 0.08 || (wreck && c.ctl.brake > 0.3) ? 1 : 0;

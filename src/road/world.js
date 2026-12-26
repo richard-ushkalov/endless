@@ -15,6 +15,7 @@ import { pass } from './parts/pass.js';
 import { field } from './parts/field.js';
 import { span } from './parts/span.js';
 import { fork } from './parts/fork.js';
+import { lot } from './parts/lot.js';
 
 const F = v => ({ value: v });
 
@@ -29,13 +30,13 @@ export class World {
     this.shops = shared.tShop.value;
     paint(this.shops, tex.ad.mean);
     const sh = { ...shared, uBase: this.base };
-    const prop = (defines, clip = 0, live = 1) =>
+    const prop = (defines, clip = 0, live = 1, sign = tex.sign) =>
       new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
         uniforms: {
           ...sh,
-          tSign: F(tex.sign),
-          tNeon: F(tex.neon),
+          tSign: F(sign),
+          tNeon: F(sign === tex.sign ? tex.neon : sign),
           tAd: F(tex.ad.tex),
           tPlate: F(tex.plate),
           uClipTun: F(clip),
@@ -53,8 +54,12 @@ export class World {
     this.mInst = prop({ INST: 1 }); // расставленные предметы
     this.mObj = prop({ OBJ: 1 }); // предмет со своей матрицей
     this.mOff = prop({ OBJ: 1 }, 0, 0); // он же с погашенными маячками
+    this.mCafe = prop({ INST: 1 }, 0, 1, tex.cafe); // предметы стартовой площадки: у неё свои вывески
+    this.mBoard = prop({ INST: 1 }, 0, 1, tex.board);
     this.heaven(shared);
     this.sheet(sh);
+    this.yard = this.apron(sh);
+    lot(this);
     land(this, sh);
     highway(this);
     tunnel(this);
@@ -129,6 +134,38 @@ export class World {
       1,
     );
   }
+  /** Асфальт площадки у дороги: заправки или стартовой. Рядом всегда не больше одной */
+  apron(sh) {
+    const g = new THREE.BufferGeometry(),
+      at = [],
+      idx = [],
+      nx = 8,
+      nz = 44;
+    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) at.push(i / nx, 0, j / nz);
+    for (let j = 0; j < nz; j++)
+      for (let i = 0; i < nx; i++) {
+        const a = j * (nx + 1) + i,
+          b = a + nx + 1;
+        idx.push(a, a + 1, b, a + 1, b + 1, b);
+      }
+    g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+    g.setIndex(idx);
+    const m = this.add(
+      g,
+      new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3,
+        uniforms: { ...sh, ...this.road, uYard: F(new THREE.Vector4()) },
+        vertexShader: roadVS,
+        fragmentShader: roadFS,
+        defines: { YARD: 1 },
+        side: THREE.DoubleSide,
+      }),
+      11,
+      1,
+    );
+    m.visible = false;
+    return m;
+  }
   /**
    * Набор одинаковых предметов: fn(дорога, номер, который из per) отвечает, стоит ли он и где —
    * [x, y, s, фаза, ширина, высота, случайное, режим]. x — от оси главной дороги; если он взят от края полотна,
@@ -169,10 +206,10 @@ export class World {
     ).userData.thing = 1;
   }
   /** Обстановка вне города: b — из чего собрана, per — сколько таких помещается на 32 м */
-  decor(kind, b, per, ahead, behind = 40) {
+  decor(kind, b, per, ahead, behind = 40, mat = this.mInst) {
     return this.pool(
       b.geo(),
-      this.mInst,
+      mat,
       32,
       ahead,
       behind,
@@ -252,6 +289,9 @@ export class World {
       P.m.geometry.instanceCount = 2;
       P.a.needsUpdate = P.b.needsUpdate = true;
     }
+    const y = track.yard(s + 380, 700);
+    this.yard.visible = !!y;
+    if (y) this.yard.material.uniforms.uYard.value.set(y.gas ? 0 : 1, y.s0 - s, y.s1 - s, s);
     this.crossings(track, s);
   }
   /** Перекрёстки и витрины ближайшего проспекта */

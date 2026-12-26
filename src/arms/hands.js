@@ -1,9 +1,10 @@
-// Руки водителя: держат руль, перехватывают его в крутых поворотах, правая уходит к рычагу и к ручнику.
+// Руки водителя: держат руль, перехватывают его в крутых поворотах, правая уходит к рычагу, к ручнику
+// и к кнопке запуска.
 // Мир рук: ноль по x — ось руля, для левой руки x отражён, поэтому обе решаются как правая.
 import { Matrix4, Quaternion, Vector3, Vector4 } from 'three';
 import { clamp, damp, lerp, noise1, sat, smooth } from '../rng.js';
-import { Rig, HAND, IX, LT, TH } from './rig.js';
-import { OPEN, barSdf, close, knobSdf, press, rimSdf } from './grasp.js';
+import { Rig, HAND, IX, LT, MD, RG, TH } from './rig.js';
+import { OPEN, barSdf, close, knobSdf, pose, press, rimSdf } from './grasp.js';
 import { Loose } from './loose.js';
 import { Walls } from './walls.js';
 
@@ -23,6 +24,8 @@ export const GRIP = {
   knob: [0.006, 0.066, -0.04],
   bar: [0.004, 0.072, -0.034],
 };
+/** Кнопка запуска на торпедо справа от руля: середина и куда смотрит */
+export const BUTTON = { at: [-0.147, 0.826, -0.4735], n: [0.1, 0.0, 0.995] };
 export const LEVER = { fore: 0.128, side: 0.114, pull: 0.42 }; // на сколько радиан ходят рычаг и ручник
 
 const P = V(),
@@ -118,6 +121,45 @@ export class Hands {
       this.barRel = this.barMat(0, new Matrix4()).invert().multiply(H);
       this.barAng = close(r, H, sdf, { from: thumb([4, 16, 6, 6]) });
     }
+    this.press = this.finger(new Matrix4());
+  }
+  /** Кисть с вытянутым указательным: его кончик ровно на кнопке, k — насколько он ещё не дошёл до неё */
+  finger(H) {
+    const r = this.arms[0].rig;
+    this.pushAng = pose({
+      [TH]: [14, 6],
+      [TH + 1]: [26, 0],
+      [TH + 2]: [34, 0],
+      [IX]: [16, 0],
+      [IX + 1]: [14, 0],
+      [IX + 2]: [8, 0],
+      [MD]: [54, 0],
+      [MD + 1]: [74, 0],
+      [MD + 2]: [40, 0],
+      [RG]: [60, 0],
+      [RG + 1]: [80, 0],
+      [RG + 2]: [42, 0],
+      [LT]: [62, 0],
+      [LT + 1]: [80, 0],
+      [LT + 2]: [42, 0],
+    });
+    H.copy(
+      this.aim(
+        V(-0.36, 0.2, -0.9),
+        V(0.26, 0.93, 0.18),
+        V(BUTTON.at[0] - this.x0, BUTTON.at[1], BUTTON.at[2]),
+        [-0.02, 0.16, 0],
+      ),
+    );
+    r.angle.set(this.pushAng);
+    r.world[HAND].copy(H);
+    r.fingers(H);
+    // подогнать по кончику ногтевой фаланги
+    a1.set(0, r.meta.link[IX + 2][0], 0).applyMatrix4(r.world[IX + 2]);
+    H.elements[12] += BUTTON.at[0] - this.x0 - a1.x;
+    H.elements[13] += BUTTON.at[1] - a1.y;
+    H.elements[14] += BUTTON.at[2] + 0.004 - a1.z;
+    return H;
   }
   reset() {
     for (const a of this.arms) {
@@ -220,7 +262,7 @@ export class Hands {
     return new Matrix4().makeBasis(X, Y, Z).setPosition(P);
   }
 
-  /** o: wheel — угол руля вправо, hand — 0 на руле, 1 на рычаге, lever — рычаг в кулисе, hb — ручник, head, wreck, bag, jolt */
+  /** o: wheel — угол руля вправо, hand — 0 на руле, 1 на рычаге, lever — рычаг в кулисе, hb — ручник, push — кнопка запуска, head, wreck, bag, jolt */
   step(dt, o) {
     this.t += dt;
     const dw = o.wheel - this.wheel;
@@ -268,7 +310,8 @@ export class Hands {
       other = this.arms[a.side > 0 ? 1 : 0],
       reach = a.side > 0 ? ease(sat(o.hand)) : 0,
       pull = a.side > 0 ? ease(this.hb) : 0,
-      busy = Math.max(reach, pull);
+      push = a.side > 0 ? sat(o.push || 0) : 0,
+      busy = Math.max(reach, pull, push);
     let th = a.th + w;
     if (busy > 0.02) {
       a.away = true;
@@ -313,6 +356,7 @@ export class Hands {
     const N = a.ang;
     for (let i = 10; i < 44; i++) N[i] = lerp(OPEN[i], this.rimAng[i], grip);
     if (reach > 0) this.go(a, reach, this.knobMat(M).multiply(this.knobRel), this.knobAng);
+    if (push > 0) this.go(a, push, this.press, this.pushAng);
     if (pull > 0) this.go(a, pull, this.barMat(this.bar, new Matrix4()).multiply(this.barRel), this.barAng);
     for (let b = TH; b < 22; b++)
       N[b * 2] += 1.3 * noise1(this.t * 0.7 + b * 3.1, 61 + a.side) * (1 - 0.6 * Math.abs(busy - 0.5)); // живые пальцы не застывают

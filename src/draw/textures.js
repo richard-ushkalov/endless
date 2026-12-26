@@ -1,9 +1,8 @@
 // Всё нарисованное: номера, ливреи, указатели, щиты, деревья. Рисуем на canvas при старте.
 import * as THREE from 'three';
 import { Rng } from '../rng.js';
+import { DASH } from '../ui/font.js';
 
-const NARROW = '"PT Sans Narrow","Roboto Condensed","Arial Narrow",Arial,sans-serif',
-  DIN = '"DIN Alternate","PT Sans Narrow","Arial Narrow",Arial,sans-serif';
 export const cv = (w, h, opt) => {
   const c = document.createElement('canvas');
   c.width = w;
@@ -24,6 +23,51 @@ const fit = (g, s, w, px, font, wt = 700) => {
     px -= 2;
   } while (g.measureText(s).width > w && px > 8);
 };
+
+/** Номерной знак 256×64: буквы, регион и полоска под ним */
+function plate(g, x, y, text) {
+  g.fillStyle = '#e9e9e4';
+  g.fillRect(x, y, 256, 64);
+  g.strokeStyle = '#111';
+  g.lineWidth = 3;
+  g.strokeRect(x + 3, y + 3, 250, 58);
+  g.beginPath();
+  g.moveTo(x + 196, y + 3);
+  g.lineTo(x + 196, y + 61);
+  g.stroke();
+  g.fillStyle = '#0c0c0d';
+  g.textBaseline = 'middle';
+  g.textAlign = 'center';
+  g.save();
+  g.translate(x + 101, y + 34);
+  g.font = `700 46px ${DASH}`;
+  g.scale(Math.min(1.55, 172 / g.measureText(text).width), 1);
+  g.fillText(text, 0, 0);
+  g.restore();
+  g.save();
+  g.translate(x + 225, y + 27);
+  g.scale(1.5, 1);
+  g.font = `700 30px ${DASH}`;
+  g.fillText('00', 0, 0);
+  g.restore();
+  g.fillRect(x + 208, y + 48, 34, 5);
+}
+/** Последний номер в атласе — свой: на машине игрока написан номер трассы. Меняется кусочек, а не весь атлас */
+export const OWN = 15;
+export class OwnPlate {
+  constructor(renderer, atlas) {
+    [this.c, this.g] = cv(256, 64);
+    this.t = new THREE.CanvasTexture(this.c);
+    Object.assign(this, { renderer, atlas, at: new THREE.Vector2(1792, 1728), text: '' });
+  }
+  write(text) {
+    if (text === this.text) return;
+    this.text = text;
+    plate(this.g, 0, 0, text);
+    this.t.needsUpdate = true;
+    this.renderer.copyTextureToTexture(this.t, this.atlas, null, this.at);
+  }
+}
 
 // tDecal: ряды 0..5 — тенты фур, справа 16 номеров, сверху два маршрутных табло
 export function decalAtlas() {
@@ -47,10 +91,10 @@ export function decalAtlas() {
       g.fillStyle = fg;
       g.textAlign = 'left';
       g.textBaseline = 'middle';
-      fit(g, a, 1350, 190, NARROW);
+      fit(g, a, 1350, 190, DASH);
       g.fillText(a, 150, y + 118);
       if (b) {
-        g.font = `400 58px ${NARROW}`;
+        g.font = `400 58px ${DASH}`;
         g.fillText(b, 156, y + 218);
       }
       if (i === 0)
@@ -110,36 +154,13 @@ export function decalAtlas() {
     g.fillRect(0, y + 130, 2048, 126);
   });
   const L = 'АВЕКМНОРСТУХ'; // номера: несуществующий регион 00
-  for (let i = 0; i < 16; i++) {
-    const x = 1024 + (i % 4) * 256,
-      y = 2048 - 1536 - (Math.floor(i / 4) + 1) * 64;
-    g.fillStyle = '#e9e9e4';
-    g.fillRect(x, y, 256, 64);
-    g.strokeStyle = '#111';
-    g.lineWidth = 3;
-    g.strokeRect(x + 3, y + 3, 250, 58);
-    g.beginPath();
-    g.moveTo(x + 196, y + 3);
-    g.lineTo(x + 196, y + 61);
-    g.stroke();
-    g.fillStyle = '#0c0c0d';
-    g.textBaseline = 'middle';
-    g.textAlign = 'center';
-    g.save();
-    g.translate(x + 101, y + 34);
-    g.font = `700 46px ${DIN}`;
-    const pl = `${r.pick(L)}${r.int(10)}${r.int(10)}${r.int(10)}${r.pick(L)}${r.pick(L)}`;
-    g.scale(Math.min(1.55, 172 / g.measureText(pl).width), 1);
-    g.fillText(pl, 0, 0);
-    g.restore();
-    g.save();
-    g.translate(x + 225, y + 27);
-    g.scale(1.5, 1);
-    g.font = `700 30px ${DIN}`;
-    g.fillText('00', 0, 0);
-    g.restore();
-    g.fillRect(x + 208, y + 48, 34, 5);
-  }
+  for (let i = 0; i < 16; i++)
+    plate(
+      g,
+      1024 + (i % 4) * 256,
+      2048 - 1536 - (Math.floor(i / 4) + 1) * 64,
+      `${r.pick(L)}${r.int(10)}${r.int(10)}${r.int(10)}${r.pick(L)}${r.pick(L)}`,
+    );
   ['64  КЛУБ ШАШИСТОВ', 'Н34  СЕВЕРНЫЙ ЛЕС'].forEach((t, i) => {
     const y = i * 128;
     g.fillStyle = '#000';
@@ -147,7 +168,7 @@ export function decalAtlas() {
     g.fillStyle = '#fff';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    fit(g, t, 960, 104, NARROW);
+    fit(g, t, 960, 104, DASH);
     g.fillText(t, 512, y + 68);
     g.fillStyle = '#000';
     for (let k = 0; k < 1024; k += 6) g.fillRect(k, y, 2, 128);
@@ -157,14 +178,14 @@ export function decalAtlas() {
   g.textBaseline = 'middle';
   g.textAlign = 'center';
   g.fillStyle = '#fff';
-  fit(g, 'ПОЛИЦИЯ', 640, 112, NARROW);
+  fit(g, 'ПОЛИЦИЯ', 640, 112, DASH);
   g.fillText('ПОЛИЦИЯ', 340, 324);
-  fit(g, 'ДПС', 260, 112, NARROW);
+  fit(g, 'ДПС', 260, 112, DASH);
   g.fillText('ДПС', 860, 324);
   g.fillStyle = '#0c0c0d';
-  fit(g, 'ТАКСИ', 420, 118, NARROW);
+  fit(g, 'ТАКСИ', 420, 118, DASH);
   g.fillText('ТАКСИ', 256, 452);
-  fit(g, '64-64-64', 440, 96, NARROW);
+  fit(g, '64-64-64', 440, 96, DASH);
   g.fillText('64-64-64', 768, 452);
   // шильдики на корме
   g.fillStyle = '#fff';
@@ -189,7 +210,7 @@ export function decalAtlas() {
     if (!s) return;
     const x = 1024 + (i % 4) * 256 + 128,
       y = (i >> 2) * 64 + 34;
-    fit(g, s, 220, 46, DIN);
+    fit(g, s, 220, 46, DASH);
     g.save();
     g.translate(x, y);
     g.transform(1, 0, -0.12, 1, 0, 0);
@@ -244,11 +265,11 @@ export function signAtlas() {
       const yy = rows.length === 1 ? 170 : 105 + i * 130;
       arrow(82, yy, 0.95, a);
       g.textAlign = 'left';
-      fit(g, t, km ? 660 : 820, 112, NARROW);
+      fit(g, t, km ? 660 : 820, 112, DASH);
       g.fillText(t, 152, yy + 4);
       if (km) {
         g.textAlign = 'right';
-        g.font = `700 112px ${NARROW}`;
+        g.font = `700 112px ${DASH}`;
         g.fillText(km, 976, yy + 4);
       }
     });
@@ -277,9 +298,9 @@ export function signAtlas() {
     g.fillStyle = '#ff9d1e';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    fit(g, a, 960, 92, NARROW);
+    fit(g, a, 960, 92, DASH);
     g.fillText(a, 512, 56);
-    fit(g, b, 960, 92, NARROW);
+    fit(g, b, 960, 92, DASH);
     g.fillText(b, 512, 150);
     g.fillStyle = '#050505';
     for (let k = 0; k < 1024; k += 7) g.fillRect(k, 0, 2, 200);
@@ -293,18 +314,18 @@ export function signAtlas() {
       g.fillStyle = '#f0c419';
       g.fillRect(0, 0, 682, 340);
       g.fillStyle = '#141414';
-      fit(g, 'ШИНОМОНТАЖ', 620, 124, NARROW);
+      fit(g, 'ШИНОМОНТАЖ', 620, 124, DASH);
       g.fillText('ШИНОМОНТАЖ', 341, 110);
-      g.font = `700 150px ${NARROW}`;
+      g.font = `700 150px ${DASH}`;
       g.fillText('24 часа', 341, 246);
     },
     n => {
       g.fillStyle = '#0f1b2b';
       g.fillRect(0, 0, 682, 340);
       g.fillStyle = '#e9e2cf';
-      fit(g, 'КЛУБ ШАШИСТОВ', 620, 108, NARROW);
+      fit(g, 'КЛУБ ШАШИСТОВ', 620, 108, DASH);
       g.fillText('КЛУБ ШАШИСТОВ', 341, 96);
-      g.font = `400 56px ${NARROW}`;
+      g.font = `400 56px ${DASH}`;
       g.fillText('по четвергам, Дамская, 64', 341, 176);
       for (let k = 0; k < 9; k++) {
         g.fillStyle = k % 2 ? '#e9e2cf' : '#c23b22';
@@ -324,10 +345,10 @@ export function signAtlas() {
       g.fillStyle = '#b3201b';
       g.fillRect(0, 0, 682, 96);
       g.fillStyle = '#fff';
-      g.font = `700 72px ${NARROW}`;
+      g.font = `700 72px ${DASH}`;
       g.fillText('НЕ ГОНИ', 341, 52);
       g.fillStyle = '#1b2734';
-      g.font = `700 118px ${NARROW}`;
+      g.font = `700 118px ${DASH}`;
       g.fillText('Дома ждут', 341, 220);
     },
     n => {
@@ -339,28 +360,28 @@ export function signAtlas() {
       g.fillStyle = '#fff';
       for (let k = 0; k < 8; k++) g.fillRect(380 + k * 36, 330 - (90 + ((k * 53) % 130)), 28, 300);
       g.textAlign = 'left';
-      g.font = `700 92px ${NARROW}`;
+      g.font = `700 92px ${DASH}`;
       g.fillText('ЖК «Третий', 36, 84);
       g.fillText('ряд»', 36, 168);
-      g.font = `400 50px ${NARROW}`;
+      g.font = `400 50px ${DASH}`;
       g.fillText('окна на трассу', 36, 250);
     },
     n => {
       g.fillStyle = '#7d1410';
       g.fillRect(0, 0, 682, 340);
       g.fillStyle = '#ffd9a0';
-      g.font = `700 150px ${NARROW}`;
+      g.font = `700 150px ${DASH}`;
       g.fillText('ШАУРМА', 341, 120);
-      g.font = `400 72px ${NARROW}`;
+      g.font = `400 72px ${DASH}`;
       g.fillText('горячая до утра', 341, 246);
     },
     n => {
       g.fillStyle = '#0a5f5c';
       g.fillRect(0, 0, 682, 340);
       g.fillStyle = '#e6fffb';
-      g.font = `700 190px ${NARROW}`;
+      g.font = `700 190px ${DASH}`;
       g.fillText('МОЙКА', 341, 150);
-      g.font = `400 72px ${NARROW}`;
+      g.font = `400 72px ${DASH}`;
       g.fillText('съезд через 400 м', 341, 276);
     },
   ];
@@ -389,7 +410,7 @@ export function signAtlas() {
     g.fillStyle = '#111';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.font = `700 112px ${NARROW}`;
+    g.font = `700 112px ${DASH}`;
     g.fillText('110', 128, 134);
   });
   small('cam', 1, () => {
@@ -489,7 +510,7 @@ export function signAtlas() {
     g.fillStyle = '#101010';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.font = `700 124px ${NARROW}`;
+    g.font = `700 124px ${DASH}`;
     g.fillText('70', 128, 134);
   });
   small('nar', 5, () => {
@@ -515,7 +536,7 @@ export function signAtlas() {
   g.fillStyle = '#0b0b0c';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  fit(g, 'ТАКСИ', 244, 78, NARROW);
+  fit(g, 'ТАКСИ', 244, 78, DASH);
   g.strokeStyle = '#0b0b0c';
   g.lineWidth = 3;
   g.fillText('ТАКСИ', 128, 38);
@@ -531,7 +552,7 @@ export function signAtlas() {
   g.fillStyle = '#b3121d';
   g.textAlign = 'left';
   g.textBaseline = 'middle';
-  g.font = `700 64px ${NARROW}`;
+  g.font = `700 64px ${DASH}`;
   for (const x of [70, 582]) {
     g.fillText('ДАМКА', x + 74, 33);
     g.beginPath();
@@ -555,7 +576,7 @@ export function signAtlas() {
   g.fillRect(0, 105, 1024, 7);
   g.textBaseline = 'middle';
   g.textAlign = 'left';
-  fit(g, 'ДЕРЖИ ДИСТАНЦИЮ', 700, 92, NARROW);
+  fit(g, 'ДЕРЖИ ДИСТАНЦИЮ', 700, 92, DASH);
   g.fillText('ДЕРЖИ ДИСТАНЦИЮ', 44, 59);
   {
     const car = x => {
@@ -637,11 +658,11 @@ export function signAtlas() {
   ].forEach(([n, p], i) => {
     g.fillStyle = '#e9eceb';
     g.textAlign = 'left';
-    fit(g, n, 52, 38, NARROW);
+    fit(g, n, 52, 38, DASH);
     g.fillText(n, 10, 30 + i * 55);
     g.fillStyle = '#ff5a1e';
     g.textAlign = 'right';
-    g.font = `700 44px ${DIN}`;
+    g.font = `700 44px ${DASH}`;
     g.fillText(p, 172, 31 + i * 55);
   });
   g.restore();
@@ -653,7 +674,7 @@ export function signAtlas() {
   g.fillStyle = '#0c1512';
   g.fillRect(14, 48, 92, 58);
   g.fillStyle = '#8fe0b0';
-  g.font = `700 24px ${DIN}`;
+  g.font = `700 24px ${DASH}`;
   g.textAlign = 'center';
   g.fillText('32,10', 60, 66);
   g.fillText('0064', 60, 92);

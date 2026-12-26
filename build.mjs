@@ -59,10 +59,16 @@ const licenses = [
   ['three.js', 'node_modules/three/LICENSE'],
   ['Кисть руки: @webxr-input-profiles/assets', 'blender/hand/LICENSE.md'],
   ['Люди: MakeHuman', 'blender/human/LICENSE.md'],
+  ['Шрифты: Sofia Sans Condensed и JetBrains Mono', 'assets/fonts/LICENSE.md'],
 ].map(([name, file]) => `${name}\n${readFileSync(root + file, 'utf8').trim()}`);
+// шрифты едут внутри стилей: сеть игре не нужна
+const css = readFileSync(root + 'src/ui/style.css', 'utf8').replace(
+  /url\('(assets\/fonts\/[\w.]+)'\)/g,
+  (_, file) => `url(data:font/woff2;base64,${readFileSync(root + file).toString('base64')})`,
+);
 const html = readFileSync(root + 'src/ui/index.html', 'utf8')
   .replace('/*LICENSES*/', () => licenses.join('\n\n'))
-  .replace('/*CSS*/', () => readFileSync(root + 'src/ui/style.css', 'utf8'))
+  .replace('/*CSS*/', () => css)
   .replace('/*MANIFEST*/', () => JSON.stringify(manifest))
   .replace('/*PICTURES*/', () => JSON.stringify(pictures))
   .replace('/*MODELS*/', () => blob)

@@ -1,6 +1,7 @@
 // Шейдер полотна: асфальт шоссе, старая горная дорога, городская улица и грунтовка; разметка, износ, лужи,
 // тени и фары машин, мокрое отражение.
 import { VERT, STAND, FRAG } from '../../draw/glsl.js';
+import { BAY_L, BAY_W, LOT, ROWS } from '../lot.js';
 
 /** Сколько швов и выбоин рисуем сразу: ближние к камере */
 export const CRACKS = 8,
@@ -23,6 +24,14 @@ float anchor(float c,float x,vec4 W,vec4 K,float ox){
 uniform float uFace;
 float line(float z,float st){ return -z*uFace-mod(uRd.z,st); }
 `;
+const f = x => (Number.isInteger(x) ? x + '.' : String(x));
+/** Правый край стартовой площадки: то же, что rim() в lot.js */
+const RIM = `float rimAt(float s){ return ${f(LOT.wall)}+${f(LOT.right - LOT.wall)}*smoothstep(${f(LOT.in[0])},${f(LOT.in[1])},s)*(1.-smoothstep(${f(LOT.out[0])},${f(LOT.out[1])},s)); }`;
+/** Разметка машиномест: по прямоугольнику на ряд */
+const BAYS = ROWS.map(
+  r =>
+    `m=max(m,bays(${r.yaw ? `vec2(s-(${f(r.s)}),p.x-${f(r.x)})` : `vec2(p.x-${f(r.x)},s-(${f(r.s)}))`},${f(r.n)},aa));`,
+).join('\n  ');
 export const roadVS =
   VERT +
   STAND +
@@ -32,6 +41,21 @@ in vec4 col,aS;
 out vec3 vP;
 out vec2 vOpp; // встречное ли полотно; близость шпильки
 out vec4 vA,vB,vL,vE,vR,vQ;
+#ifdef YARD
+${RIM}
+uniform vec4 uYard; // стартовая ли это площадка; её начало и конец, метров от машины; на каком метре машина
+void main(){
+  float d=mix(uYard.y,uYard.z,position.z);
+  vec3 p=vec3(uYard.x>.5?mix(${LOT.left.toFixed(1)}-2.8,rimAt(d+uYard.w)+2.6,position.x):mix(14.2,47.,position.x),0.,-d);
+  vP=p;
+  vOpp=vec2(0.);
+  vA=rd(d,3);
+  vB=rd(d,4);
+  vL=rd(d,9);
+  vE=vR=vQ=vec4(0.);
+  gl_Position=stand(p);
+}
+#else
 void main(){
   float d=line(position.z,aS.z);
   vec4 W=rd(d,6),S=rd(d,8),K=rd(d,10),A=rd(d,3),E=rd(d,7);
@@ -49,7 +73,9 @@ void main(){
   vR=W;
   vQ=vec4(K.xyz,S.w);
   gl_Position=stand(p);
-}`;
+}
+#endif
+`;
 export const roadFS =
   FRAG +
   `const int CRACKS=${CRACKS},HOLES=${HOLES};` +
@@ -89,6 +115,18 @@ vec2 rings(vec2 q,float t){
   }
   return g;
 }
+#ifdef YARD
+uniform vec4 uYard;
+${RIM}
+// ряд машиномест: q — вдоль ряда от середины первого места и поперёк; у каждого места две боковые черты
+float bays(vec2 q,float n,float aa){
+  float k=q.x/${f(BAY_W)}+.5,i=clamp(floor(k+.5),0.,n);
+  return smoothstep(.055+aa,.055-aa,abs(k-i)*${f(BAY_W)})*smoothstep(${f(BAY_L / 2)}+aa,${f(BAY_L / 2)}-aa,abs(q.y));
+}
+float arrow(vec2 q){ // стрелка на асфальте, остриём вперёд
+  return max(step(abs(q.x),.075)*step(abs(q.y+.35),1.15),step(abs(q.x),(1.6-q.y)*.34)*step(.7,q.y)*step(q.y,1.6));
+}
+#endif
 void main(){
   vec4 A=vA;
   if(vP.x>11.4||vP.x<-29.2)A.w=0.;
@@ -98,6 +136,56 @@ void main(){
   v/=dist;
   farRow=1.-vL.x;
   float on=A.z,led=vB.x,tun=A.w;
+#ifdef YARD
+  const bool opp=false;
+  const int kd=0;
+  const float trk=0.,walk=0.;
+  const vec4 vE=vec4(0.),vR=vec4(0.); // рядов здесь нет
+  float u=0.,ud=0.,mark=0.,tar=0.,bump=1.,road=1.,pud=0.,rough=.9,wet=uWet;
+  vec2 q=vec2(p.x,s);
+  float X=p.x,aa=max(fwidth(p.x),.004),as=max(fwidth(p.z),.004);
+  vec4 nA=texture(tNoise,q/8.),nB=texture(tNoise,q/64.+vec2(.37+s/512.,.37)),nC=texture(tNoise,vec2(X,s*.125)/2.),
+    nD=texture(tNoise,q*1.);
+  float near=exp(-dist*.05),wear=smoothstep(.14,.44,nA.g*.7+nD.r*.35+nC.r*.12);
+  vec3 alb;
+  if(uYard.x>.5){
+    // стартовая площадка: старый асфальт кусками, полосы машиномест, пятна масла; s здесь — метры от начала трассы
+    s=D+uYard.w;
+    float a=.064+(nA.r-.5)*.026+(nD.a-.5)*.045*near+(nB.r-.5)*.026;
+    vec2 sl=(q+.35*(nB.rg-.5))/vec2(8.6,13.),ce=floor(sl),fe=abs(fract(sl)-.5);
+    a*=mix(.80,1.10,hash2(ce+7.));
+    float seam=smoothstep(.0045+aa*.12,.0,min((.5-fe.x),(.5-fe.y)*1.5));
+    tar=seam*step(.35,hash2(ce+3.))*.85;
+    a*=1.-.35*seam;
+    a*=1.-.5*smoothstep(.80,.93,nA.b)*near;
+    alb=vec3(a,a*.985,a*.96);
+    float m=0.;
+    ${BAYS}
+    // масло под моторами: пятно ближе к носу каждого места
+    vec2 k=vec2((p.x-${f(ROWS[0].x)})/${f(BAY_W)}+.5,s-(${f(ROWS[0].s)})),oc=vec2(fract(k.x)-.5,(k.y-1.25)*.34);
+    float oil=smoothstep(.17,.02,length(oc)+.22*(nA.r-.5))*step(-.5,k.x-.5)*step(k.x,${f(ROWS[0].n)});
+    alb*=1.-.62*oil*(.5+.5*nD.r);
+    m=max(m,max(arrow(vec2(p.x-22.,s+86.)),arrow(vec2(p.x-22.5,s+52.))));
+    mark=m*wear;
+    alb=mix(alb,vec3(.44,.43,.40),mark*.9);
+    // к бордюрам сбились листья и песок
+    float ed=min(p.x-${f(LOT.left)},rimAt(s)-p.x),lf=step(.74,texture(tNoise,q*2.3).r)*smoothstep(1.7,.1,ed+1.2*(nA.g-.5));
+    alb=mix(alb,vec3(.060,.052,.040)*(.5+nA.r),smoothstep(1.3,.0,ed+.8*(nA.g-.5))*.6);
+    alb=mix(alb,mix(vec3(.115,.045,.012),vec3(.13,.085,.02),nD.a),lf*near*.85);
+    road=smoothstep(rimAt(s)+aa,rimAt(s)-aa,p.x)*max(step(${f(LOT.left)},p.x),1.-step(${f(LOT.isle[0])},s)*step(s,${f(LOT.isle[1])}));
+    pud=smoothstep(.50,.70,nB.g*.80+(texture(tNoise,vec2(X/96.+.13,uS/409.6-p.z/409.6)).g-.5)*.62+(nA.g-.5)*.30-.07)*wet;
+  } else{
+    // заправка: бетонные плиты
+    vec4 g3=texture(tNoise,q/16.);
+    alb=vec3(.115,.112,.104)*(.62+.55*g3.g+.25*nD.r)*(1.
+      -.5*smoothstep(.012,.0,min(abs(fract(p.x/4.)-.5),abs(fract(s/4.)-.5))-.004));
+    pud=smoothstep(.50,.62,g3.g)*.8*wet;
+    road=1.;
+  }
+  s=uS-p.z;
+  alb*=mix(1.,.56,wet*(1.-mark*.5));
+  alb=mix(alb,vec3(.017,.017,.018),tar*(1.-pud));
+#else
   // поперёк рядов: 0 — левый край нулевого ряда. Встречное полотно — то же самое в зеркале
   bool opp=vOpp.x>.5;
   float lw=opp?3.6:vE.y,u=opp?vQ.w-1.4-p.x:p.x-vE.x,
@@ -269,7 +357,10 @@ void main(){
     alb=mix(alb,vec3(.017,.017,.018),tar*(1.-pud));
     mark*=1.-tar*.8;
   }
-  float soil=1.-road,walk=0.;
+  float walk=0.;
+#endif
+  float soil=1.-road;
+#ifndef YARD
   if(kd==2&&!opp){
     // тротуар: плитка, гранитный бордюр, заезды на перекрёстках
     float out_=max(a0-u,u-a1);
@@ -287,17 +378,7 @@ void main(){
     road=max(road,max(walk,smoothstep(6.8,6.2,abs(cz))));
     soil=1.-road;
   }
-  if(uGas.w>.5){
-    float gx=smoothstep(14.6,15.0,p.x)*smoothstep(41.,40.6,p.x)*smoothstep(27.,26.6,abs(p.z-uGas.y));
-    vec4 g3=texture(tNoise,q/16.);
-    vec3 cc=vec3(.115,.112,.104)*(.62+.55*g3.g+.25*nD.r)*(1.
-      -.5*smoothstep(.012,.0,min(abs(fract(p.x/4.)-.5),abs(fract(s/4.)-.5))-.004));
-    float cb=smoothstep(.16,.10,abs(p.x-14.9))*step(abs(p.z-uGas.y),27.);
-    alb=mix(alb,mix(cc*mix(1.,.6,wet),vec3(.34),cb),gx*soil);
-    pud=mix(pud,smoothstep(.50,.62,g3.g)*.8*wet,gx);
-    road=max(road,gx);
-    soil*=1.-gx;
-  }
+#endif
   if(soil>.01){
     vec4 g1=texture(tNoise,q/4.),g2=texture(tNoise,q/32.);
     vec3 gr=mix(vec3(.030,.034,.017),vec3(.055,.043,.027),g2.g)*(.45+.9*g1.g);
@@ -329,6 +410,16 @@ void main(){
     }
   }
   float ao=1.,wake=0.;
+#ifdef YARD
+  // фонари самой площадки: свет и тени машин от каждого
+  vec3 SP[6];
+  float ss[6];
+  mat3 fr=frameAt(D);
+  for(int i=0;i<6;i++){
+    SP[i]=normalize((uSpot[i].xyz-vW)*fr);
+    ss[i]=1.;
+  }
+#endif
   vec3 pool=vec3(0.);
   vec4 sh=vec4(1.);
   for(int i=0;i<uCarN;i++){
@@ -345,6 +436,15 @@ void main(){
         float h=b.w;
         sh[j]*=1.-.96*max(bx(dl+o*h*.34,a.zw,.07+h*.05),bx(dl+o*h*.86,a.zw*vec2(.84,.62),.10+h*.09));
       }
+#ifdef YARD
+      for(int j=0;j<6;j++){
+        if(j>=uSpotN||uSpotC[j].w<.5)continue; // тень даёт только фонарь на столбе
+        vec2 o=SP[j].xz/max(SP[j].y,.12);
+        o=vec2(o.x*cy+o.y*sy,-o.x*sy+o.y*cy);
+        float h=b.w;
+        ss[j]*=1.-.94*max(bx(dl+o*h*.34,a.zw,.07+h*.05),bx(dl+o*h*.86,a.zw*vec2(.84,.62),.10+h*.09));
+      }
+#endif
     }
     float f=-dl.y-a.w,bk=dl.y-a.w;
     if(f>0.&&f<38.)pool+=vec3(1.,.88,.68)*b.z*46.*exp(-sq(dl.x/(.27*f+.75)))/(f*f+16.)*smoothstep(.1,2.2,f);
@@ -379,7 +479,24 @@ void main(){
     q.d=vec3(0.);
     q.s=vec3(0.);
     vec3 nq=normalize(vec3((nD.r-.5)*.10+(nA.r-.5)*.05,1.,(nD.a-.5)*.09*near+(nC.r-.5)*.07)*vec3(mix(1.,.15,pud),1.,mix(1.,.15,pud)));
+#ifdef YARD
+    float a2=sq(sq(mix(.36,.12,pud)))+1e-4;
+    for(int i=0;i<6;i++){
+      if(i>=uSpotN)continue;
+      vec3 l=(uSpot[i].xyz-vW)*fr;
+      float r2=dot(l,l);
+      vec3 C=uSpotC[i].rgb/(r2+uSpot[i].w)*ss[i];
+      l*=inversesqrt(r2);
+      C*=mix(1.,smoothstep(.0,.8,l.y),uSpotC[i].w);
+      float nl=max(dot(nq,l),0.);
+      q.d+=C*(nl*.93+.07);
+      vec3 h=normalize(l+v);
+      float nh=max(dot(nq,h),0.),lh=max(dot(l,h),.05),z=nh*nh*(a2-1.)+1.;
+      q.s+=C*(nl*a2/(PI*z*z)*.25/(lh*lh));
+    }
+#else
     spots(vW,frameAt(D),nq,v,mix(.36,.12,pud),q);
+#endif
     c+=(alb*q.d/PI+q.s*.045*wet*road)*ao;
   }
   // мокрое отражение: плоское, растянутое по вертикали, как на настоящем асфальте

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { hash } from '../../rng.js';
 import { SIDE } from '../plan.js';
+import { LOT, isle, lotNear, rim } from '../lot.js';
 import { BANDS } from '../path.js';
 import { relief, sst, HILL } from '../strip.js';
 import { landVS, landFS } from '../shade/land.js';
@@ -50,7 +51,7 @@ export function houses(W, sh) {
       if (h(1) > d * (j < 2 ? 0.62 : 0.9) || t.tunnelAt(s) || t.tunnelAt(s + 40) || t.nearBridge(s, 62)) return null;
       const left = j % 2,
         near = j < 2;
-      const x = near ? 40 + h(2) * 38 : 95 + h(2) * 190;
+      const x = near ? 40 + h(2) * 38 + (!left && t.yard(s, 40) ? 38 : 0) : 95 + h(2) * 190;
       const slab = h(3) < 0.55;
       const H = HT[(h(4) * (near ? 4 : 8)) | 0];
       return [
@@ -135,11 +136,12 @@ export function forest(W, sh, tex) {
       if (hd > 58) return null;
       const d = Math.max(t.at(s, 'wood'), hd > -22 ? 0.72 : 0);
       if (h(1) > d * 1.05) return null;
-      if ((right && t.nearGas(s, 33)) || t.nearBridge(s, 8.5)) return null;
+      if (t.nearBridge(s, 8.5)) return null;
       const ox = t.val('OX', s),
         far = ox > t.val('BL', s) - 40 ? ox + 9.5 : t.val('BL', s) + 27.9;
       const x = 15.5 + row * (hd > -44 ? 8.5 : 5.2) + h(2) * 6,
         X = right ? x + t.val('BR', s) - 10.2 : far - x - 18.2; // 10,2 м — край обычного шоссе
+      if (right && t.inYard(X, s) > -2.5) return null;
       const gy = hd > -44 ? HILL(x - 11.4, hd) - 1.2 * sst(0, 9, x - 11.4) * (1 - sst(-44, -20, hd) * 0.75) - 0.35 : 0;
       return [X, gy > 0.2 ? gy : t.ground(X, s) - 0.25, s, o.i, o.w * z, o.h * z, h(6), h(5)];
     },
@@ -167,8 +169,16 @@ export function forest(W, sh, tex) {
         x = brim(t, side, s) + 0.35 + (h(2) * (o.h > 1.5 ? 4 : 2.6) + (o.h > 1.5 ? 1.0 : 0));
         if (x > t.room(side, s) - 0.4) return null;
       } else {
-        if (t.inTunnel(s) > -8 || (side > 0 && t.nearGas(s, 33)) || t.nearBridge(s, 7)) return null;
+        if (t.inTunnel(s) > -8 || t.nearBridge(s, 7)) return null;
         x = brim(t, side, s) + 0.5 + h(2) * 6 + (o.h > 1.5 ? 1.4 : 0);
+        if (side > 0 && t.inYard(x, s) > -0.4) {
+          // на островке у площадки растёт только трава, а за её дальним краем — что угодно
+          if (o.h > 1.2) return null;
+          if (isle(s)) x = LOT.back + 0.35 + h(2) * (LOT.left - LOT.back - 0.7);
+          else if (lotNear(s) && rim(s) > 16) x = rim(s) + 3 + h(2) * 4;
+          else return null;
+          if (t.inYard(x, s) > 6) return null;
+        }
         // слева за своей стеной сначала встречное полотно
         const ox = t.val('OX', s);
         if (side < 0 && ox > t.val('BL', s) - 40) x += t.val('BL', s) - ox + 19.8;

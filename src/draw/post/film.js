@@ -2,6 +2,37 @@
 // свет переводится в цвет экрана.
 import * as THREE from 'three';
 import { Pass, HASH, LUMA } from './pass.js';
+import { setting } from '../../game/settings.js';
+
+setting({
+  id: 'gfx.grain',
+  label: 'Зерно',
+  hint: 'Шум матрицы в тенях',
+  kind: 'pick',
+  options: [
+    [0, 'нет'],
+    [0.02, 'слабое'],
+    [0.045, 'сильное'],
+  ],
+  def: 0.02,
+  on: (v, { kit }) => {
+    kit.pipe.fin.u.uGrain.value = v;
+  },
+});
+setting({
+  id: 'gfx.optics',
+  label: 'Блики объектива',
+  hint: 'Ореолы, лучи и вуаль вокруг ярких ламп',
+  kind: 'range',
+  min: 0,
+  max: 150,
+  step: 10,
+  unit: '%',
+  def: 100,
+  on: (v, { kit }) => {
+    kit.pipe.gleam = v / 100;
+  },
+});
 
 const filmFS = /* glsl */ `
 uniform sampler2D t,tB,tL1,tL2,tW,tOpt,tExp,tOsd,tNoise;
@@ -39,12 +70,12 @@ vec4 lensDrop(vec2 q){
     float R=length(c);
     if(R<.74)continue;
     c+=c/R*pow(max(k-.55,0.)*2.2,2.)*.11-vec2(0.,.04*k);
-    float r=(.040+.150*b*b*b+.040*e)*smoothstep(0.,.015,k)*(1.-.35*k);
+    float r=(.075+.150*b*b+.050*e)*smoothstep(0.,.015,k)*(1.-.30*k);
     vec2 d=(q-c)*vec2(1.+.14*sin(e*30.),1.)/r;
     float l=length(d);
     l*=1.+.07*sin(atan(d.y,d.x)*3.+e*20.);
     if(l<1.){
-      float z=smoothstep(1.,.52,l)*smoothstep(1.,.84,k);
+      float z=smoothstep(1.,.18,l)*smoothstep(1.,.80,k); // капля в сантиметре от матрицы: края расплываются
       if(z>o.z)o=vec4(d,z,r);
     }
   }
@@ -73,12 +104,12 @@ void main(){
   if(uDrops>.01){
     vec4 D=lensDrop(q);
     if(D.z>0.){
+      // капля в сантиметре от матрицы: своей картинки в ней не видно, она размывает и чуть сдвигает то, что под ней
       float dl=length(D.xy);
-      vec2 du=fish(clamp(q-D.xy*(D.w+.62*(1.+.5*dl*dl)),-vec2(uAsp,1.)*.97,vec2(uAsp,1.)*.97),1.);
-      vec3 dc=mix(textureLod(tL2,du,0.).rgb,textureLod(tB,du,0.).rgb*.21,mix(.95,.60,smoothstep(.06,.20,D.w)))*(1.18
-        -.45*smoothstep(.72,1.,dl))+b*(.10+.22*smoothstep(.35,.85,dl)*max(-D.y,0.));
-      c=mix(c,dc,D.z*.86);
-      l2=mix(l2,dc,D.z*.86);
+      vec2 du=fish(q-D.xy*D.w*(.35+.55*dl*dl),1.);
+      vec3 dc=mix(textureLod(tL2,du,0.).rgb,textureLod(tB,du,0.).rgb*.21,.55)*1.08+b*.10*max(-D.y,0.);
+      c=mix(c,dc,D.z*.9);
+      l2=mix(l2,dc,D.z*.9);
     }
   }
   // стекло линз: узкое сияние, широкая вуаль вокруг яркого, лучи и отражения между линзами

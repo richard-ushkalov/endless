@@ -477,7 +477,7 @@ export class Police {
     return B.best;
   }
   hud(h) {
-    h.line = this.line?.text;
+    if (this.line) h.line = this.line.text;
     if (!this.on) return;
     h.chase = {
       level: this.level,

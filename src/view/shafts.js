@@ -7,8 +7,9 @@ export function shafts(G, all, out, rain, fog) {
     sc = G.car.s,
     tn = G.kit.track.tunNear(0);
   S.begin((0.1 + 0.34 * rain + 28 * fog) * (1 - 0.6 * tn), 0.9 * rain * (1 - tn));
-  if (out && !G.car.wreck)
-    beam(S, G.hero, G.hero.mesh.matrix.elements, 1, Math.max(G.flashT > 0 ? 1 : 0, G.far || 0), 17, false);
+  const own = G.car.wreck ? 0 : G.lamps, // с погашенными фарами и лучей нет
+    high = Math.max(G.flashT > 0 ? 1 : 0, G.far || 0);
+  if (out && own + high > 0.05) beam(S, G.hero, G.hero.mesh.matrix.elements, own, high, 17, false);
   for (const o of all) {
     const d = o.s - sc;
     if (d > 130 || d < -60 || (o.state === 'parked' && o !== G.tr.guard && !o.unit) || o.dim < 0.5) continue;
