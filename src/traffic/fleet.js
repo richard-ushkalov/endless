@@ -173,7 +173,7 @@ export class CarView {
     this.mesh.geometry = this.kit.models[this.type][DETAIL[this.lod]];
   }
   /** Детализация под размер на экране: ppm — сколько пикселей в метре машины. Мятая машина всегда полная, из-за
-   *  своего руля (cabin) видны только капот и крылья, а в зеркале (glance) картинка мелкая: там хватает средней */
+   *  своего руля (cabin) видны только капот и крылья, а в зеркале и в мокрой дороге (glance) картинка мелкая или рваная: там хватает средней */
   detail(ppm, cabin, glance) {
     const M = this.kit.models[this.type],
       m = ppm / Q.lod,

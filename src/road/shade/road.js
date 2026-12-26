@@ -437,8 +437,8 @@ void main(){
         sh[j]*=1.-.96*max(bx(dl+o*h*.34,a.zw,.07+h*.05),bx(dl+o*h*.86,a.zw*vec2(.84,.62),.10+h*.09));
       }
 #ifdef YARD
-      for(int j=0;j<6;j++){
-        if(j>=uSpotN||uSpotC[j].w<.5)continue; // тень даёт только фонарь на столбе
+      if(abs(dl.x)<a.z+7.&&abs(dl.y)<a.w+7.)for(int j=0;j<6;j++){
+        if(j>=uSpotN||uSpotC[j].w<.5||SP[j].y<.26)continue; // тень даёт только фонарь на столбе, и не из дальнего угла
         vec2 o=SP[j].xz/max(SP[j].y,.12);
         o=vec2(o.x*cy+o.y*sy,-o.x*sy+o.y*cy);
         float h=b.w;

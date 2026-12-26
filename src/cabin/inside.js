@@ -415,15 +415,17 @@ void main(){
     float r2=dot(l,l);
     l*=inversesqrt(r2);
     vec3 e=uLiveC[i]/(r2+uLive[i].w);
-    float w=inMask(vC,l);
-    if(w>0.){
-      if(!arm)w*=capSh(vC,l);
-      E+=e*w*max((dot(nc,l)+wrap)/(1.+wrap),0.);
-      vec3 h=normalize(l+vc);
-      float nh=max(dot(nc,h),0.),q=nh*nh*(a2-1.)+1.;
-      S+=e*w*max(dot(nc,l),0.)*(a2/(PI*q*q))*.25;
-    }
+    float nl=dot(nc,l);
+    vec3 wr=max((nl+wrap)/(1.+wrap),0.);
     E+=e*.022*ao; // остаток гуляет по обшивке
+    if(wr.r<=0.)continue; // отвёрнуто от света: окно можно не искать
+    float w=inMask(vC,l);
+    if(w<=0.)continue;
+    if(!arm)w*=capSh(vC,l);
+    E+=e*w*wr;
+    vec3 h=normalize(l+vc);
+    float nh=max(dot(nc,h),0.),q=nh*nh*(a2-1.)+1.;
+    S+=e*w*max(nl,0.)*(a2/(PI*q*q))*.25;
   }
   // мягкий свет окон посчитан в вершинах, здесь его подправляет только фактура
   vec3 P=vPc*uCabinAmbient*max((dot(nc,vPd)+wrap+.12)/(max(dot(normalize(vN*mat3(uCar)),vPd),0.)+.12),0.);

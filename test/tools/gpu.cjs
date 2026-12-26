@@ -2,13 +2,14 @@
 // каждого. Включённое и выключенное меряем вперемежку и берём быструю треть пачек: чужие программы на том же
 // компьютере только замедляют, и медиана от них плывёт. node test/tools/gpu.cjs [масштаб] [что,выключать]
 // AT=9900 — на каком метре трассы мерить, CAM=2 — какой камерой, HEAT=5 — с погоней такого уровня,
-// LEVEL=low — на каком уровне качества, W и H — размер кадра
+// LEVEL=low — на каком уровне качества, W и H — размер кадра, LOT=2 — на стоянке через столько секунд после начала
 const run = require('../run.cjs'),
   K = +(process.argv[2] || 1),
   AT = +(process.env.AT || 600),
   CAM = +(process.env.CAM || 0),
   HEAT = +(process.env.HEAT || 0),
   LEVEL = process.env.LEVEL || '',
+  LOT = +(process.env.LOT || 0),
   W = +(process.env.W || 1440),
   H = +(process.env.H || 810),
   LIST = process.argv[3]
@@ -18,7 +19,7 @@ const run = require('../run.cjs'),
       );
 run(async p => {
   const r = await p.evaluate(
-    async ([K, LIST, AT, CAM, HEAT, LEVEL, W, H]) => {
+    async ([K, LIST, AT, CAM, HEAT, LEVEL, W, H, LOT]) => {
       window.__manual = true;
       if (LEVEL) {
         __set.set('gfx.quality', LEVEL);
@@ -32,12 +33,18 @@ run(async p => {
         gl = kit.renderer.getContext(),
         off = new Set(),
         out = [];
-      G.reset(34034);
-      G.begin();
       const c = G.car;
       G.cam = CAM;
-      c.start(kit.track.laneX(2, AT), AT, 36 * kit.track.at(AT, 'PACE'));
-      G.tr.fill(c, true);
+      if (LOT) {
+        G.reset(34034, true);
+        G.state = 'menu';
+        G.start.go(G);
+      } else {
+        G.reset(34034);
+        G.begin();
+        c.start(kit.track.laneX(2, AT), AT, 36 * kit.track.at(AT, 'PACE'));
+        G.tr.fill(c, true);
+      }
       if (HEAT) {
         G.police.start(G, 'start');
         G.police.heat = [0, 0, 22, 55, 100, 165][HEAT];
@@ -45,12 +52,12 @@ run(async p => {
         c.god = true;
       }
       G.cut = true;
-      for (let i = 0; i < (HEAT ? 600 : 60); i++) {
+      for (let i = 0; i < (HEAT ? 600 : LOT ? LOT * 60 : 60); i++) {
         if (i > 60 && i < 540) {
           G.update(1 / 60, { steer: 0, thr: c.vS < 36 ? 0.7 : 0, brk: 0, hb: 0 });
           continue;
         }
-        G.update(1 / 60, { steer: 0, thr: 0.5, brk: 0, hb: 0 });
+        G.update(1 / 60, { steer: 0, thr: LOT ? 0 : 0.5, brk: 0, hb: 0 });
         __present(G, 1 / 60);
       }
       const M = P.motion || {}; // в прежних сборках части проходов нет
@@ -126,7 +133,7 @@ run(async p => {
       if (!LIST.length) for (let i = 0; i < 40; i++) all.push(time([]));
       return `весь кадр ${low(all).toFixed(1)} мс, масштаб ${K}\n` + out.join('\n');
     },
-    [K, LIST, AT, CAM, HEAT, LEVEL, W, H],
+    [K, LIST, AT, CAM, HEAT, LEVEL, W, H, LOT],
   );
   console.log(r);
 });

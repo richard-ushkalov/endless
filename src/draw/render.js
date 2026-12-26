@@ -325,7 +325,7 @@ export class Pipeline {
       for (const v of k.views)
         if (v.mesh.visible) {
           const m = v.mesh.matrixWorld.elements;
-          v.detail(k0 / Math.max(1, Math.hypot(m[12] - e[12], m[14] - e[14]) - v.L * 0.4), main, cheap);
+          v.detail(k0 / Math.max(1, Math.hypot(m[12] - e[12], m[14] - e[14]) - v.L * 0.4), main, cheap || mirror < 0);
         }
     }
     this.r.setRenderTarget(target);
