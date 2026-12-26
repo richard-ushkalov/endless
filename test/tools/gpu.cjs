@@ -8,7 +8,9 @@ const run = require('../run.cjs'),
   HEAT = +(process.env.HEAT || 0),
   LIST = process.argv[3]
     ? process.argv[3].split(',').filter(Boolean)
-    : ['street', 'refl', 'cabin', 'trim', 'arms', 'glass', 'mirror', 'side', 'halo', 'blur', 'bloom'];
+    : 'street,refl,cabin,trim,arms,glass,water,mirror,side,halo,vel,gather,inner,smear,streak,bloom,meter,opt,film'.split(
+        ',',
+      );
 run(async p => {
   const r = await p.evaluate(
     async ([K, LIST, AT, CAM, HEAT]) => {
@@ -42,13 +44,25 @@ run(async p => {
         G.update(1 / 60, { steer: 0, thr: 0.5, brk: 0, hb: 0 });
         __present(G, 1 / 60);
       }
+      const M = P.motion || {}; // в прежних сборках части проходов нет
       const names = new Map([
         [P.halo, 'halo'],
-        ...P.motion.passes().map(q => [q, 'blur']),
+        [M.vel, 'vel'],
+        [M.row, 'vel'],
+        [M.near, 'vel'],
+        [M.gather || P.blur, 'gather'],
+        [P.inner?.pass, 'inner'],
+        [P.smear, 'smear'],
         [P.down, 'bloom'],
         [P.up, 'bloom'],
         [P.strk, 'streak'],
+        [P.meter, 'meter'],
+        [P.expo, 'meter'],
+        [P.opt, 'opt'],
+        [P.fin, 'film'],
       ]);
+      const water = C.water?.draw.bind(C.water);
+      if (water) C.water.draw = r => off.has('water') || water(r);
       const pass = P.pass.bind(P),
         view = P.view.bind(P),
         draw = kit.renderer.render.bind(kit.renderer);

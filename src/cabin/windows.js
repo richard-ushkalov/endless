@@ -74,6 +74,21 @@ export function lampsInside(carInv, s, over, fork, deck, out) {
       if (SPOTS.some(q => through(q, l.set(p.x - q[0], p.y - q[1], p.z - q[2]).normalize())))
         out[n++].set(p.x, p.y, p.z, on);
     }
-  return n;
+  // дальняя лампа рядом с ближней ничего не добавляет, а считается столько же: слабых гасим плавно
+  let top = 0,
+    m = 0;
+  for (let i = 0; i < n; i++) top = Math.max(top, reach(out[i]));
+  for (let i = 0; i < n; i++) {
+    const w = out[i].w * ss(0.025, 0.07, reach(out[i]) / top);
+    if (w > 0) out[m++].copy(out[i]).setW(w);
+  }
+  return m;
+}
+/** Сколько света лампы доходит до торпедо */
+function reach(q) {
+  const y = q.y - 0.9,
+    r2 = q.x * q.x + y * y + (q.z + 0.6) ** 2,
+    dn = Math.max(0, y) / Math.sqrt(r2);
+  return (q.w * dn * (1.55 - 1.1 * dn)) / r2;
 }
 export const slots = () => Array.from({ length: MAX }, () => new Vector4());

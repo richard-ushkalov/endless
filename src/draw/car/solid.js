@@ -273,7 +273,7 @@ void solidPass(vec3 n,vec3 v,float dist,bool back){
   c+=gl*(.045+.55*fr)*shine;
   if(m.coat>.02&&own){
     float bh=max(dot(nb,normalize(bd+v)),0.);
-    c+=(hb+uFill*vec3(1.,.96,.88)*30./(dist*dist+14.))*m.coat*(.34*pow(bh,190.)+.05*pow(bh,24.));
+    c+=(hb+uFill*vec3(1.,.96,.88)*30./(dist*dist+14.))*m.coat*(.24*pow(bh,520.)+.03*pow(bh,40.)); // иначе вся корма впереди идущей белеет, и стопов не видно
   }
   if(uShot.w>.001&&m.coat>.02){
     float bh=max(dot(nb,normalize(sd+v)),0.);

@@ -399,8 +399,8 @@ void main(){
   float wv=waves(q,as),cut=mix(mix(.10,1.9,smoothstep(.34,.66,wv)),1.,.8*pud*(1.-wake)); // тёмные просветы и яркие гребни
   sl.y+=(wv-.5)*mix(.20,.02,pud)*(1.+wake);
   vec2 rg=vec2(0.);
-  if(uCheap<.5&&wet>.05&&dist<34.){
-    rg=rings(q,uTime)*sat(uAir.w*1.3)*smoothstep(34.,12.,dist)*(.25+.75*pud)*(1.-tun);
+  if(uCheap<.5&&wet>.05&&dist<24.){
+    rg=rings(q,uTime)*sat(uAir.w*1.3)*smoothstep(24.,10.,dist)*(.25+.75*pud)*(1.-tun);
     sl+=rg*.045;
   }
   if(uCheap<.5&&road>.01){

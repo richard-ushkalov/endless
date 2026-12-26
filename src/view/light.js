@@ -193,7 +193,7 @@ export function near(G, all, lit) {
     const o = k.spots.list[i];
     if (o.w > 0) I.put(o.x, o.y, o.z, o.r, o.g, o.b, o.size);
   }
-  I.end();
+  I.end(0.018 * lit);
 }
 
 /** Блики в зеркалах: пара фар у каждой машины сзади, вспышки маячка */

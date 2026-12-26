@@ -109,8 +109,9 @@ vec3 lampStreaks(vec3 p,vec3 v,vec3 n,float al,float on,float led){
   if(on<.01)return vec3(0.);
   float s=uS-p.z,a2=al*al,nv=max(dot(n,v),.004),k0=floor(s/LP),dir=v.z>=0.?1.:-1.,side=smoothstep(.88,.45,abs(v.z));
   vec3 c=vec3(0.); // при взгляде поперёк дороги нужен и фонарь за точкой, иначе блик обрезан посередине кадра
-  for(int j=-1;j<7;j++)for(int f=0;f<3;f++){
-    if((j<0&&side<.01)||(f==2&&farRow<.5))continue;
+  // дальше четвёртого фонаря на блик приходится меньше двух процентов света, третий ряд виден только вблизи
+  for(int j=-1;j<4;j++)for(int f=0;f<3;f++){
+    if((j<0&&side<.01)||(f==2&&(farRow<.5||j>1)))continue;
     float off=f==1?.5:0.,k=k0+(dir>0.?float(j)+(f==1?0.:1.):-float(j));
     if(f==1&&j==0&&(s-(k+.5)*LP)*dir>LP*.5)continue;
     float lz=uS-(k+off)*LP;

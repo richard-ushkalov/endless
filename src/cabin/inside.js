@@ -3,7 +3,7 @@ import { FRAG } from '../draw/glsl.js';
 import { LIVE, PANE } from './live.js';
 
 export const BONES = 22;
-const VARY = q => `${q} vec3 vC,vP,vN,vCl,vR,vTone; ${q} vec2 vUv; ${q} float vAo; flat ${q} int vMat,vPart;\n`;
+const VARY = q => `${q} vec3 vC,vP,vN,vCl,vR,vTone,vPc,vPd; ${q} vec2 vUv; ${q} float vAo; flat ${q} int vMat,vPart;\n`;
 
 /** Салон. Часть 1 крутится с рулём, 4 — рычаг передач, 5 — его чехол, 6 — ручник */
 export const inVS = /* glsl */ `
@@ -14,6 +14,7 @@ uniform mat4 uCar,uClInv,uObj,uLev;
 uniform float uSt,uIsObj,uHb;
 uniform vec3 uWc,uWa,uObjN,uHbAt;
 uniform vec2 uBoot;
+${PANE}
 ${VARY('out')}
 vec3 rot(vec3 v,vec3 k,float a){
   float c=cos(a),s=sin(a);
@@ -45,7 +46,8 @@ void main(){
     n=rot(n,vec3(1.,0.,0.),uHb);
   }
   vC=p;
-  vN=n;
+  vN=mat3(uCar)*n;
+  paneLight(p,normalize(n),vPc,vPd);
   vUv=uv;
   vAo=ids.z/255.;
   vec4 w=uCar*vec4(p,1.);
@@ -62,6 +64,7 @@ in float mat;
 uniform mat4 uCar;
 uniform vec4 uBone[${BONES * 3}];
 uniform vec2 uSide;
+${PANE}
 ${VARY('out')}
 void main(){
   ivec4 b=ivec4(si+.5)*3;
@@ -78,7 +81,8 @@ void main(){
   vCl=vec3(0.);
   vTone=tone.xyz;
   vC=p;
-  vN=n;
+  vN=mat3(uCar)*n;
+  paneLight(p,normalize(n),vPc,vPd);
   vUv=m==4&&uSide.x<0.?vec2(1.-uv.x,uv.y):uv;
   vAo=tone.w;
   vec4 w=uCar*vec4(p,1.);
@@ -122,32 +126,28 @@ float winMask(vec3 p,vec3 l){ // p,l в осях машины
 
 // руки и обод затеняют всё вокруг: капсулы кистей и предплечий и тор руля
 const SHADE = /* glsl */ `
-uniform vec4 uCapA[4],uCapB[4];
+uniform vec4 uCapA[4],uCapB[4]; // кисть и предплечье каждой руки
 uniform vec3 uWc,uWa;
 uniform float uRim;
+// циклов нет нарочно: с переменными границами видеокарта их не разворачивает, и салон считался вдвое дольше
+float ao1(vec3 p,vec3 n,vec4 A,vec4 B){
+  vec3 d=B.xyz-A.xyz,v=A.xyz-p;
+  v+=d*clamp(-dot(v,d)/dot(d,d),0.,1.);
+  float q=dot(v,v),R=A.w*A.w;
+  return 1.-B.w*min(R/q,1.)*max(dot(n,v)*inversesqrt(q)*.75+.25,0.)*smoothstep(R*30.,R*9.,q);
+}
 float capAo(vec3 p,vec3 n){
-  float o=1.;
-  for(int i=0;i<4;i++){
-    vec3 a=uCapA[i].xyz,d=uCapB[i].xyz-a,v=a-p;
-    v+=d*clamp(-dot(v,d)/dot(d,d),0.,1.);
-    float q=dot(v,v),r=uCapA[i].w;
-    if(q<r*r*30.)o*=1.-uCapB[i].w*min(r*r/q,1.)*max(dot(n,v)*inversesqrt(q)*.75+.25,0.)*smoothstep(r*r*30.,r*r*9.,q);
-  }
-  return o;
+  return ao1(p,n,uCapA[0],uCapB[0])*ao1(p,n,uCapA[1],uCapB[1])*ao1(p,n,uCapA[2],uCapB[2])*ao1(p,n,uCapA[3],uCapB[3]);
+}
+float sh1(vec3 p,vec3 l,vec4 A,vec4 B){
+  vec3 ba=B.xyz-A.xyz,oa=p-A.xyz;
+  float bd=dot(ba,l),bb=dot(ba,ba),oad=dot(oa,l),oab=dot(oa,ba),th=clamp((oab-oad*bd)/max(bb-bd*bd,1e-6),0.,1.);
+  vec3 q=oa-ba*th;
+  float t=-dot(q,l),d=length(q+l*t)-A.w*.92;
+  return t<.012?1.:mix(1.-B.w,1.,smoothstep(-.006-.05*t,.006+.05*t,d));
 }
 float capSh(vec3 p,vec3 l){
-  float s=1.;
-  for(int i=0;i<4;i++){
-    vec3 a=uCapA[i].xyz,ba=uCapB[i].xyz-a,oa=p-a;
-    float r=uCapA[i].w,bd=dot(ba,l),bb=dot(ba,ba),oad=dot(oa,l),oab=dot(oa,ba),
-      th=clamp((oab-oad*bd)/max(bb-bd*bd,1e-6),0.,1.);
-    vec3 q=oa-ba*th;
-    float t=-dot(q,l);
-    if(t<.012)continue;
-    float d=length(q+l*t)-r*.92;
-    s*=mix(1.-uCapB[i].w,1.,smoothstep(-.006-.05*t,.006+.05*t,d));
-  }
-  return s;
+  return sh1(p,l,uCapA[0],uCapB[0])*sh1(p,l,uCapA[1],uCapB[1])*sh1(p,l,uCapA[2],uCapB[2])*sh1(p,l,uCapA[3],uCapB[3]);
 }
 float rimAo(vec3 p,vec3 n){
   vec3 q=p-uWc;
@@ -188,8 +188,8 @@ float inMask(vec3 p,vec3 l){
   return max(m,winMask(p,l));
 }
 ${VARY('in')}
-uniform mat4 uCarInv;
-uniform sampler2D tScene,tMirror,tFace,tLcd,tRadio,tMirL;
+uniform mat4 uCar,uCarInv;
+uniform sampler2D tScene,tMirror,tFace,tLcd,tRadio;
 uniform vec4 uGauge,uClock;
 uniform vec2 uLensK; // из направления взгляда в место на экране
 uniform float uCabinAmbient;
@@ -201,7 +201,6 @@ uniform vec4 uLs[6];
 uniform int uLn;
 uniform vec3 uUpC; // фонари, которые светят в окна, и верх мира — в осях машины
 uniform float uFold;
-${PANE}
 vec3 bump(vec3 n,float h){
   vec3 X=dFdx(vP),Y=dFdy(vP),R1=cross(Y,n),R2=cross(n,X);
   float D=dot(X,R1);
@@ -421,7 +420,8 @@ void main(){
     }
     E+=e*.022*ao; // остаток гуляет по обшивке
   }
-  vec3 P=paneLight(vC,nc,wrap)*uCabinAmbient;
+  // мягкий свет окон посчитан в вершинах, здесь его подправляет только фактура
+  vec3 P=vPc*uCabinAmbient*max((dot(nc,vPd)+wrap+.12)/(max(dot(normalize(vN*mat3(uCar)),vPd),0.)+.12),0.);
   E+=P*ao;
   // подсветка приборов и магнитолы заливает руки и руль
   vec3 gp=vec3(-.37,.815,-.505),gl=gp-vC;

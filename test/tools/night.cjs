@@ -2,7 +2,7 @@
 // Кадры — PNG без надписей в моменты, которые выбрала сцена. Лента — все кадры по 30 в секунду, из них склеивается ролик.
 // Время — сколько считались все кадры сцены видеокартой и процессором; мерить, когда компьютер больше ничем не занят.
 // PAGE=../путь/к/сборке — снять другую сборку, W, H и K — размер кадра и масштаб сцены, SET='код' — что поменять перед
-// съёмкой: SET='kit.pipe.fin.u.uGrain.value=0'. JOBS — сколько страниц сразу.
+// съёмкой: SET='kit.pipe.fin.u.uGrain.value=0'. JOBS — сколько страниц сразу, FPS=30 — та же сцена вдвое реже.
 const fs = require('fs'),
   path = require('path'),
   { spawn } = require('child_process'),
@@ -45,6 +45,7 @@ function shoot(name) {
         H,
         +(process.env.K || 1),
         process.env.SET || '',
+        +(process.env.FPS || 60),
         await red(34034),
       ]);
       if (mode === 'время') return console.log(name.padEnd(8), await p.evaluate(() => __night.time()));
@@ -75,7 +76,7 @@ async function red(seed) {
 }
 
 /** Живёт в странице */
-function harness([src, W, H, K, set, red]) {
+function harness([src, W, H, K, set, fps, red]) {
   const G = __G,
     kit = __kit,
     c = G.car,
@@ -184,12 +185,12 @@ function harness([src, W, H, K, set, red]) {
   new Function('G', 'kit', 'c', 'T', set)(G, kit, c, T);
   let n = 0;
   const step = () => {
-    const t = n++ / 60;
+    const t = n++ / fps;
     Object.assign(inp, { steer: 0, thr: 0, brk: 0, hb: 0 });
     s.before?.(t, inp);
-    G.update(1 / 60, inp);
-    s.after?.(t + 1 / 60);
-    __present(G, 1 / 60);
+    G.update(1 / fps, inp);
+    s.after?.(t + 1 / fps);
+    __present(G, 1 / fps);
   };
   /** Экспозиция и яркости улицы до неё: по ним видно, что темно в самой сцене, а что затемнила камера */
   const light = () => {
@@ -214,14 +215,14 @@ function harness([src, W, H, K, set, red]) {
   };
   window.__night = {
     shot(t) {
-      while (n < Math.round(t * 60)) step();
+      while (n < Math.round(t * fps)) step();
       return canvas.toDataURL('image/png');
     },
     film(k) {
       const f = [];
-      while (f.length < k && n < s.len * 60) {
+      while (f.length < k && n < s.len * fps) {
         step();
-        if (n % 2 === 0) f.push(canvas.toDataURL('image/jpeg', 0.93));
+        if (n % (fps / 30) === 0) f.push(canvas.toDataURL('image/jpeg', 0.93));
       }
       return f;
     },
@@ -248,7 +249,7 @@ function harness([src, W, H, K, set, red]) {
           last = t;
         }
       };
-      while (n < s.len * 60) {
+      while (n < s.len * fps) {
         const a = performance.now();
         step();
         cpu.push(performance.now() - a);
