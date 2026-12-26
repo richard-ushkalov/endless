@@ -1,6 +1,7 @@
 // Что стоит вдоль серпантина, поля и моста: знаки, лампы, зеркала, автоматы, стога. Только места; из чего
 // это сделано — в parts/, чем светится — в view/roadside.js. Предмет: { kind, x, y, s, a — поворот, k — случайное, flip }.
 import { hash } from '../rng.js';
+import { FORK } from './fork.js';
 import { SIDE } from './plan.js';
 import { THING } from './things.js';
 
@@ -110,7 +111,34 @@ function bridge(road, q, put) {
   put({ kind: 'river', x: road.wallR(q.s0 - 30) + 1.6, y: 0, s: q.s0 - 30, a: -0.15, k: 0 });
 }
 
-const MAKE = { touge, field, bridge };
+/** Развилка: два щита над дорогой, дальше ещё два — каждый над своими рядами, потом остров и труба */
+function fork(road, q, put) {
+  const F = q.nose,
+    at = (kind, x, s, more) => put({ kind, x, y: 0, s, a: 0, k: 0, ...more });
+  for (const [far, frame, x0, x1] of [
+    [500, 'gantry', -1.95, 5.75],
+    [150, 'gantry2', 0, FORK.axis],
+  ]) {
+    const s = F - far;
+    at(frame, 0, s);
+    at('way0' + q.ways[0], x0, s);
+    at('way1' + q.ways[1], x1, s);
+  }
+  at('nose', FORK.gap, F - 3.4, { solid: [0.95, 1.05] });
+  if (road.cut?.s === F) return;
+  pipe(F, FORK.axis, put);
+  at('cap', FORK.axis, F + FORK.tube);
+}
+function ramp(road, q, put) {
+  pipe(q.nose, FORK.own, put);
+  put({ kind: 'portal', x: FORK.own, y: 0, s: q.nose + FORK.tube, a: Math.PI, k: 0 });
+}
+function pipe(s0, x, put) {
+  put({ kind: 'portal', x, y: 0, s: s0, a: 0, k: 0 });
+  for (let s = 0; s < FORK.tube; s += 20) put({ kind: 'tube', x, y: 0, s: s0 + s, a: 0, k: 0 });
+}
+
+const MAKE = { touge, field, bridge, fork, ramp };
 
 /** Предметы участка q, один раз на участок: их клетки по 32 м раздаёт road.decor() */
 export function decor(road, q) {

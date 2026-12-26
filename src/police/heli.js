@@ -220,6 +220,11 @@ export class Heli {
     this.yaw = this.roll = this.pitch = 0;
     this.q = 0;
   }
+  /** Игрок свернул на другую дорогу: ось сместилась на dx */
+  slide(dx) {
+    this.p.x += dx;
+    this.a.x += dx;
+  }
   /** Беглец в луче, или его видели только что */
   get sees() {
     return this.on && this.lost < 1.6;

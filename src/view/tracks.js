@@ -23,6 +23,12 @@ export class Tracks {
     for (const l of this.own) l.i = -1;
     this.cars = new WeakMap();
   }
+  /** Ось дороги сместилась: следы переезжают вместе с нами, у чужих машин начинаются заново */
+  slide(dx) {
+    this.m.slide(dx);
+    for (const l of this.own) l.x += dx;
+    this.cars = new WeakMap();
+  }
   draw(G, ds) {
     const sc = G.car.s,
       dry = 1 - G.rain * (1 - this.kit.track.tunNear(0)) * (1 - G.und);

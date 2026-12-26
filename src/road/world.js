@@ -14,6 +14,7 @@ import { city } from './parts/city.js';
 import { pass } from './parts/pass.js';
 import { field } from './parts/field.js';
 import { span } from './parts/span.js';
+import { fork } from './parts/fork.js';
 
 const F = v => ({ value: v });
 
@@ -61,6 +62,7 @@ export class World {
     pass(this);
     field(this, sh, tex);
     span(this);
+    fork(this);
     houses(this, sh);
     forest(this, sh, tex);
   }
@@ -128,7 +130,8 @@ export class World {
   }
   /**
    * Набор одинаковых предметов: fn(дорога, номер, который из per) отвечает, стоит ли он и где —
-   * [x, y, s, фаза, ширина, высота, случайное, режим]
+   * [x, y, s, фаза, ширина, высота, случайное, режим]. x — от оси главной дороги; если он взят от края полотна,
+   * который и сам сдвигается вместе с осью, набор помечают near()
    */
   pool(geo, mat, spacing, ahead, behind, fn, layer = 0, per = 1) {
     const n = (Math.ceil((ahead + behind) / spacing) + 2) * per,
@@ -141,6 +144,10 @@ export class World {
     const m = this.add(geo, mat, 2, layer);
     this.pools.push({ m, a, b, spacing, ahead, behind, fn, per, k0: NaN });
     return m;
+  }
+  /** Предметы стоят у края полотна: сдвиг оси за развилкой их x уже учёл */
+  near(m) {
+    m.userData.near = true;
   }
   /** Мелочь, которую можно сбить: b — из чего собрана, per — сколько таких помещается на 32 м */
   things(kind, b, per, ahead, behind = 24) {
@@ -222,7 +229,7 @@ export class World {
         for (let j = 0; j < p.per; j++) {
           const v = p.fn(track, k, j);
           if (!v || n * 4 >= A.length) continue;
-          A[n * 4] = v[0];
+          A[n * 4] = v[0] + (p.m.userData.near ? 0 : track.seam(v[2]));
           A[n * 4 + 1] = v[1];
           A[n * 4 + 2] = v[2] - base;
           A[n * 4 + 3] = v[3];

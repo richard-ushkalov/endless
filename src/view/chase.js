@@ -2,6 +2,7 @@
 // куда смотрела, и догоняет. Сдаёшь назад — она обходит машину и смотрит, куда едешь.
 import * as THREE from 'three';
 import { clamp, damp, noise1, sat, smooth, TAU } from '../rng.js';
+import { FORK } from '../road/fork.js';
 import { SIDE } from '../road/plan.js';
 
 /** Привязь: [до машины, высота, куда целится над дорогой], метры */
@@ -16,11 +17,11 @@ const wrap = x => x - TAU * Math.round(x / TAU);
 export function squeeze(T, eye) {
   T.locate(eye, a);
   const s = T.s - a.z,
-    tn = T.tunnelAt(s) > 0.5,
+    tn = T.tunnelAt(s) > 0.5 || T.inPipe(a.x, s),
     l = T.int('TL', s),
     r = T.int('TR', s),
-    lo = tn || l === SIDE.CLIFF || (l === SIDE.MEDIAN && a.y < 1.2) ? T.wallL(s) + 0.3 : -1e3,
-    hi = tn || r === SIDE.CLIFF ? T.wallR(s) - 0.15 : 1e3,
+    lo = tn || l === SIDE.CLIFF || (l === SIDE.MEDIAN && a.y < 1.2) ? T.wallL(s, a.x) + 0.3 : -1e3,
+    hi = tn || r === SIDE.CLIFF || (T.isle(s) && a.x < FORK.gap) ? T.wallR(s, a.x) - 0.15 : 1e3,
     x = clamp(a.x, lo, hi),
     y = tn ? Math.min(a.y, 5.1) : Math.max(a.y, 0.4);
   if (x !== a.x || y !== a.y) T.place(x, y, -a.z, eye);

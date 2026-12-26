@@ -1,6 +1,8 @@
 // Как едет водитель в потоке: дистанция по модели IDM, поворотник, перестроение, сужения, крутые повороты.
-// Дорога ведёт счёт рядов сама: на серпантине один попутный и один встречный, в поле — одна колея.
+// Дорога ведёт счёт рядов сама: на серпантине один попутный и один встречный, в поле — одна колея, у развилки
+// справа открываются лишние, и кому съезжать, решают заранее.
 import { CYCLE, beat, main, phase } from '../road/signal.js';
+import { FORK } from '../road/fork.js';
 import { clamp, lerp, sat } from '../rng.js';
 
 export const KM = 1 / 3.6;
@@ -56,12 +58,29 @@ export class Flow {
     see(p, p.x, p.s, p.vS, spanS(p), spanX(p));
     return best;
   }
+  /** Развилка впереди: { d — метры до «носа», first — левый ряд съезда, turned — игрок на нём, а не на главной } */
+  fork(c) {
+    const T = this.road;
+    if (c.dir < 0) return null;
+    if (T.cut && c.s < T.cut.s) return { d: T.cut.s - c.s, first: 5 - FORK.slots, turned: true };
+    const q = T.forkNear(c.s, FORK.nose);
+    return q && T.cut?.s !== q.nose ? { d: q.nose - c.s, first: 5, turned: false } : null;
+  }
+  /** Уехал по той дороге, на которой игрока нет: дальше её скрывает холм */
+  lost({ x, s }) {
+    const T = this.road;
+    if (T.cut && s > T.cut.s && s < T.cut.s + FORK.tube) return x < FORK.own - FORK.half - 0.4;
+    const q = T.on(s);
+    return q.type === 'fork' && x > FORK.gap && s > q.nose + FORK.tube - 8;
+  }
   /** Сколько метров ряд L ещё открыт: дальше ремонт или сужение. Меньше нуля — уже внутри зоны ремонта */
   room(c, L) {
     const B = this.tr.block,
       road = this.road;
     let e = NONE;
     if (B && c.dir > 0 && L === B.lane && c.s < B.s1 + 12) e = B.s0 - c.s;
+    const Y = this.fork(c);
+    if (Y && (Y.turned ? L < Y.first - 1 : L >= Y.first)) return e; // другая дорога своих рядов не закрывает
     if (road.on(c.s).s1 - c.s > 620 && c.s - road.on(c.s).s0 > 420) return e;
     for (let d = 0; d < 250; d += 10) if (road.lane(L, c.s + d * c.dir) !== c.dir) return Math.min(e, d);
     return e;
@@ -123,7 +142,9 @@ export class Flow {
   }
   /** Ряд впереди закрыт: в какую сторону из него уходить */
   aside(c) {
-    const open = L => this.road.lane(L, c.s + 30 * c.dir) === c.dir;
+    const open = L => this.road.lane(L, c.s + 30 * c.dir) === c.dir,
+      Y = this.fork(c);
+    if (Y && c.lane === Y.first - 1) return c.exit > 0 ? 1 : -1; // этот ряд упирается в остров
     return !open(c.lane + 1) ? -1 : !open(c.lane - 1) ? 1 : c.lane < 2 ? 1 : -1;
   }
   /** С какой скоростью можно ехать сейчас, чтобы вписаться во все повороты впереди */
@@ -243,22 +264,41 @@ export class Flow {
       flee = c.fl > 0,
       gate = tr.gate,
       kept = gate && c.dir > 0 && c.s < gate.s && gate.s - c.s < 260 ? gate.lane : -1, // проход в заслоне не занимают
-      open = L => L !== kept && road.lane(L, c.s + 30 * c.dir) === c.dir;
+      Y = this.fork(c),
+      way = this.choose(c, Y), // куда ему у развилки
+      last = Y && (way > 0 ? Y.first : Y.first - 2), // крайний ряд его дороги
+      open = L =>
+        L !== kept &&
+        road.lane(L, c.s + 30 * c.dir) === c.dir &&
+        (!way || (way > 0 ? L >= Math.min(c.lane, last) : L <= Math.max(c.lane, last))),
+      cross = way && (way > 0 ? c.lane < last : c.lane > last); // пора уходить в ряды своей дороги
     let go = 0;
-    if (leave) go = this.aside(c);
+    if (cross) go = way;
+    else if (leave) go = this.aside(c);
     else if (flee) go = open(c.lane + 1) && r.next() < 0.72 ? 1 : -1;
     else if (stuck) go = open(c.lane - 1) && r.next() < 0.7 ? -1 : 1;
     else if (r.next() < 0.3 + tr.zeal) go = r.next() < 0.5 ? -1 : 1;
     const L = c.lane + go;
-    if (go && (!open(L) || (!leave && this.room(c, L) < (tr.block?.lane === L ? 560 : 300)))) go = 0;
-    c.next = flee || leave ? 0.4 : r.range(2.6, 8) * (1 - 0.4 * tr.zeal);
-    if (go && !(c.big && L < 2 && !leave) && (this.safe(c, L, p, flee || leave) || (leave && this.yield(c, L)))) {
+    if (go && (!open(L) || (!leave && !cross && this.room(c, L) < (tr.block?.lane === L ? 560 : 300)))) go = 0;
+    c.next = flee || leave || cross ? 0.4 : r.range(2.6, 8) * (1 - 0.4 * tr.zeal);
+    if (
+      go &&
+      !(c.big && L < 2 && !leave) &&
+      (this.safe(c, L, p, flee || leave || cross) || ((leave || cross) && this.yield(c, L)))
+    ) {
       c.tl = L;
       c.bl = go;
       c.blT = flee ? 0.35 : r.range(0.75, 1.3);
       c.next = r.range(4, 11);
       c.scan = 0;
     }
+  }
+  /** Кому на съезд, решено заранее: из левых рядов туда уже не успеть */
+  choose(c, Y) {
+    if (!Y) return (c.exit = 0);
+    if (c.exit) return c.exit;
+    const k = c.lane - Y.first;
+    return (c.exit = this.tr.r.next() < (k >= 0 ? 1 : k === -1 ? 0.5 : k === -2 ? 0.55 : k === -3 ? 0.12 : 0) ? 1 : -1);
   }
   /** Просим дорогу дальним светом или сигналом */
   ask(p, far = 70) {

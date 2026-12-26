@@ -544,7 +544,7 @@ export class Pipeline {
     this.r.setClearAlpha(1);
     this.r.render(k.scene, cam);
   }
-  // f: { eye:Vector3, quat, fov, car:Matrix4 (кузов), cabin:bool, vel:Vector3, omega:Vector3, tau, dt, time, hero:CarView, hideMain, hideMir }
+  // f: { eye:Vector3, quat, fov, near, car:Matrix4 (кузов), cabin:bool, vel:Vector3, omega:Vector3, tau, dt, time, hero:CarView, hideMain, hideMir }
   render(f) {
     const r = this.r,
       k = this.kit,
@@ -554,9 +554,12 @@ export class Pipeline {
     r.info.reset();
     const F = this.frame;
     W.road.tRefl.value = null;
+    // чем дальше ближняя граница, тем точнее глубина вдали: щит в полукилометре не мерцает своей обратной стороной
     for (const c of [this.cam, this.rcam, this.ccam]) {
-      if (c.fov !== f.fov) {
+      const near = c === this.ccam ? c.near : f.near;
+      if (c.fov !== f.fov || c.near !== near) {
         c.fov = f.fov;
+        c.near = near;
         c.updateProjectionMatrix();
       }
       c.position.copy(f.eye);

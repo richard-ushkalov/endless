@@ -223,6 +223,14 @@ export class Wreckage {
     this.items.push(o);
     return o;
   }
+  /** Ось дороги сместилась; что осталось на прежней, пропадает */
+  slide(dx, gone) {
+    this.items = this.items.filter(o => {
+      if (gone(o.b.p.x, -o.b.p.z)) return this.release(o);
+      o.b.p.x += dx;
+      return true;
+    });
+  }
   step(dt, on) {
     for (const o of this.items) {
       o.t += dt;

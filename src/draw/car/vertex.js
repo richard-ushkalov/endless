@@ -114,7 +114,7 @@ void main(){
   vec4 w=modelMatrix*vec4(p,1.);
   vP=w.xyz;
   vN=mat3(modelMatrix)*n;
-  vA=rd(-w.z,3);
+  vA=tubed(w.xyz,rd(-w.z,3));
   vB=rd(-w.z,4);
   {
     // начало координат uFr — место на дороге под машиной, дальше по его осям

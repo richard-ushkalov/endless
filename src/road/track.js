@@ -26,6 +26,11 @@ const HZ0 = [0.003, 0.0034, 0.0042],
   HZ1 = [0.0135, 0.0096, 0.0066],
   SOD = [1, 0.55, 0.205],
   LED = [0.74 * 0.92, 0.9 * 0.92, 0.92]; // те же цвета, что fogCol и lampCol в glsl.js
+/** Из чего состоит дорога: этим обмениваются ветви развилки */
+const STATE = [
+  ...['way', 'cut', 'from', 'xoff', 'route', 'sections', 'joints'],
+  ...['pages', 'last', 'memo', 'tunnels', 'dug'],
+];
 const near = (data, w, h, format) => {
   const t = new THREE.DataTexture(data, w, h, format, THREE.FloatType);
   t.minFilter = t.magFilter = THREE.NearestFilter;
@@ -49,6 +54,15 @@ export class Track extends Road {
     this.start(seed);
     this.first = null;
     this.back = BACK;
+  }
+  /** Свернуть: всё, что знает о дороге t, переходит сюда, а своё — туда. Кто держит ссылку на дорогу, замены не заметит */
+  swap(t) {
+    for (const k of STATE) [this[k], t[k]] = [t[k], this[k]];
+    this.first = this.r0 = null;
+  }
+  /** Вторая ветвь развилки q */
+  twin(q) {
+    return new Road(this.seed, this.only).branch(this, q);
   }
   /** Куда смотрит длинный конец окна: 1 — вперёд по дороге, −1 — назад */
   face(f) {

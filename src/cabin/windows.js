@@ -1,6 +1,7 @@
 // Какие фонари сейчас светят в окна машины. Считаем раз в кадр здесь: шейдеру достаются только нужные.
 import { Vector3, Vector4 } from 'three';
 import { lampOn } from '../draw/lamps.js';
+import { lampAt } from '../road/fork.js';
 import { LAMP_P } from '../road/plan.js';
 
 export const MAX = 6;
@@ -21,8 +22,7 @@ const SPOTS = [
   [0, 0.7, 1.05],
   [-0.37, 1.2, 0.3],
 ];
-const ROW = [-5.5, 8.7],
-  p = new Vector3(),
+const p = new Vector3(),
   l = new Vector3();
 const ss = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -61,15 +61,16 @@ function bridge(over, z, lz) {
   return ss(-0.18, 0.3, Math.max(Math.min(a, b) - 5.5, -Math.max(a, b) - 5.5));
 }
 /** out — массив Vector4: место лампы в осях машины и яркость. Возвращает, сколько их */
-export function lampsInside(carInv, s, over, out) {
+export function lampsInside(carInv, s, over, fork, deck, out) {
   let n = 0;
   for (let f = 0; f < 2; f++)
     for (let j = 0; j < 3; j++) {
       const k = Math.floor(s / LAMP_P - f * 0.5 + 0.35) + j,
         lz = s - (k + f * 0.5) * LAMP_P,
+        x = lampAt(f, -lz, fork, deck),
         on = lampOn(k, f) * bridge(over, 0, lz);
-      if (on < 0.01) continue;
-      p.set(ROW[f], 10.4, lz).applyMatrix4(carInv);
+      if (on < 0.01 || x === null) continue;
+      p.set(x, 10.4, lz).applyMatrix4(carInv);
       if (SPOTS.some(q => through(q, l.set(p.x - q[0], p.y - q[1], p.z - q[2]).normalize())))
         out[n++].set(p.x, p.y, p.z, on);
     }

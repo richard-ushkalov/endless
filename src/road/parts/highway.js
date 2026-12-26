@@ -1,4 +1,5 @@
 // Обстановка шоссе: фонари, отбойники, порталы с указателями, щиты, знаки, камеры, заправка, путепроводы, мачты.
+import { lampShift } from '../fork.js';
 import { LAMP_P, SIDE } from '../plan.js';
 import { hash, lerp } from '../../rng.js';
 import { SIGN } from '../../draw/textures.js';
@@ -50,7 +51,8 @@ export function highway(W) {
     .tube(V(11.3, -0.2, 0), V(11.3, 9.9, 0), 0.11, 0.075, G)
     .tube(V(11.3, 9.85, 0), V(9.1, 10.45, 0), 0.05, 0.04, G, 6)
     .box(8.7, 10.46, 0, 0.74, 0.09, 0.26, G, { bottom: H });
-  lampB
+  const lampC = new Build(); // за встречным полотном
+  lampC
     .tube(V(-29.2, -0.2, 0), V(-29.2, 9.9, 0), 0.11, 0.075, G)
     .box(-26.8, 10.46, 0, 0.74, 0.09, 0.26, G, { bottom: H })
     .tube(V(-29.2, 9.85, 0), V(-27.1, 10.45, 0), 0.05, 0.04, G, 6);
@@ -63,29 +65,48 @@ export function highway(W) {
     130,
     (t, k) => free(t, k * LAMP_P) && t.on(k * LAMP_P).shape.opp && [0, 0, k * LAMP_P, 0, 1, 1, 0, 0],
   );
+  W.pool(lampB.geo(), W.mInst, LAMP_P, 840, 130, (t, k) => {
+    const s = (k + 0.5) * LAMP_P,
+      q = t.on(s);
+    if (!free(t, s) || (q.type !== 'hw' && q.type !== 'fork')) return null;
+    const x = q.type === 'fork' ? lampShift(s - q.nose) : 0;
+    return x !== null && [x, 0, s, 1, 1, 1, 0, 0];
+  });
   W.pool(
-    lampB.geo(),
+    lampC.geo(),
     W.mInst,
     LAMP_P,
     840,
     130,
-    (t, k) => free(t, (k + 0.5) * LAMP_P) && hw(t, (k + 0.5) * LAMP_P) && [0, 0, (k + 0.5) * LAMP_P, 1, 1, 1, 0, 0],
+    (t, k) =>
+      free(t, (k + 0.5) * LAMP_P) &&
+      (hw(t, (k + 0.5) * LAMP_P) || t.on((k + 0.5) * LAMP_P).type === 'fork') && [
+        0,
+        0,
+        (k + 0.5) * LAMP_P,
+        1,
+        1,
+        1,
+        0,
+        0,
+      ],
   );
   // стойки отбойника с катафотами
   const post = new Build()
     .box(0.22, 0.3, 0, 0.1, 0.82, 0.16, [0.36, 0.37, 0.38, 1])
     .box(0.06, 0.6, 0.0, 0.02, 0.06, 0.12, [1, 0.3, 0.05, 5]);
-  W.pool(post.geo(), W.mInst, 4, 330, 40, (t, k) => {
+  const nearby = (geo, ahead, fn) => W.near(W.pool(geo, W.mInst, 4, ahead, 40, fn));
+  nearby(post.geo(), 330, (t, k) => {
     const s = k * 4;
     return t.int('TR', s) === SIDE.RAIL && !t.tunnelAt(s) && [t.wallR(s), 0, s, 0, 1, 1, 0, 0];
   });
   const mid = new Build().box(-0.5, 0.8, 0, 0.03, 0.07, 0.1, [1, 0.85, 0.6, 5]);
-  W.pool(mid.geo(), W.mInst, 4, 330, 40, (t, k) => {
+  nearby(mid.geo(), 330, (t, k) => {
     const s = k * 4;
     return t.int('TL', s) === SIDE.MEDIAN && !t.tunnelAt(s) && [t.wallL(s), 0, s, 0, 1, 1, 0, 0];
   });
   const far = new Build().box(-18.85, 0.3, 0, 0.1, 0.82, 0.16, [0.36, 0.37, 0.38, 1]);
-  W.pool(far.geo(), W.mInst, 4, 250, 40, (t, k) => {
+  nearby(far.geo(), 250, (t, k) => {
     const s = k * 4;
     return t.int('TL', s) === SIDE.MEDIAN && !t.tunnelAt(s) && [t.val('OX', s), 0, s, 0, 1, 1, 0, 0];
   });

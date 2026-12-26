@@ -31,7 +31,7 @@ void main(){
     dk=step(iR.x,.26)*step(p.y,6.25)*4.;
     p.z=uOver.x+(iR.y>.5?5.62:-5.62);
   }
-  vec4 A=rd(-p.z,3),Bb=rd(-p.z,4);
+  vec4 A=tubed(p,rd(-p.z,3)),Bb=rd(-p.z,4);
   vec3 a=p,b=p+uRel*(.55+.6*fract(iR.w*37.))*(1.+.35*max(uAmt-1.,0.));
   vec4 ca=screen(a),cb=screen(b); // дождь падает рядом с камерой и прямо, дорога ему не указ
   vec2 sa=ca.xy/max(ca.w,.05),sb=cb.xy/max(cb.w,.05),d=(sb-sa)*uRes;
@@ -53,11 +53,13 @@ void main(){
   for(int f=0;f<2;f++){
     float off=f==0?0.:.5,k=floor(s/LP-off+.5);
     for(int j=-1;j<=1;j++){
-      vec3 l=vec3(f==0?-5.5:8.7,10.4,uS-(k+float(j)+off)*LP)-p;
+      float lz=uS-(k+float(j)+off)*LP;
+      vec2 lx=lampX(f,lz);
+      vec3 l=vec3(lx.x,10.4,lz)-p;
       float r2=dot(l,l);
       l*=inversesqrt(r2);
       float ph=.35+2.6*pow(max(dot(-l,v),0.),6.);
-      E+=lampCol(Bb.x)*A.z*lampOn((k+float(j))*2.+float(f))*330.*l.y*.8/r2*ph;
+      E+=lampCol(Bb.x)*A.z*lampOn((k+float(j))*2.+float(f))*lx.y*330.*l.y*.8/r2*ph;
     }
   }
   E+=(beamE(p)+shotA(p)+spotA(p))*.7;
@@ -87,7 +89,7 @@ out float vG;
 void main(){
   vG=1.;
   vec3 p=iP.xyz,w=place(p);
-  vec4 A=rd(-p.z,3),Bb=rd(-p.z,4);
+  vec4 A=tubed(p,rd(-p.z,3)),Bb=rd(-p.z,4);
   vec4 c=toClip(p);
   vQ=position.xy;
   vC=iC;
@@ -131,10 +133,12 @@ void main(){
   for(int f=0;f<2;f++){
     float off=f==0?0.:.5,k=floor(s/LP-off+.5);
     for(int j=-1;j<=1;j++){
-      vec3 l=vec3(f==0?-5.5:8.7,10.4,uS-(k+float(j)+off)*LP)-p;
+      float lz=uS-(k+float(j)+off)*LP;
+      vec2 lx=lampX(f,lz);
+      vec3 l=vec3(lx.x,10.4,lz)-p;
       float r2=dot(l,l);
       l*=inversesqrt(r2);
-      E+=lampCol(Bb.x)*A.z*lampOn((k+float(j))*2.+float(f))*330.*l.y*.75/r2*(.45+1.6*pow(max(dot(-l,v),0.),4.));
+      E+=lampCol(Bb.x)*A.z*lampOn((k+float(j))*2.+float(f))*lx.y*330.*l.y*.75/r2*(.45+1.6*pow(max(dot(-l,v),0.),4.));
     }
   }
   vec3 be=(beamE(w)*(iK.x>3.5&&iK.x<5.5?.070:.42)+(shotA(p)+spotA(w))*.42)*smoothstep(.5,4.,length(w-uBeam.xyz));

@@ -1,6 +1,6 @@
 // Бот-шашист: смотрит, какая полоса дольше свободна, и ныряет туда. skill 0..1 — запас по безопасности, raw — без помощи водителя: сам гасит раскачку.
-// Ряды и повороты спрашивает у дороги, поэтому проезжает любой участок.
-window.__mkbot = (skill = 0.7, vmax = 58, raw = false) => {
+// Ряды и повороты спрашивает у дороги, поэтому проезжает любой участок. way — куда свернуть на развилках: '1' — направо.
+window.__mkbot = (skill = 0.7, vmax = 58, raw = false, way = '') => {
   let L = null,
     hold = 0,
     still = 0, // сколько секунд стоим
@@ -11,11 +11,19 @@ window.__mkbot = (skill = 0.7, vmax = 58, raw = false) => {
       T = G.kit.track,
       v = c.vS,
       at = c.s + Math.max(0, v) * 0.35,
-      X = [0, 1, 2, 3].map(i => T.laneX(i, at)),
-      one = T.lanes(at).length < 2, // ряд один: объезжаем по встречной или по полю
+      X = [0, 1, 2, 3, 4, 5, 6].map(i => T.laneX(i, at)),
+      my = T.lanes(at, c.x),
+      one = my.length < 2, // ряд один: объезжаем по встречной, по обочине или по полю
       wild = T.on(at).type === 'field',
-      open = i => T.lane(i, at) === 1 || (one && (wild ? i === 1 || i === 3 : T.lane(i, at) === -1));
+      hard = T.wallR(at, c.x) - 1.3, // дальше вправо уже отбойник
+      soft = one && !wild && hard - X[2] > 1.9,
+      Y = T.forkNear(c.s + 200, 190),
+      turn = Y && T.cut?.s !== Y.nose && way[Y.f] === '1',
+      open = i =>
+        (my.includes(i) && !(Y && T.cut?.s !== Y.nose && !turn && i > 3)) ||
+        (one && (wild ? i === 1 || i === 3 : T.lane(i, at) === -1 || (i === 3 && soft)));
     if (wild) ((X[1] = X[2] - 5.5), (X[3] = X[2] + 5.5));
+    else if (soft) X[3] = Math.min(X[2] + 3.3, hard);
     if (c.wreck) return;
     // упёрлись в аварию: отъехать и объехать
     still = Math.abs(v) < 1 ? still + 1 / 60 : 0;
@@ -48,6 +56,7 @@ window.__mkbot = (skill = 0.7, vmax = 58, raw = false) => {
       }
       for (let d = 0; d < 260 && !(one && i !== 2); d += 20)
         if (T.lane(i, c.s + d) !== 1) {
+          if (i > 4 && T.isle(c.s + d - 40)) break; // съезд продолжается, просто на другой дороге
           if (d < 20) return -1;
           stop(d);
           break;
@@ -81,10 +90,10 @@ window.__mkbot = (skill = 0.7, vmax = 58, raw = false) => {
     };
     if (hold <= 0) {
       let b = L,
-        bs = score(L) + 0.55;
+        bs = score(L) + 0.55 + (turn ? 7 * L : 0);
       for (const i of [cur - 1, cur + 1, cur])
         if (open(i)) {
-          const s = score(i) - Math.abs(i - cur) * 0.15 - (one && i !== 2 ? 2.5 : 0);
+          const s = score(i) - Math.abs(i - cur) * 0.15 - (one && i !== 2 ? 2.5 : 0) + (turn ? 7 * i : 0);
           if (s > bs) {
             bs = s;
             b = i;
@@ -100,6 +109,7 @@ window.__mkbot = (skill = 0.7, vmax = 58, raw = false) => {
     for (const d of [0, 6, 14, 26, 42, 64, 90])
       top = Math.min(top, Math.sqrt((3.4 + 2.2 * skill) / Math.max(1e-4, Math.abs(T.curv(c.s + d))) + 9 * d));
     if (wild) top = Math.min(top, 24);
+    if (turn && L < 5) top = Math.min(top, open(L + 1) && score(L + 1) < 0 ? v - 4 : 31); // не пускают — пропускаем
     const s = score(L),
       e = X[L] - c.x;
     // вбок не быстрее, чем успеем погасить к середине ряда на мокром

@@ -2,6 +2,7 @@
 // свет сзади в салоне и блики в зеркалах.
 import * as THREE from 'three';
 import { damp, lerp, sat } from '../rng.js';
+import { lampAt } from '../road/fork.js';
 import { LAMP_P } from '../road/plan.js';
 import { roadside } from './roadside.js';
 
@@ -21,13 +22,11 @@ export function lamps(G, ds, rain, all) {
     base = Math.floor(sc / LAMP_P);
   li.length = 0;
   for (let j = -1; j < 11; j++)
-    for (const [lx, off] of [
-      [-5.5, 0],
-      [8.7, 0.5],
-    ]) {
-      const d = (base + j + off) * LAMP_P - sc,
-        on = T.lampNear(d) * 300;
-      if (on < 1) continue;
+    for (let f = 0; f < 2; f++) {
+      const d = (base + j + f / 2) * LAMP_P - sc,
+        on = T.lampNear(d) * 300,
+        lx = lampAt(f, d, sh.uFork.value, sh.uDeck.value);
+      if (on < 1 || lx === null) continue;
       T.place(lx, 10.4, d, bd);
       const l = T.ledNear(d);
       li.push({

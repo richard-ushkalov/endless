@@ -22,9 +22,9 @@ const MIX = {
   touge: { sedan: 34, hatch: 26, suv: 18, old: 14, van: 8 },
   field: { old: 60, suv: 25, van: 15 },
 };
-MIX.bridge = MIX.hw;
+MIX.bridge = MIX.fork = MIX.ramp = MIX.hw;
 /** Насколько гуще или реже поток на участке: рядов меньше — машин меньше */
-const DENSE = { hw: 1, bridge: 1, avenue: 0.85, touge: 0.2, field: 0.07 };
+const DENSE = { hw: 1, fork: 1, bridge: 1, avenue: 0.85, ramp: 0.5, touge: 0.2, field: 0.07 };
 const still = {
   v: 0,
   a: 0,
@@ -137,6 +137,23 @@ export class Traffic {
     this.cross.reset();
     this.rows.reset();
   }
+  /** Ось дороги сместилась на dx метров, номера рядов — на n */
+  slide(c, dx, n) {
+    c.x += dx;
+    if (c.x0 !== undefined) c.x0 += dx;
+    if (c.body) c.body.p.x += dx;
+    if (c.lane < 9) {
+      c.lane += n;
+      c.tl += n;
+    }
+  }
+  /** Дорога другая: перекрёстки, стоянки и ремонт у неё свои */
+  settle() {
+    this.gate = this.block = null;
+    this.flow.reset();
+    this.cross.reset();
+    this.rows.reset();
+  }
   /** Настойчивость водителей: растёт с пройденным путём */
   get zeal() {
     return this.z || 0;
@@ -187,6 +204,7 @@ export class Traffic {
       brk: 0,
       mad: 0,
       hl: 0,
+      exit: 0, // у развилки: 1 — ему на съезд, −1 — прямо
       look: 0, // через сколько секунд снова посмотреть на повороты и на конец ряда
       scan: 0,
       vb: 99,
@@ -231,6 +249,7 @@ export class Traffic {
       if (c.state === 'off') continue;
       const d = (c.s - p.s) * F;
       if (c.state === 'onc' ? d < -150 || d > 640 : d < -110 || d > 620) this.hide(c);
+      else if (this.flow.lost(c)) this.hide(c);
       else if (!ASIDE[c.state] && c.dir > 0) live++;
     }
     const W = road.nextWork(p.s),

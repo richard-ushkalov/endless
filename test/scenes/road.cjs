@@ -200,4 +200,80 @@ module.exports = {
     const same = Math.abs(g.body.crush.worst - d0) < 0.01 && g.fit.open === open && g.fit.hide === (hide | ARMS);
     return [same && d0 > 0.1, text];
   },
+  fork: () => {
+    // обе дороги развилки: переезд на съезд не должен ничего сдвинуть, назад — тоже, а повтор обязан совпасть
+    const G = __G,
+      c = G.car,
+      T = G.kit.track,
+      V = c.p.constructor,
+      out = [];
+    let ok = true;
+    const go = (way, vmax = 45) => {
+      G.runs = 0;
+      G.reset(34034);
+      G.begin();
+      G.police.at = 1e9;
+      const F = T.forkNear(2000, 2000).nose;
+      c.start(5.4, F - 560, 30);
+      G.tr.fill(c, true);
+      const bot = __mkbot(0.7, vmax, false, way),
+        inp = { steer: 0, thr: 1, brk: 0, hb: 0 };
+      let i = 0;
+      for (; i < 60 * 45 && G.state === 'run' && c.s < F + 520; i++) {
+        bot(inp);
+        G.update(1 / 60, inp);
+      }
+      return [
+        T.way,
+        T.on(c.s).type,
+        i,
+        c.p.x,
+        c.p.z,
+        G.score,
+        c.dmg,
+        ...G.tr.cars.map(o => (o.state === 'off' ? 0 : o.s + o.x)),
+      ];
+    };
+    for (const way of ['1', '0']) {
+      const a = go(way),
+        b = go(way),
+        same = a.join() === b.join();
+      out.push(
+        `${way === '1' ? 'направо' : 'прямо'}: дорога «${a[0]}», ${a[1]}, кузов ${(100 - a[6]) | 0}%, повтор ${same ? 'совпал' : 'разошёлся'}`,
+      );
+      ok &&= same && a[0] === way && G.state === 'run';
+    }
+    // место в пространстве до и после обмена одно и то же
+    G.reset(34034);
+    G.begin();
+    const F = T.forkNear(2000, 2000).nose,
+      M = G.mods.find(m => m.turn),
+      spots = [];
+    for (const o of G.tr.cars) G.tr.hide(o);
+    G.tr.density = () => 0;
+    c.start(12.6, F + 13, 20);
+    T.update(c.s);
+    for (let d = -190; d < 250; d += 11) for (const x of [9.9, 14.4, 18.8]) spots.push([x, d]);
+    const at = dx => spots.map(([x, d]) => T.place(x + dx, 1, d, new V()));
+    const p = at(0),
+      s0 = c.s,
+      x0 = c.x;
+    M.plan(T.forkNear(F, 9));
+    M.twin.from = M.twin;
+    M.turn(G, M.twin, F, -1);
+    T.update(c.s);
+    const q = at(-10.8),
+      gap = Math.max(...p.map((v, i) => Math.hypot(v.x - x0 - q[i].x + c.x, v.y - q[i].y, v.z - q[i].z)));
+    out.push(
+      `обмен дорог: сдвиг мира ${(gap * 1000).toFixed(1)} мм, машины ${((c.x + 10.8 - x0) * 1000).toFixed(1)} мм`,
+    );
+    ok &&= gap < 0.004 && Math.abs(c.x + 10.8 - x0) < 1e-6 && c.s === s0;
+    // въехал в трубу и сдал назад — снова главная дорога
+    for (let i = 0; i < 60 * 12 && c.s > F - 40; i++) G.update(1 / 60, { steer: 0, thr: 0, brk: 1, hb: 0 });
+    out.push(
+      `задним ходом из трубы: дорога «${T.way}», ${T.on(F + 5).type}, x = ${c.x.toFixed(1)}, кузов ${(100 - c.dmg) | 0}%`,
+    );
+    ok &&= T.way === '' && T.on(F + 5).type === 'fork' && c.x > 9;
+    return [ok, out.join('\n')];
+  },
 };

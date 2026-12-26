@@ -64,7 +64,7 @@ void main(){
 #endif
   if(uClipTun>.5)p.z=clamp(p.z,-uTun.y,-uTun.x);
   vP=p;
-  vA=rd(-p.z,3);
+  vA=tubed(p,rd(-p.z,3));
   fA=vA;
   vB=rd(-p.z,4);
   gl_Position=stand(p);
@@ -110,6 +110,10 @@ void main(){
     float w1=min(length(q1),length(q2));
     glow=vec3(.62,.44,.235)*(abs(n.x)*.62*exp(-max(df,0.)/8.)*smoothstep(8.5,2.,vP.y)*step(-31.,vP.x)*step(vP.x,13.)
       +.16*exp(-w1/1.6)*step(abs(df),1.5));
+    if(uTube.w>.5){
+      float w2=length(vec2(max(abs(vP.x-uTube.x)-4.7,0.),max(vP.y-5.7,0.)));
+      glow+=vec3(.62,.44,.235)*.20*exp(-w2/1.6)*step(min(abs(vP.z+uTube.y),abs(vP.z+uTube.z)),1.5);
+    }
   }
   if(k==10){
     vec2 q=vec2(vP.x,s);

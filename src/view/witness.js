@@ -12,7 +12,7 @@ export function witness(G, dt, all) {
   const c = G.car,
     T = G.kit.track,
     sc = c.s,
-    lim = (x, s, a, b) => clamp(x, T.wallL(s) + a, T.wallR(s) - b), // от стены до стены
+    lim = (x, s, a, b) => clamp(x, T.wallL(s, c.x) + a, T.wallR(s, c.x) - b), // от стены до стены
     X = c.x,
     Y = c.p.y,
     va = Math.max(0, c.vS),
@@ -69,7 +69,7 @@ export function witness(G, dt, all) {
       [!right, -9],
     ]) {
       for (const y of [1.35, 3.4]) {
-        const x = sd ? Math.min(T.wallR(sc + d) - 0.65, 14) : Math.max(T.wallL(sc + d) + 0.4, -14);
+        const x = sd ? Math.min(T.wallR(sc + d, X) - 0.65, 20) : Math.max(T.wallL(sc + d, X) + 0.4, -14);
         let k = i * 0.14 + (y > 2 ? 0.9 : 0);
         for (const [t, g] of [
           [0, 2],

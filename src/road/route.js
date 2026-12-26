@@ -1,6 +1,7 @@
 // Маршрут: какие участки идут друг за другом и как на них вьётся дорога. Всё считается из номера трассы.
 import { Rng, hash, noise1, sat, smooth } from '../rng.js';
 import { BLOCK, MOOD, SHAPE } from './plan.js';
+import { FORK } from './fork.js';
 
 const PLAIN = ['led', 'half', 'forest', 'mist', 'city'];
 const SPECIAL = ['touge', 'avenue', 'bridge', 'field'];
@@ -57,10 +58,26 @@ function corners(seed) {
 /** Участок: кто он, где кончается, как вьётся и куда клонится */
 function build(type, mood, s0, seed, i) {
   const own = (hash(seed, 7001, i) * 1e9) | 0,
-    q = { type, mood, s0, i, seed: own, shape: SHAPE[type], amb: MOOD[mood] };
+    q = { type, mood, s0, i, seed: own, shape: SHAPE[type === 'fork' ? 'hw' : type], amb: MOOD[mood] };
   if (type === 'hw') {
     q.k = s => bend(s, seed) * smooth(150, 700, s);
     q.g = s => hill(s, seed) * smooth(100, 600, s);
+    return q;
+  }
+  if (type === 'fork') {
+    // у самой развилки дорога прямая и ровная: обе ветви должны совпасть
+    q.s1 = s0 + FORK.len;
+    q.nose = s0 + FORK.nose;
+    const end = q.s1,
+      calm = s => Math.max(1 - smooth(s0, s0 + 150, s), smooth(q.nose + FORK.tube + 20, end, s));
+    q.k = s => bend(s, seed) * calm(s);
+    q.g = s => hill(s, seed) * calm(s);
+    return q;
+  }
+  if (type === 'ramp') {
+    q.s1 = s0 + FORK.ramp;
+    q.nose = s0;
+    q.k = q.g = () => 0;
     return q;
   }
   if (type === 'touge') {
@@ -101,10 +118,12 @@ function build(type, mood, s0, seed, i) {
   return q;
 }
 
-/** Выдаёт участки по порядку. Между особенными всегда есть кусок шоссе, чтобы разогнаться */
-export function* route(seed, only = null) {
+/** Выдаёт участки по порядку. Между особенными всегда есть кусок шоссе, чтобы разогнаться. Перед каждым вторым
+ *  особенным — развилка; way — куда на них свернули: '0' — прямо, '1' — направо. Что не выбрали, будет следующим */
+export function* route(seed, only = null, way = '') {
   let s = -1024,
     i = 0,
+    mixes = 0,
     bag = [],
     prev = 'city',
     last = '';
@@ -114,18 +133,37 @@ export function* route(seed, only = null) {
     s = q.s1;
     return q;
   };
-  yield put('hw', 'city', 1024 + 1300 + Math.round(hash(seed, 1) * 400));
-  for (let n = 0; ; n++) {
-    if (only !== 'hw') {
-      if (!bag.length) {
-        bag = [...SPECIAL];
-        for (let j = bag.length - 1; j > 0; j--) {
-          const q = (hash(seed, 7100 + n, j) * (j + 1)) | 0;
-          [bag[j], bag[q]] = [bag[q], bag[j]];
-        }
-        if (bag[0] === last) bag.push(bag.shift());
+  /** Достать из мешка первый особенный участок, которого нет среди but. Не нашлось — в мешок кладём ещё по одному */
+  const draw = (...but) => {
+    const find = () => bag.findIndex(t => !but.includes(t));
+    if (find() < 0) {
+      const more = [...SPECIAL];
+      for (let j = more.length - 1; j > 0; j--) {
+        const q = (hash(seed, 7100 + mixes, j) * (j + 1)) | 0;
+        [more[j], more[q]] = [more[q], more[j]];
       }
-      last = only || bag.shift();
+      mixes++;
+      bag.push(...more);
+    }
+    return bag.splice(find(), 1)[0];
+  };
+  yield put('hw', 'city', 1024 + 1150 + Math.round(hash(seed, 1) * 350));
+  for (let n = 0, f = 0; ; n++) {
+    if (only !== 'hw') {
+      if (only) last = only;
+      else if (n % 2 === 0) {
+        const right = way[f] === '1',
+          q = put('fork', 'fork'),
+          a = draw(last),
+          b = draw(last, a);
+        q.ways = [a, b];
+        q.f = f++; // которая она по счёту
+        if (right) s = q.s1 = q.nose;
+        yield q;
+        if (right) yield put('ramp', 'ramp');
+        last = right ? b : a;
+        bag.unshift(right ? a : b);
+      } else last = draw(last);
       yield put(last, last);
     }
     for (let j = 0; j < 2; j++) {

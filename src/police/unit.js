@@ -204,12 +204,14 @@ export class Unit {
   lines(want) {
     const T = this.P.road,
       s = this.c.s + this.dir * Math.max(6, Math.abs(this.c.v) * 0.7),
-      l = T.wallL(s) + 1.25,
-      r = T.wallR(s) - 1.25,
+      x = T.isle(this.c.s) ? this.c.x : want, // за развилкой дорог две, и у каждой свои стены
+      l = T.wallL(s, x) + 1.25,
+      r = T.wallR(s, x) - 1.25,
       o = [clamp(want, l, r)];
     if (T.on(s).type === 'field') for (const q of [-7, -3.6, 0, 3.6, 7]) o.push(clamp(T.laneX(2, s) + q, l, r));
     else {
-      for (let i = 0; i < 4; i++) if (T.lane(i, s)) o.push(T.laneX(i, s));
+      for (const i of T.lanes(s, x)) o.push(T.laneX(i, s));
+      if (T.int('O', s)) for (let i = 0; i < 4; i++) if (T.lane(i, s) < 0) o.push(T.laneX(i, s));
       if (r - T.val('ER', s) > 1.2) o.push(r); // обочина
     }
     return o;

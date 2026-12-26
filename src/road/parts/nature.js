@@ -108,10 +108,9 @@ const TALL = {
 export function forest(W, sh, tex) {
   const mt = plants(sh, tex.pic);
   /** Край полотна со стороны side, за которым начинается земля */
-  const brim = (t, side, s) => (side > 0 ? t.val('BR', s) : -t.val('BL', s));
-  W.pool(
-    cross(),
-    mt,
+  const brim = (t, side, s) => (side > 0 ? t.val('BR', s) : -t.val('BL', s)),
+    grow = (...a) => W.near(W.pool(cross(), mt, ...a));
+  grow(
     9,
     620,
     70,
@@ -140,7 +139,7 @@ export function forest(W, sh, tex) {
       const ox = t.val('OX', s),
         far = ox > t.val('BL', s) - 40 ? ox + 9.5 : t.val('BL', s) + 27.9;
       const x = 15.5 + row * (hd > -44 ? 8.5 : 5.2) + h(2) * 6,
-        X = right ? x : far - x - 18.2;
+        X = right ? x + t.val('BR', s) - 10.2 : far - x - 18.2; // 10,2 м — край обычного шоссе
       const gy = hd > -44 ? HILL(x - 11.4, hd) - 1.2 * sst(0, 9, x - 11.4) * (1 - sst(-44, -20, hd) * 0.75) - 0.35 : 0;
       return [X, gy > 0.2 ? gy : t.ground(X, s) - 0.25, s, o.i, o.w * z, o.h * z, h(6), h(5)];
     },
@@ -149,9 +148,7 @@ export function forest(W, sh, tex) {
   );
   // трава, папоротник и кусты у обочины
   const PER = 14;
-  W.pool(
-    cross(),
-    mt,
+  grow(
     3,
     170,
     40,

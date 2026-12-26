@@ -145,12 +145,15 @@ export class Cockpit {
   update(dt, o) {
     const u = this.u,
       g = this.g,
+      sh = this.shared,
       c = o.car,
       d = c.driver,
       ease = k => Math.min(1, dt * k);
     this.carInv.copy(this.car).invert();
     u.uLn.value =
-      o.lampA.z > 0.01 ? lampsInside(this.carInv, this.shared.uS.value, this.shared.uOver.value, u.uLs.value) : 0;
+      o.lampA.z > 0.01
+        ? lampsInside(this.carInv, sh.uS.value, sh.uOver.value, sh.uFork.value, sh.uDeck.value, u.uLs.value)
+        : 0;
     u.uUpC.value.set(0, 1, 0).transformDirection(this.carInv);
     if (o.rear) {
       const r = o.rear;

@@ -27,11 +27,12 @@ export class Surface {
     this.road = road;
   }
   // ---------- поперёк дороги
-  left(s) {
-    return this.road.wallL(s);
+  /** Стены у точки x: за развилкой дорог две, и у каждой они свои */
+  left(s, x) {
+    return this.road.wallL(s, x);
   }
-  right(s) {
-    return this.road.wallR(s);
+  right(s, x) {
+    return this.road.wallR(s, x);
   }
   /** Столбы у метра s не дальше r: { x, s, r, h }. Дорога хранит их клетками по 32 м. Прикрученная мелочь — тоже столб */
   posts(s, r) {
@@ -94,7 +95,7 @@ export class Surface {
       seed = T.seed;
     if (hash(seed, 311, k) > 0.62) return null;
     const s = (k + hash(seed, 314, k)) * HOLE_STEP;
-    if (s < 250 || T.tunnelAt(s)) return null;
+    if (s < 250 || T.tunnelAt(s) || T.forkNear(s, 330)) return null;
     const lanes = T.lanes(s),
       lane = lanes[(hash(seed, 312, k) * lanes.length) | 0] ?? 2,
       side = hash(seed, 313, k) < 0.5 ? -1 : 1;
@@ -109,8 +110,8 @@ export class Surface {
   /** Швы и выбоины спрашивают тысячи раз в секунду, а меняются они раз в полминуты */
   keep(name, k) {
     const m = (this.memo ??= { crack: new Map(), hole: new Map() });
-    if (this.seed !== this.road.seed) {
-      this.seed = this.road.seed;
+    if (this.of !== this.road.sections) {
+      this.of = this.road.sections; // другая трасса или другая ветвь
       m.crack.clear();
       m.hole.clear();
     }
@@ -142,17 +143,18 @@ export class Surface {
     const T = this.road,
       kind = T.int('KIND', s),
       rough = kind === KIND.DIRT ? 2.6 : kind === KIND.OLD ? 1.5 : T.tunnelAt(s) ? 0.45 : 1;
+    const X = x + T.xoff; // неровности у обеих ветвей развилки общие
     let h =
-      0.0095 * noise2(x / 9, s / 31, 1) +
-      0.006 * noise2(x / 3.2, s / 11.5, 2) +
-      0.0036 * noise2(x / 1.5, s / 4.3, 3) +
-      0.0018 * noise2(x / 0.8, s / 1.7, 4);
+      0.0095 * noise2(X / 9, s / 31, 1) +
+      0.006 * noise2(X / 3.2, s / 11.5, 2) +
+      0.0036 * noise2(X / 1.5, s / 4.3, 3) +
+      0.0018 * noise2(X / 0.8, s / 1.7, 4);
     h *= rough;
     const k = Math.floor(s / CRACK_STEP);
     for (let i = k - 1; i <= k + 1; i++) {
       const c = this.keep('crack', i);
       if (!c) continue;
-      const d = (s - c.s - c.skew * x) / 0.16;
+      const d = (s - c.s - c.skew * X) / 0.16;
       if (d > 2.5 || d < -2.5) continue;
       h += c.h * Math.min(rough, 1) * Math.exp(-d * d);
     }

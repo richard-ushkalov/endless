@@ -80,6 +80,24 @@ export const SHAPE = {
     grip: 0.97,
     opp: 0,
     pace: 0.6,
+    lanes1: true, // попутный ряд один
+  },
+  // съезд с развилки: два ряда, стены — у трубы, а дальше отбойники
+  ramp: {
+    lw: 3.6,
+    l0: -7.2,
+    open: 0b1100,
+    op: 0,
+    al: 0.9,
+    ar: 0.9,
+    wl: 1.1,
+    wr: 1.1,
+    tl: SIDE.VALLEY,
+    tr: SIDE.VALLEY,
+    kind: KIND.ROAD,
+    grip: 1,
+    opp: 0,
+    pace: 0.9,
   },
   field: {
     lw: 3.6,
@@ -110,4 +128,6 @@ export const MOOD = {
   touge: { lamp: 0, led: 0, fog: 1 / 260, town: 0.03, wood: 1 },
   field: { lamp: 0, led: 0, fog: 1 / 480, town: 0.05, wood: 0 },
   bridge: { lamp: 1, led: 1, fog: 1 / 560, town: 1, wood: 0 },
+  fork: { lamp: 1, led: 1, fog: 1 / 430, town: 0.3, wood: 0.45 },
+  ramp: { lamp: 0, led: 1, fog: 1 / 430, town: 0.2, wood: 0.8 },
 };

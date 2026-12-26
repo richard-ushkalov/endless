@@ -18,6 +18,7 @@ import { Tracks } from '../view/tracks.js';
 import { Trample } from '../view/trample.js';
 import { Exhaust } from '../view/exhaust.js';
 import { Clutter } from './clutter.js';
+import { Forks } from './forks.js';
 
 const V = () => new THREE.Vector3(),
   H = 1 / 120,
@@ -77,6 +78,7 @@ export class Game {
     this.bd = {};
     kit.police.bind(this.tr);
     this.police = this.use(kit.police);
+    this.use(new Forks(kit)); // последним: дорога меняется, когда такт уже посчитан
     this.reset(store.seed, true);
   }
   emit(n, ...a) {
@@ -154,6 +156,7 @@ export class Game {
       rain: 0.8,
       sc: 0,
       idle: 0,
+      stuck: 0,
       view: 0,
       extOnce: false,
       pud: 0,
@@ -177,8 +180,11 @@ export class Game {
     const b = this.store.best,
       t = this.tr,
       g = t.ghost,
-      p = t.guard;
-    if (!b || b.seed !== this.seed || b.dist < 400) return;
+      p = t.guard,
+      way = b?.way || '',
+      here = this.kit.track.way.padEnd(way.length, '0').slice(0, way.length);
+    // после развилок рекорд мог остаться на другой дороге
+    if (!b || b.seed !== this.seed || b.dist < 400 || way !== here) return;
     const parked = { v: 0, state: 'parked', dir: 1, lane: 9, tl: 9, min: 9, seen: true };
     t.setType(g, 'hero', 1);
     Object.assign(g, parked, {
@@ -303,7 +309,11 @@ export class Game {
     this.air(dt);
     if (this.state !== 'crash') photo(this, dt, run);
     for (const m of this.mods) m.after?.(this, dt);
-    if (this.state === 'menu' && c.dmg > 3) this.reset(this.seed, true);
+    if (this.state === 'menu') {
+      // на перевале после чужой аварии машины могут запереть друг друга: заставка начинает заново
+      this.stuck = c.vS < 1 ? this.stuck + dt : 0;
+      if (c.dmg > 3 || this.stuck > 20) this.reset(this.seed, true);
+    }
   }
   /** Звуки подвески и коробки: колесо ударилось о край ямы, рычаг вошёл в передачу */
   feel(dt) {
@@ -548,6 +558,7 @@ export class Game {
         score: r.score,
         dist,
         seed: this.seed,
+        way: this.kit.track.way, // куда сворачивал на развилках
         yaw: clamp(c.wreck ? c.yaw() : 0, -0.6, 0.6),
         wreck: packWreck(c, this.fit),
         when: Date.now(),

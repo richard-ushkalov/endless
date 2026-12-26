@@ -113,6 +113,16 @@ export class Marks {
     this.at.iC.setZ(i, k);
     this.touch(i);
   }
+  /** Ось дороги сместилась на dx */
+  slide(dx) {
+    const { iA, iB } = this.at;
+    for (let i = 0; i < this.n; i++) {
+      iA.array[i * 4] += dx;
+      iB.array[i * 4] += dx;
+    }
+    this.lo = 0;
+    this.hi = Math.max(this.hi, this.n - 1);
+  }
   touch(i) {
     if (i < this.lo) this.lo = i;
     if (i > this.hi) this.hi = i;

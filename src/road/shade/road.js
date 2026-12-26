@@ -60,7 +60,7 @@ in vec4 vA,vB,vL,vE,vR,vQ;
 uniform sampler2D tRefl,tReflV;
 uniform vec4 uCarA[16],uCarB[16];
 uniform int uCarN;
-uniform float uCheap;
+uniform float uCheap,uXoff; // uXoff — у ветвей развилки узор асфальта общий, хотя оси разные
 uniform vec2 uProjK;
 uniform vec4 uCrk[CRACKS],uHol[HOLES];
 float bx(vec2 d,vec2 h,float s){
@@ -71,6 +71,7 @@ float ln(float d,float h,float f){ return smoothstep(h+f,h-f,abs(d)); }
 void main(){
   vec4 A=vA;
   if(vP.x>11.4||vP.x<-29.2)A.w=0.;
+  A=tubed(vP,A);
   vec3 p=vP,v=vV;
   float s=uS-p.z,D=-p.z,dist=length(v);
   v/=dist;
@@ -80,9 +81,10 @@ void main(){
   bool opp=vOpp.x>.5;
   float lw=opp?3.6:vE.y,u=opp?vQ.w-1.4-p.x:p.x-vE.x,
     e0=opp?0.:vE.z-vE.x,e1=opp?14.4:vE.w-vE.x,a0=opp?-1.4:vR.x-vE.x,a1=opp?17.8:vR.y-vE.x;
-  vec2 q=vec2(p.x,s);
+  float X=p.x+uXoff;
+  vec2 q=vec2(X,s);
   float aa=max(fwidth(p.x),.004),as=max(fwidth(p.z),.004);
-  vec4 nA=texture(tNoise,q/8.),nB=texture(tNoise,q/64.+vec2(.37+s/512.,.37)),nC=texture(tNoise,vec2(p.x,s*.125)/2.),
+  vec4 nA=texture(tNoise,q/8.),nB=texture(tNoise,q/64.+vec2(.37+s/512.,.37)),nC=texture(tNoise,vec2(X,s*.125)/2.),
     nD=texture(tNoise,q*1.);
   float near=exp(-dist*.05);
   // вид покрытия меняется по рваной границе
@@ -93,7 +95,7 @@ void main(){
   float wet=uWet*(1.-tun*.88);
   float pud=0.,rough=.9;
   float mark=0.,wear=0.;
-  float xl=mod(u,lw)-lw*.5,lane=floor(u/lw);
+  float xl=mod(u,lw)-lw*.5,lane=floor(u/lw)+floor(uXoff/3.6+.5);
   float trk=exp(-sq((abs(xl)-.80)/.27))*step(e0,u)*step(u,e1);
   float ud=uOver.y<.5?0.:smoothstep(5.7,4.7,abs(p.z-uOver.x)+2.2*(nB.r-.5)+1.4*(nA.g-.5));
   wet*=1.-ud*(.90-.42*trk); // под путепроводом сухо, вода только в колеях
@@ -167,6 +169,15 @@ void main(){
       } else ln_=smoothstep(w+aa,w-aa,db)*(kd==2&&abs(cz)<34.?1.:dash);
     }
     if(kd!=2)ln_=max(ln_,smoothstep(w*1.3+aa,w*1.3-aa,min(abs(u-e0),abs(u-e1))));
+    if(uFork.y>.5&&!opp){
+      // остров развилки: клин из полос углом навстречу, по краям сплошные; дальше линии идут вдоль стен
+      float gd=D-uFork.x,gx=abs(p.x-9.+uFork.z),h=1.8*sat((gd+100.)/55.);
+      if(gd>-100.&&gd<(uFork.z>0.?0.:300.)&&gx<2.6){
+        float z=smoothstep(.17+as*.35,.17-as*.35,abs(fract((s-gx*1.1)/3.)-.5));
+        z=mix(z,.34,sat(as*.5))*smoothstep(h-.25+aa,h-.25-aa,gx)*step(gd,0.);
+        ln_=max(ln_,max(z,smoothstep(w*1.3+aa,w*1.3-aa,abs(gx-h))));
+      }
+    }
     ln_*=min(1.,.17/(aa*1.2)+.15);
     if(kd==2&&abs(cz)<20.){
       // перекрёсток: ни рядов, ни швов; зебра и стоп-линия
@@ -181,7 +192,7 @@ void main(){
     alb=mix(alb,vec3(.46,.45,.41),mark*.92);
     float gut=smoothstep(e1-.3,e1+2.4,u)*.12+(kd==1?.10*smoothstep(1.4,.4,min(u-a0,a1-u)):0.)
       +(kd==2?.13*smoothstep(1.3,.2,min(u-a0,a1-u)):0.);
-    pud=smoothstep(.50,.70,nB.g*.80+(texture(tNoise,vec2(p.x/96.+.13,s/409.6)).g-.5)*.62+trk*.13+(nA.g-.5)*.30
+    pud=smoothstep(.50,.70,nB.g*.80+(texture(tNoise,vec2(X/96.+.13,s/409.6)).g-.5)*.62+trk*.13+(nA.g-.5)*.30
       +gut-.12)*wet;
     alb*=mix(1.,.56,wet*(1.-mark*.5));
     if(kd==2&&u>e0&&u<e1){
@@ -216,9 +227,9 @@ void main(){
     }
     for(int i=0;i<CRACKS;i++){
       vec4 k=uCrk[i];
-      float d=p.z+k.x+k.y*p.x;
+      float d=p.z+k.x+k.y*X;
       if(abs(d)>.8+as)continue;
-      float w1=texture(tNoise,vec2(p.x*.11,k.z)).r-.5,w2=texture(tNoise,vec2(p.x*.9,k.z+.3)).g-.5;
+      float w1=texture(tNoise,vec2(X*.11,k.z)).r-.5,w2=texture(tNoise,vec2(X*.9,k.z+.3)).g-.5;
       d=abs(d+.5*w1+.07*w2);
       if(k.w>.5)tar=max(tar,smoothstep(.070+as,.030,d+.03*w2)*min(1.,.11/as));
       else alb*=1.-.72*smoothstep(.022+as,.0,d)*min(1.,.045/as)*smoothstep(-.32,-.12,w1+w2*.4);
@@ -285,11 +296,13 @@ void main(){
       float off=f==0?0.:.5,g=s/LP-off,k=floor(g+.5),sd=g>k?1.:-1.;
       for(int j=0;j<2;j++){
         float kk=k+float(j)*sd;
-        vec3 l=vec3(f==0?-5.5:8.7,10.4,uS-(kk+off)*LP)-p;
+        float lz=uS-(kk+off)*LP;
+        vec2 lx=lampX(f,lz);
+        vec3 l=vec3(lx.x,10.4,lz)-p;
         float r2=dot(l,l);
         l*=inversesqrt(r2);
         LP4[m]=l;
-        LE[m]=lc*lampOn(kk*2.+float(f))*brg(p,uS-(kk+off)*LP)*(l.y*l.y*(.45+1.1*(1.-l.y))/r2);
+        LE[m]=lc*lampOn(kk*2.+float(f))*lx.y*brg(p,lz)*(l.y*l.y*(.45+1.1*(1.-l.y))/r2);
         m++;
       }
     }
@@ -324,6 +337,8 @@ void main(){
   {
     float df=max(p.z+uTun.x,-uTun.y-p.z);
     if(df>0.&&df<60.)E+=vec3(.62,.44,.235)*.62*(1.-df/sqrt(df*df+33.))*smoothstep(13.,6.,abs(u-8.2))*(1.-tun);
+    df=max(p.z+uTube.y,-uTube.z-p.z);
+    if(uTube.w>.5&&df>0.&&df<60.)E+=vec3(.62,.44,.235)*.62*(1.-df/sqrt(df*df+33.))*smoothstep(8.,3.,abs(p.x-uTube.x))*(1.-tun);
   }
   if(kd==2)E+=shopE(p,vec3(0.,1.,0.))+crossE(p,vec3(0.,1.,0.));
   E*=ao;

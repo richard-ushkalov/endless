@@ -3,9 +3,10 @@ import { flicker } from '../draw/lamps.js';
 import * as THREE from 'three';
 import { clamp, damp, sat } from '../rng.js';
 import { KIND } from '../road/plan.js';
+import { FORK } from '../road/fork.js';
 import { BAG } from '../cabin/bag.js';
 import { PART } from '../draw/assets.js';
-import { aim, CHASE, WITNESS } from './camera.js';
+import { aim, CHASE, HOOD, WITNESS } from './camera.js';
 import { lamps, behind, glints } from './light.js';
 import { leaves } from './leaves.js';
 import { spray } from './spray.js';
@@ -39,6 +40,17 @@ export function present(G, dt) {
   sh.uTime.value = t % 3600;
   flicker(sh.tLamp.value, sh.uTime.value);
   sh.uTun.value.set(T.tun[0], T.tun[1]);
+  const pipe = T.pipe(sc);
+  if (pipe) {
+    sh.uTube.value.set(pipe.x, pipe.s - sc, pipe.s + FORK.tube - sc, 1);
+    sh.uFork.value.set(pipe.s - sc, 1, pipe.dx, 0);
+  } else {
+    sh.uTube.value.set(0, 1e6, 1e6, 0);
+    sh.uFork.value.set(1e6, 0, 0, 0);
+  }
+  const deck = T.deck(sc);
+  sh.uDeck.value.set(deck ? deck.s0 - sc : 1e6, deck ? deck.s1 - sc : 1e6);
+  sh.uXoff.value = T.xoff;
   sh.uFace.value = G.face;
   W.update(T, sc, G.face);
   W.wear(k.surface, sc);
@@ -153,6 +165,7 @@ export function present(G, dt) {
     tau: (1 / 92) * (G.ts || 1) * (ds > 0 ? 1 : 0),
     dt: Math.max(dt, 0.001),
     hero: G.hero,
+    near: G.view === HOOD ? 0.07 : cabin ? 0.16 : 0.22,
     hideMain: cabin ? hid | INNER | (1 << BAG) : hid,
     hideMir: hid | INNER | MIRRORS,
     sigma: fog * (1 + 0.5 * rain),

@@ -1,4 +1,5 @@
 // Общие куски GLSL: изгиб дороги, фонари, фары, небо, туман.
+import { LAMPX } from '../road/fork.js';
 import { STREET } from './street.js';
 
 const ROAD = /* glsl */ `
@@ -12,6 +13,15 @@ vec4 rd(float d,int r){
 }
 // целые величины между метрами не смешиваются
 vec4 rdi(float d,int r){ return texelFetch(tRoad,ivec2(int(clamp(d+uRd.x+.5,0.,1279.)),r),0); }
+uniform vec4 uTube; // труба съезда: где её середина поперёк дороги, начало и конец от машины, есть ли она рядом
+float tube(vec3 p){
+  return uTube.w*step(abs(p.x-uTube.x),4.76)*step(p.y,5.9)*smoothstep(uTube.y-.6,uTube.y+1.6,-p.z)*smoothstep(uTube.z+.6,uTube.z-1.6,-p.z);
+}
+// в трубе свет тот же, что в туннеле, а уличных фонарей нет
+vec4 tubed(vec3 p,vec4 A){
+  float t=tube(p);
+  return vec4(A.xy,A.z*(1.-t),mix(A.w,1.,t));
+}
 `;
 /**
  * Вершинный пролог. Мир живёт в координатах дороги: x поперёк, y над полотном, z = −путь от машины.
@@ -70,6 +80,7 @@ float hash2(vec2 p){
 vec3 lampCol(float led){ return mix(vec3(1.,.55,.205),vec3(.74,.90,1.)*.92,led); }
 // каждый фонарь живёт своей жизнью: часть не горит, часть мигает
 float lampOn(float k){ return texelFetch(tLamp,ivec2(int(mod(k+.5,256.)),0),0).r; }
+${LAMPX}
 
 ${STREET}
 // путепровод: uOver — где его середина и есть ли он рядом. und — точка под плитой, brg — доходит ли до точки свет фонаря
@@ -101,7 +112,9 @@ vec3 lampStreaks(vec3 p,vec3 v,vec3 n,float al,float on,float led){
     if((j<0&&side<.01)||(f==2&&farRow<.5))continue;
     float off=f==1?.5:0.,k=k0+(dir>0.?float(j)+(f==1?0.:1.):-float(j));
     if(f==1&&j==0&&(s-(k+.5)*LP)*dir>LP*.5)continue;
-    vec3 l=vec3(f==0?-5.5:f==1?8.7:-12.3,10.4,uS-(k+off)*LP)-p;
+    float lz=uS-(k+off)*LP;
+    vec2 lx=lampX(f,lz);
+    vec3 l=vec3(lx.x,10.4,lz)-p;
     float r2=dot(l,l);
     l*=inversesqrt(r2);
     float nl=max(dot(n,l),0.);
@@ -109,7 +122,7 @@ vec3 lampStreaks(vec3 p,vec3 v,vec3 n,float al,float on,float led){
     float nh=dot(n,h),lh=max(dot(l,h),0.),q=nh*nh*(a2-1.)+1.,dn=max(l.y,0.);
     float F=.02+.98*pow(1.-lh,5.);
     c+=vec3(dn*(.45+1.1*(1.-dn))/r2*nl*a2/(PI*q*q)*smithV(nl,nv,a2)*F*lampOn(k*2.
-      +(f==1?1.:0.))*exp(-sqrt(r2)*.0045)*(j<0?side:1.))*brg(p,uS-(k+off)*LP);
+      +(f==1?1.:0.))*lx.y*exp(-sqrt(r2)*.0045)*(j<0?side:1.))*brg(p,lz);
   }
   return c*lampCol(led)*on*330.;
 }
@@ -142,7 +155,8 @@ void lamps(vec3 p,vec3 n,vec3 v,float rough,float on,float led,inout Lit o){
       float kk=k+float(j)*sd;
       {
         float lz=uS-(kk+off)*LP;
-        light(vec3(f==0?-5.5:8.7,10.4,lz),col*lampOn(kk*2.+float(f))*brg(p,lz),p,n,v,a2,o);
+        vec2 lx=lampX(f,lz);
+        light(vec3(lx.x,10.4,lz),col*lampOn(kk*2.+float(f))*lx.y*brg(p,lz),p,n,v,a2,o);
       }
     }
   }
@@ -156,8 +170,9 @@ vec3 envLamps(vec3 p,vec3 r,float rough,float on,float led){
   float s=uS-h.z,w=rough*rough*t*1.15+.02;
   float ka=floor(s/LP+.5),kb=floor(s/LP);
   float za=s-ka*LP,zb=s-(kb+.5)*LP,sx=w+.16,sz=w+.42;
-  float a=exp(-sq((h.x+5.5)/sx)-sq(za/sz))*lampOn(ka*2.),b=exp(-sq((h.x-8.7)/sx)-sq(zb/sz))*lampOn(kb*2.+1.),
-    c=farRow*exp(-sq((h.x+12.3)/sx)-sq(za/sz));
+  vec2 xa=lampX(0,h.z),xb=lampX(1,h.z),xc=lampX(2,h.z);
+  float a=exp(-sq((h.x-xa.x)/sx)-sq(za/sz))*lampOn(ka*2.),b=exp(-sq((h.x-xb.x)/sx)-sq(zb/sz))*lampOn(kb*2.+1.)*xb.y,
+    c=farRow*exp(-sq((h.x-xc.x)/sx)-sq(za/sz));
   return lampCol(led)*on*(a+b+c)*30.*(.16*.42)/(sx*sz)*exp(-t*.006);
 }
 // окружение для отражений: небо, фонари, тёмный край с огнями, мокрая дорога снизу, потолок туннеля
@@ -185,13 +200,15 @@ vec3 env(vec3 p,vec3 r,float rough,vec4 A,vec4 B){
     c=mix(c,vec3(.010,.009,.008)*(1.+on),smoothstep(6.2,5.0,abs(zz))*step(p.y,6.2));
   }
   if(tn>.01){
-    float tx=(r.x>0.?10.4-p.x:-8.5-p.x)/(abs(r.x)<1e-3?1e-3:r.x),ty=r.y>1e-3?(5.7-p.y)/r.y:1e3;
+    vec4 T=vec4(-8.5,10.4,-3.6,5.2); // стены и два ряда ламп
+    if(tube(p)>.5)T=uTube.x+vec4(-4.7,4.7,-1.8,1.8);
+    float tx=(r.x>0.?T.y-p.x:T.x-p.x)/(abs(r.x)<1e-3?1e-3:r.x),ty=r.y>1e-3?(5.7-p.y)/r.y:1e3;
     vec3 w;
     if(ty<tx){
       float x=p.x+r.x*ty,z=uS-(p.z+r.z*ty);
       float ws=rough*rough*max(ty,0.)+.10;
-      w=vec3(.05,.036,.02)+vec3(1.,.72,.40)*4.2*(exp(-sq((x+3.6)/ws))
-        +exp(-sq((x-5.2)/ws)))*(.10/ws)*mix(smoothstep(.12,.18,abs(fract(z/6.)-.5)),.7,sat(rough*2.));
+      w=vec3(.05,.036,.02)+vec3(1.,.72,.40)*4.2*(exp(-sq((x-T.z)/ws))
+        +exp(-sq((x-T.w)/ws)))*(.10/ws)*mix(smoothstep(.12,.18,abs(fract(z/6.)-.5)),.7,sat(rough*2.));
     } else{
       float y=p.y+r.y*tx;
       w=vec3(.16,.115,.062)*smoothstep(-.2,2.8,y);

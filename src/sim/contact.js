@@ -172,6 +172,9 @@ export function post(a, p, h, log) {
   }
 }
 
+/** Наклон стены по двум точкам через 6 м. Ступенька — это торец острова у развилки, её держит демпфер */
+const tilt = (a, b) => (Math.abs(b - a) > 3 ? 0 : (b - a) / 6);
+
 /** Кузов об асфальт и отбойники: они не мнутся, мнётся машина */
 export function world(a, h, log) {
   const A = a.crush,
@@ -183,10 +186,11 @@ export function world(a, h, log) {
   // у каждой дороги свои стены; в повороте они выгнуты, а кузов прямой
   const S = a.surface,
     s0 = -a.p.z,
-    wl = S.left(s0),
-    wr = S.right(s0),
-    kl = (S.left(s0 + 3) - S.left(s0 - 3)) / 6,
-    kr = (S.right(s0 + 3) - S.right(s0 - 3)) / 6,
+    x0 = a.p.x,
+    wl = S.left(s0, x0),
+    wr = S.right(s0, x0),
+    kl = tilt(S.left(s0 - 3, x0), S.left(s0 + 3, x0)),
+    kr = tilt(S.right(s0 - 3, x0), S.right(s0 + 3, x0)),
     bow = S.bend(s0) / 2;
   if (R[4] > 0.93 && a.p.y > a.cy - 0.12 && (a.free || (a.p.x > wl + a.reach + 0.4 && a.p.x < wr - a.reach - 0.4)))
     return;

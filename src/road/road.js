@@ -1,7 +1,8 @@
 // Дорога целиком: к оси и рядам добавлены туннели, ремонт, путепроводы, заправки и камеры. Всё это бывает только на шоссе.
 import { hash, lerp, noise1, sat, smooth } from '../rng.js';
 import { BLOCK, LAMP_P } from './plan.js';
-import { Path } from './path.js';
+import { PAGE, Path, ROWS } from './path.js';
+import { FORK } from './fork.js';
 import { litter, posts } from './city.js';
 import { decor } from './decor.js';
 import { rainAt, windAt } from './weather.js';
@@ -9,11 +10,31 @@ import { rainAt, windAt } from './weather.js';
 const WORK_P = 3800; // раз в столько метров попадается ремонт, если есть место
 
 export class Road extends Path {
-  start(seed, only) {
-    super.start(seed, only);
+  start(seed, only, way) {
+    super.start(seed, only, way);
     this.memo = {}; // место под номером k спрашивают каждый такт, а считать его долго
     this.tunnels = [];
     this.dug = { s: 1900 + hash(seed, 21) * 900, i: 0 };
+    this.from = null; // дорога, с которой сюда свернули
+  }
+  /** Построить заранее всё, что видно на отрезке, по кусочку за раз */
+  *jobs(a, b) {
+    for (let n = Math.floor(a / PAGE); n <= Math.floor(b / PAGE); n++) {
+      while (this.last < n) {
+        this.grow();
+        yield;
+      }
+      while (!(this.pages.get(n)?.rows > ROWS)) {
+        this.land(n, 5);
+        yield;
+      }
+    }
+    for (let k = Math.floor(a / 32); k <= Math.floor(b / 32); k++) {
+      this.decor(k);
+      this.things(k);
+      this.posts(k);
+      yield;
+    }
   }
 
   once(name, k, make) {
@@ -42,6 +63,7 @@ export class Road extends Path {
     return this.tunnels;
   }
   tunnelAt(s) {
+    if (this.pipeAt(s) > 0) return 1;
     for (const t of this.dig(s)) {
       if (s < t[0] - 1) return 0;
       if (s < t[1]) return 1;
@@ -50,7 +72,7 @@ export class Road extends Path {
   }
   /** Метры внутрь от ближайшего портала, снаружи меньше нуля */
   inTunnel(s) {
-    let b = -1e9;
+    let b = this.pipeAt(s);
     for (const t of this.dig(s)) {
       if (t[0] - s > 200) break;
       b = Math.max(b, Math.min(s - t[0], t[1] - s));
@@ -59,6 +81,27 @@ export class Road extends Path {
   }
   nextTunnel(s) {
     for (const t of this.dig(s)) if (t[1] > s - 200) return t;
+    return null;
+  }
+  /** Метры внутрь трубы съезда, снаружи меньше нуля */
+  pipeAt(s) {
+    return this.cut ? Math.min(s - this.cut.s, this.cut.s + FORK.tube - s) : -1e9;
+  }
+  /** Развилка рядом с метром s: { s — где «нос», x — середина трубы, dx — на сколько левее ось главной дороги } */
+  pipe(s) {
+    if (this.cut && Math.abs(s - this.cut.s) < 1200) return { x: FORK.own, s: this.cut.s, dx: FORK.off };
+    const q = this.forkNear(s, 1200);
+    return q ? { x: FORK.axis, s: q.nose, dx: 0 } : null;
+  }
+  /** Место (x, s) — внутри трубы съезда */
+  inPipe(x, s) {
+    const p = this.pipe(s);
+    return !!p && s > p.s && s < p.s + FORK.tube && Math.abs(x - p.x) < FORK.half + 0.3;
+  }
+  /** Большой мост рядом с метром s — участок целиком */
+  deck(s) {
+    for (let i = this.section(s - 200); i < this.sections.length && this.sections[i].s0 < s + 1100; i++)
+      if (this.sections[i].type === 'bridge') return this.sections[i];
     return null;
   }
   /** Нет туннеля на отрезке */
@@ -187,7 +230,8 @@ export class Road extends Path {
   posts(k) {
     return this.once('posts', k, () => {
       const o = posts(this, k * 32, k * 32 + 32);
-      for (const e of this.decor(k)) if (e.solid) o.push({ x: e.x, s: e.s, r: e.solid[0], h: e.solid[1] });
+      for (const e of this.decor(k))
+        if (e.solid) o.push({ x: e.x + this.seam(e.s), s: e.s, r: e.solid[0], h: e.solid[1] });
       return o;
     });
   }

@@ -36,8 +36,9 @@ export function makePuddles(tex, road) {
     if (u > a1 - 0.2 || u < a0 + 0.1) return 0;
     s = ((s % 4096) + 4096) % 4096;
     const xl = (((u % lw) + lw) % lw) - lw / 2,
-      wide = g(x / 64 + 0.37 + s / 512, s / 64 + 0.37),
-      fine = g(x / 8, s / 8) - 0.5;
+      X = x + road.xoff,
+      wide = g(X / 64 + 0.37 + s / 512, s / 64 + 0.37),
+      fine = g(X / 8, s / 8) - 0.5;
     if (kind === KIND.DIRT) {
       const rut = Math.exp(-(((Math.abs(xl) - 0.82) / 0.36) ** 2));
       return smooth(0.5, 0.66, rut * 0.42 + wide * 0.62 + fine * 0.3);
@@ -48,7 +49,7 @@ export function makePuddles(tex, road) {
       0.5,
       0.7,
       wide * 0.8 +
-        (g(x / 96 + 0.13, s / 409.6) - 0.5) * 0.62 +
+        (g(X / 96 + 0.13, s / 409.6) - 0.5) * 0.62 +
         tr * 0.13 +
         fine * 0.3 +
         smooth(e1 - 0.3, e1 + 2.4, u) * 0.12 +

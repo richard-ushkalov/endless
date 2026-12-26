@@ -81,7 +81,7 @@ const LAW = [
     moves: ['pit', 'ram', 'front', 'flank'],
   },
 ];
-const SPEEDING = { hw: 125, bridge: 125, avenue: 95, touge: 95, field: 80 }; // км/ч: с какой скорости патруль срывается с места
+const SPEEDING = { hw: 125, fork: 125, bridge: 125, ramp: 95, avenue: 95, touge: 95, field: 80 }; // км/ч: с какой скорости патруль срывается с места
 
 export class Police {
   constructor(kit) {
@@ -126,6 +126,12 @@ export class Police {
   setLevel(n) {
     this.level = n;
     this.law = LAW[n - 1];
+  }
+  /** Игрок свернул на другую дорогу: ось сместилась на dx */
+  slide(dx) {
+    for (const u of this.units) u.goal.x += dx;
+    this.heli.slide(dx);
+    this.block.reset();
   }
   /** Во сколько раз дороже обгоны */
   get pay() {
@@ -220,7 +226,13 @@ export class Police {
     if (x !== null && hash(this.seed, 33, ++this.n) < 0.6) return free.park('patrol', s, x, 0.02, 'wait');
     const lanes = T.lanes(s),
       l = lanes[lanes.length - 1];
-    if (T.on(s).type === 'field' || T.tunnelAt(s) || this.tr.block || !this.tr.free(s, l, 14)) return;
+    if (
+      !['hw', 'bridge', 'avenue', 'touge'].includes(T.on(s).type) ||
+      T.tunnelAt(s) ||
+      this.tr.block ||
+      !this.tr.free(s, l, 14)
+    )
+      return;
     free.send('mole', s, T.laneX(l, s), 21, 1, 'cruise');
     free.lights = false;
   }
@@ -229,7 +241,7 @@ export class Police {
     const T = this.road,
       type = T.on(s).type;
     if (type === 'field' || type === 'touge' || T.tunnelAt(s) || T.nearGas(s, 70) || this.tr.block) return null;
-    if (type === 'avenue') return null;
+    if (type === 'avenue' || type === 'fork' || type === 'ramp') return null;
     const w = T.nextWork(s - 60);
     if (w && s > w[0] - 260 && s < w[1] + 30) return null;
     if (T.wallR(s) - T.val('ER', s) < 2.3) return null;
@@ -355,7 +367,17 @@ export class Police {
       s = c.s + 560,
       u = this.units.find(q => !q.live),
       lanes = T.lanes(s);
-    if (!u || G.face < 0 || c.vS < 20 || lanes.length < 3 || T.tunnelAt(s) || this.block.zone || this.tr.block) return;
+    if (
+      !u ||
+      G.face < 0 ||
+      c.vS < 20 ||
+      lanes.length < 3 ||
+      T.on(s).type === 'fork' ||
+      T.tunnelAt(s) ||
+      this.block.zone ||
+      this.tr.block
+    )
+      return;
     const l = lanes[lanes.length - 1 - this.r.int(2)];
     if (!this.tr.free(s, l, 16)) return;
     u.send('jeep', s, T.laneX(l, s), 20, -1, 'ram');
@@ -382,8 +404,8 @@ export class Police {
     let role = M[this.r.int(M.length)];
     if (!wide && (role === 'front' || role === 'flank')) role = this.level > 1 ? 'pit' : 'ram';
     // с какой стороны больше места
-    const l = c.x - T.wallL(c.s),
-      r = T.wallR(c.s) - c.x,
+    const l = c.x - T.wallL(c.s, c.x),
+      r = T.wallR(c.s, c.x) - c.x,
       side = l < 3.2 ? 1 : r < 3.2 ? -1 : this.r.next() < r / (l + r) ? 1 : -1;
     u.attack(role, side);
   }
@@ -433,6 +455,7 @@ export class Police {
       if (!u.live) continue;
       const d = (u.c.s - c.s) * f;
       if (
+        this.tr.flow.lost(u.c) ||
         d < (u.mode === 'dead' || u.mode === 'wait' || u.mode === 'block' ? -160 : u.mode === 'home' ? -170 : -330) ||
         d > 860
       )

@@ -2,6 +2,7 @@
 // ряды, стены, свет. Страницы считаются по порядку от начала, поэтому один номер трассы даёт одну дорогу.
 import { lerp, noise1, sat, smooth } from '../rng.js';
 import { BLOCK, SIDE } from './plan.js';
+import { FORK, mound, tail, widen } from './fork.js';
 import { route } from './route.js';
 import { sky } from './weather.js';
 
@@ -31,7 +32,7 @@ function joint(a, b) {
     B = b.shape,
     s = b.s0,
     list = [];
-  if (A !== B) {
+  if (A !== B && b.type !== 'ramp') {
     const same = i => (A.open >> i) & 1 && (B.open >> i) & 1 && ((A.op >> i) & 1) === ((B.op >> i) & 1);
     const keep = [];
     for (let i = 0; i < 8; i++) if (same(i)) keep.push(i);
@@ -64,10 +65,13 @@ export class Path {
   constructor(seed, only) {
     this.start(seed, only);
   }
-  start(seed, only = this.only) {
+  start(seed, only = this.only, way = '') {
     this.seed = seed;
     this.only = only; // 'hw' — одно шоссе, для проверок
-    this.route = route(seed, only);
+    this.way = way; // куда свернули на развилках
+    this.cut = null; // последняя развилка, на которой ушли направо: позади неё ось и номера рядов чужие
+    this.xoff = FORK.off * [...way].filter(c => c === '1').length; // узор асфальта у обеих ветвей общий
+    this.route = route(seed, only, way);
     this.sections = [this.route.next().value];
     this.joints = [null];
     this.pages = new Map();
@@ -95,6 +99,24 @@ export class Path {
   /** Участок на метре s */
   on(s) {
     return this.sections[this.section(s)];
+  }
+  /** Развилка рядом с метром s: участок с «носом», от которого не дальше r метров */
+  forkNear(s, r) {
+    for (let i = this.section(s + r); i >= 0; i--) {
+      const q = this.sections[i];
+      if (q.type === 'fork' && Math.abs(q.nose - s) < r) return q;
+      if (q.s1 < s - r) return null;
+    }
+    return null;
+  }
+  /** Стать второй ветвью развилки q дороги main: до «носа» та же дорога, но от своей оси, дальше — съезд */
+  branch(main, q) {
+    this.start(main.seed, main.only, main.way.slice(0, q.f).padEnd(q.f, '0') + '1');
+    this.cut = { s: q.nose };
+    this.last = Math.floor((q.nose - 1100) / PAGE) - 1;
+    if (this.last < FIRST) this.last = FIRST - 1;
+    for (const [n, p] of main.pages) if (n <= this.last) this.pages.set(n, p);
+    return this;
   }
   /** Отрезок целиком лежит на шоссе, и до стыков с другими участками не ближе m метров */
   plain(a, b, m = 0) {
@@ -129,26 +151,29 @@ export class Path {
       x = 0,
       y = 0,
       z = 0;
-    if (prev) {
-      h = prev.H[PAGE];
-      x = prev.X[PAGE];
-      y = prev.Y[PAGE];
-      z = prev.Z[PAGE];
-    }
+    if (prev) [h, x, y, z] = prev.end;
+    const nose = this.cut?.s ?? -1e9;
     for (let j = 0; j <= PAGE; j++) {
       const s = p.s0 + j,
         q = this.on(s),
         k = q.k(s),
         g = q.g(s);
-      p.X[j] = x;
+      if (j === PAGE) p.end = [h, x, y, z];
+      const c = Math.cos(h),
+        n = Math.sin(h);
+      if (s === nose) {
+        // у съезда ось своя: она правее
+        x += c * FORK.off;
+        z += n * FORK.off;
+      }
+      const off = s < nose ? FORK.off : 0;
+      p.X[j] = x + c * off;
       p.Y[j] = y;
-      p.Z[j] = z;
+      p.Z[j] = z + n * off;
       p.H[j] = h;
       p.K[j] = k;
       p.G[j] = g;
-      const c = Math.cos(h),
-        n = Math.sin(h),
-        l = 1 / Math.hypot(1, g);
+      const l = 1 / Math.hypot(1, g);
       p.NX[j] = c;
       p.NZ[j] = n;
       p.UX[j] = -g * n * l;
@@ -207,10 +232,20 @@ export class Path {
       LW = (p.LW[j] = mix('lw')),
       EL = (p.EL[j] = L0 + LW * lo),
       ER = (p.ER[j] = L0 + LW * (hi + 1));
+    // ряд сходится в один — обочина справа остаётся до конца горла: аварию там должно быть чем объехать
+    const tr1 =
+        !J || J.same
+          ? t
+          : B.lanes1 && !A.lanes1
+            ? smooth(J.s + 60, J.s + 180, s)
+            : A.lanes1 && !B.lanes1
+              ? smooth(J.s - 180, J.s - 60, s)
+              : t,
+      mixR = k => lerp(A[k], B[k], tr1);
     p.AL[j] = EL - mix('al');
-    p.AR[j] = ER + mix('ar');
+    p.AR[j] = ER + mixR('ar');
     p.WL[j] = EL - mix('wl');
-    p.WR[j] = ER + mix('wr');
+    p.WR[j] = ER + mixR('wr');
     p.OX[j] = p.WL[j] - 1 - 62 * ox * ox;
     const land = T => (q.type === T ? smooth(0, 60, s - q.s0) * smooth(0, 60, q.s1 - s) : 0);
     // в поле стена далеко, а земля начинается сразу за колеёй
@@ -253,6 +288,37 @@ export class Path {
     }
     p.TL[j] = tl;
     p.TR[j] = tr;
+    if (q.type === 'fork' || q.type === 'ramp') this.split(p, j, q, s - q.nose);
+  }
+  /** Развилка: лишние ряды справа, остров, труба. На второй ветви до «носа» всё то же самое, но от другой оси */
+  split(p, j, q, d) {
+    const pipe = d >= 0 && d < FORK.tube;
+    if (q.type === 'ramp') {
+      if (!pipe) return;
+      // пока едем в трубе, поперечник — её собственный, что бы ни ждало дальше
+      p.TL[j] = p.TR[j] = SIDE.OPEN;
+      p.EL[j] = 0;
+      p.ER[j] = 2 * p.LW[j];
+      p.AL[j] = -0.9;
+      p.AR[j] = p.ER[j] + 0.9;
+      p.WL[j] = FORK.own - FORK.half;
+      p.WR[j] = FORK.own + FORK.half;
+      p.BL[j] = p.WL[j] - 1.4;
+      p.BR[j] = p.WR[j] + 1.4;
+      return;
+    }
+    const { mask, edge } = widen(d),
+      w = (edge - 4) * p.LW[j],
+      k = w ? smooth(-70, -6, d) : 0;
+    p.M[j] |= mask;
+    p.ER[j] += w;
+    p.AR[j] += w - 2.5 * k;
+    p.WR[j] += w - 1.75 * k;
+    p.BR[j] = p.WR[j] + (pipe ? 1.5 : 0.15);
+    if (d > -14 && pipe | (d < 0)) p.TR[j] = SIDE.OPEN;
+    if (this.cut?.s !== q.nose || d >= 0) return;
+    for (const c of ['EL', 'ER', 'AL', 'AR', 'WL', 'WR', 'BL', 'BR', 'OX']) p[c][j] -= FORK.off;
+    p.M[j] >>= FORK.slots;
   }
   /** Насколько близко шпилька: 0…1 */
   hair(q, s) {
@@ -326,18 +392,19 @@ export class Path {
     const b = 1 << i;
     return this.int('M', s) & b ? (this.int('O', s) & b ? -1 : 1) : 0;
   }
-  /** Попутные ряды на метре s */
-  lanes(s) {
+  /** Попутные ряды на метре s. За развилкой — только те, что по ту же сторону острова, где x */
+  lanes(s, x) {
     const m = this.int('M', s) & ~this.int('O', s),
+      isle = x !== undefined && this.isle(s),
       o = [];
-    for (let i = 0; i < 8; i++) if ((m >> i) & 1) o.push(i);
+    for (let i = 0; i < 8; i++) if ((m >> i) & 1 && (!isle || i > 4 === x > FORK.gap)) o.push(i);
     return o;
   }
   /** Ближайший попутный ряд к месту x */
   nearest(x, s) {
     let b = 2,
       d = 1e9;
-    for (const i of this.lanes(s)) {
+    for (const i of this.lanes(s, x)) {
       const q = Math.abs(this.laneX(i, s) - x);
       if (q < d) {
         d = q;
@@ -346,11 +413,21 @@ export class Path {
     }
     return b;
   }
-  wallL(s) {
-    return this.val('WL', s);
+  /** Стены в точке x. За развилкой между дорогами стоит остров, и у каждой стена своя; без x — у главной */
+  wallL(s, x) {
+    return x > FORK.gap && this.isle(s) ? FORK.axis - FORK.half : this.val('WL', s);
   }
-  wallR(s) {
-    return this.val('WR', s);
+  wallR(s, x) {
+    return !(x > FORK.gap) && this.isle(s) ? FORK.axis - FORK.half - 1.4 : this.val('WR', s);
+  }
+  /** Между дорогами остров: главная слева, труба съезда справа */
+  isle(s) {
+    const q = this.on(s);
+    return q.type === 'fork' && s >= q.nose && s < q.nose + FORK.tube;
+  }
+  /** Ось главной дороги относительно своей: на съезде всё, что стоит до «носа», левее */
+  seam(s) {
+    return this.cut && s < this.cut.s ? -FORK.off : 0;
   }
 
   // ---------- земля вокруг
@@ -407,7 +484,8 @@ export class Path {
       wtr = this.val('WATER', s),
       city = this.val('CITY', s),
       rye = this.val('RYE', s),
-      opp = ox > BL - 40;
+      opp = ox > BL - 40,
+      pipe = (q.type === 'fork' && this.cut?.s !== q.nose) || q.type === 'ramp' ? q : null;
     for (let side = 0; side < 2; side++) {
       const c = side ? cr : cl,
         e = side ? BR : opp ? ox - 19.6 : BL,
@@ -451,6 +529,10 @@ export class Path {
           y = lerp(y, h, hills);
         }
         if (rye > 0) y = lerp(y, 0.03 * rough * smooth(0, 6, w) + (rough * 5.5 + 1.5) * smooth(34, 190, w), rye);
+        if (pipe && (side || pipe.type === 'ramp')) {
+          const d = s - pipe.nose;
+          y += 7.4 * mound(d) * smooth(0, 1.2, w) + 5.6 * tail(d) * smooth(0, 11, w) * (1 - smooth(20, 90, w));
+        }
         if (city > 0) y = lerp(y, kerb, city);
         if (wtr > 0) y = lerp(y, -16 - (py - this.val('Y', q.s0)), smooth(0.05, 0.6, wtr) * smooth(0, 1, w));
         D[i] = x;

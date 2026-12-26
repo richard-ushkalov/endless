@@ -33,8 +33,8 @@ export class Debris extends Rigid {
       e = this.R.elements,
       [a, b, c] = this.size,
       S = this.surface,
-      wl = S.left(-this.p.z),
-      wr = S.right(-this.p.z),
+      wl = S.left(-this.p.z, this.p.x),
+      wr = S.right(-this.p.z, this.p.x),
       slope = S.slope(-this.p.z),
       base = S.base(this.p.x, -this.p.z);
     this.t += dt;

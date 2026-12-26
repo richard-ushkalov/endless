@@ -4,7 +4,7 @@ import { cv, tex } from './textures.js';
 
 const FONT = '"PT Sans Narrow","Roboto Condensed","Arial Narrow",Arial,sans-serif',
   W = 2048,
-  H = 1024;
+  H = 1536;
 /** имя → [u0, v0, u1, v1] */
 export const PLATE = {};
 /** Шпильки перевала подписаны буквами по порядку спуска — так считают повороты на японских перевалах */
@@ -493,6 +493,159 @@ export function plateAtlas() {
         ].map(([x, y]) => [x, y]),
         '#111',
       );
+  });
+  // щиты развилки: стрела, название и картинка, по которой дорогу узнают раньше, чем прочтут
+  const arrow = (x, y, k, a) => {
+    g.save();
+    g.translate(x, y);
+    g.rotate(a);
+    g.scale(k, k);
+    poly(
+      [
+        [-10, 58],
+        [-10, -8],
+        [-34, 14],
+        [-34, -16],
+        [0, -54],
+        [34, -16],
+        [34, 14],
+        [10, -8],
+        [10, 58],
+      ],
+      '#eef2f4',
+    );
+    g.restore();
+  };
+  const ICON = {
+    touge: () => {
+      poly(
+        [
+          [0, 70],
+          [46, -8],
+          [66, 22],
+          [92, -30],
+          [150, 70],
+        ],
+        '#eef2f4',
+      );
+      line(
+        [
+          [18, 62],
+          [70, 50],
+          [48, 34],
+          [92, 26],
+        ],
+        7,
+        '#0b5a34',
+      );
+    },
+    avenue: () => {
+      for (const [x, h, w] of [
+        [4, 66, 24],
+        [32, 98, 26],
+        [62, 54, 22],
+        [88, 84, 26],
+        [118, 60, 24],
+      ]) {
+        g.fillStyle = '#eef2f4';
+        g.fillRect(x, 70 - h, w, h);
+        g.fillStyle = '#0d3f86';
+        for (let y = 76 - h; y < 60; y += 14) for (let q = 5; q < w - 5; q += 9) g.fillRect(x + q, y, 4, 7);
+      }
+    },
+    bridge: () => {
+      line(
+        [
+          [0, 48],
+          [150, 48],
+        ],
+        9,
+        '#eef2f4',
+      );
+      line(
+        [
+          [44, 70],
+          [44, -30],
+        ],
+        9,
+        '#eef2f4',
+      );
+      line(
+        [
+          [106, 70],
+          [106, -30],
+        ],
+        9,
+        '#eef2f4',
+      );
+      for (const q of [-1, 1])
+        for (let i = 1; i < 4; i++)
+          for (const x of [44, 106])
+            line(
+              [
+                [x, -26 + i * 8],
+                [x + q * i * 14, 46],
+              ],
+              3,
+              '#eef2f4',
+            );
+    },
+    field: () => {
+      line(
+        [
+          [75, 74],
+          [75, -28],
+        ],
+        7,
+        '#eef2f4',
+      );
+      for (let i = 0; i < 5; i++)
+        for (const q of [-1, 1]) {
+          g.fillStyle = '#eef2f4';
+          g.beginPath();
+          g.ellipse(75 + q * 17, -20 + i * 18, 8, 15, q * 0.6, 0, 7);
+          g.fill();
+        }
+    },
+  };
+  const NAME = {
+    touge: ['Перевал', '1340 м'],
+    avenue: ['Центр', '2 км'],
+    bridge: ['Большой мост', '864 м'],
+    field: ['Просёлок', 'напрямик'],
+  };
+  Object.keys(NAME).forEach((n, i) => {
+    for (const side of [0, 1])
+      cell('way' + side + n, i * 512, 1024 + side * 256, 512, 256, (w, h) => {
+        g.fillStyle = n === 'touge' || n === 'field' ? '#0b5a34' : '#0d3f86';
+        g.fillRect(0, 0, w, h);
+        g.strokeStyle = '#eef2f4';
+        g.lineWidth = 7;
+        g.strokeRect(9, 9, w - 18, h - 18);
+        const x = side ? w - 74 : 74;
+        arrow(x, 84, 0.95, side ? 0.72 : 0);
+        text(NAME[n][0], w / 2 + (side ? -42 : 42), 88, 92, '#eef2f4', 340);
+        g.save();
+        g.translate(side ? 44 : 318, 168);
+        g.scale(0.92, 0.92);
+        g.beginPath();
+        ICON[n]();
+        g.restore();
+        text(NAME[n][1], side ? 344 : 170, 200, 52, '#cfdcd6', 240, 400);
+      });
+  });
+  // «объезд препятствия с обеих сторон»
+  cell('both', 1792, 768, 256, 256, (w, h) => {
+    g.fillStyle = '#1a1c1e';
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = '#1150a8';
+    g.beginPath();
+    g.arc(w / 2, h / 2, 122, 0, 7);
+    g.fill();
+    g.strokeStyle = '#eef2f4';
+    g.lineWidth = 7;
+    g.stroke();
+    for (const q of [-1, 1]) arrow(w / 2 + q * 46, h / 2 + 8, 0.92, Math.PI + q * -0.62);
   });
   return tex(c, true, 8);
 }

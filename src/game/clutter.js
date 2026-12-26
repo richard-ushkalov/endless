@@ -45,6 +45,18 @@ export class Clutter {
     return (this.flat[kind] = g);
   }
 
+  /** Ось дороги сместилась; что осталось на прежней, пропадает */
+  slide(dx, gone) {
+    this.jets = this.jets.filter(j => !gone(j.x, j.s));
+    for (const j of this.jets) j.x += dx;
+    for (const f of this.fly) {
+      if (!f.b) continue;
+      if (gone(f.b.p.x, -f.b.p.z)) {
+        f.b = null;
+        f.mesh.visible = false;
+      } else f.b.p.x += dx;
+    }
+  }
   step(G, dt) {
     for (const f of this.fly) if (f.b) f.b.step(dt, 3);
     this.touch(G, G.car);
