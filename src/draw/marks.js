@@ -7,7 +7,7 @@ const VS =
   VERT +
   STAND +
   /* glsl */ `
-in vec4 iA,iB; // концы отрезка: поперёк и путь от начала отсчёта
+in vec4 iA,iB; // концы отрезка: поперёк, путь от начала отсчёта, высота земли
 in vec4 iC;    // полуширина, сила в начале и в конце, когда затянется
 in vec2 iD;    // время рождения, вид: 0 резина, 1 вода, 2 колея в грунте
 uniform float uFrom,uNow;
@@ -19,7 +19,7 @@ void main(){
   d=L>1e-4?d/L:vec2(0.,1.);
   vec2 q=mix(a,b,t)+vec2(d.y,-d.x)*position.x*iC.x;
   vM=vec4(position.x,mix(iC.y,iC.z,t)*k,iD.y,mix(iA.y,iB.y,t));
-  gl_Position=stand(vec3(q.x,.007,-q.y));
+  gl_Position=stand(vec3(q.x,.007+mix(iA.z,iB.z,t),-q.y));
   gl_Position.z-=.0004*gl_Position.w;
   if(k<=0.)gl_Position=vec4(2.,2.,2.,0.);
 }`;
@@ -94,22 +94,22 @@ export class Marks {
     this.hi = -1;
     this.mesh.geometry.instanceCount = 0;
   }
-  /** Новый отрезок, его номер. life — через сколько секунд след исчезнет */
-  add(x, s, half, k, kind, life, now) {
+  /** Новый отрезок, его номер. life — через сколько секунд след исчезнет, y — высота земли */
+  add(x, s, half, k, kind, life, now, y = 0) {
     const i = this.head;
     this.head = (i + 1) % this.N;
     this.n = Math.min(this.N, this.n + 1);
     const { iA, iB, iC, iD } = this.at;
-    iA.setXYZW(i, x, s - this.base, 0, 0);
-    iB.setXYZW(i, x, s - this.base, 0, 0);
+    iA.setXYZW(i, x, s - this.base, y, 0);
+    iB.setXYZW(i, x, s - this.base, y, 0);
     iC.setXYZW(i, half, k, k, life);
     iD.setXY(i, now, kind);
     this.touch(i);
     return i;
   }
   /** Дотянуть отрезок до новой точки */
-  pull(i, x, s, k) {
-    this.at.iB.setXY(i, x, s - this.base);
+  pull(i, x, s, k, y = 0) {
+    this.at.iB.setXYZ(i, x, s - this.base, y);
     this.at.iC.setZ(i, k);
     this.touch(i);
   }

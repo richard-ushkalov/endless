@@ -205,8 +205,8 @@ export class Unit {
     const T = this.P.road,
       s = this.c.s + this.dir * Math.max(6, Math.abs(this.c.v) * 0.7),
       x = T.isle(this.c.s) ? this.c.x : want, // за развилкой дорог две, и у каждой свои стены
-      l = T.wallL(s, x) + 1.25,
-      r = T.wallR(s, x) - 1.25,
+      l = T.sideL(s, x) + 1.25,
+      r = T.sideR(s, x) - 1.25,
       o = [clamp(want, l, r)];
     if (T.on(s).type === 'field') for (const q of [-7, -3.6, 0, 3.6, 7]) o.push(clamp(T.laneX(2, s) + q, l, r));
     else {

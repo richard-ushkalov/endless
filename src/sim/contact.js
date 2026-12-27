@@ -129,20 +129,29 @@ export function pair(a, b, h, log) {
 }
 
 const POST_Y = [0.26, 0.46, 0.66, 0.88, 1.15, 1.6, 2.3];
+/** Где столб вошёл в кузов: место, нормаль, скорость сближения, с какой силой кузов ещё держит, на сколько вдавлен */
+const bites = POST_Y.map(() => ({ r: new Vector3(), n: new Vector3(), v: new Vector3(), c: new Float32Array(6) }));
 /**
- * Кузов о столб p = { x, s, r — радиус, h — высота }. Столб тоньше, чем расстояние между точками кузова, поэтому ищет
- * он сам: на каких высотах вошёл внутрь. Нос складывается вокруг него клином
+ * Кузов о столб p = { x, y, s, r — радиус, h — высота }. Столб тоньше, чем расстояние между точками кузова, поэтому ищет
+ * он сам: на каких высотах вошёл внутрь. Нос складывается вокруг него клином. Ствол дерева ещё и поддаётся: snap — сила,
+ * при которой он гнётся, give — на сколько метров, прежде чем переломится. Ответ — переломился ли сейчас
  */
 export function post(a, p, h, log) {
   const A = a.crush,
     sa = A.shape,
     R = a.R.elements,
-    far = Math.hypot(p.x - a.p.x, -p.s - a.p.z),
+    X = p.x + (p.bx || 0) - a.p.x,
+    Z = -p.s + (p.bz || 0) - a.p.z,
+    y0 = p.y || 0,
+    far = Math.hypot(X, Z),
     k = Math.max(0, 1 - p.r / Math.max(far, 0.01)); // ближняя к машине образующая
-  if (far > a.reach + p.r + 0.3) return;
+  if (far > a.reach + p.r + 0.3) return false;
+  let m = 0,
+    sum = 0;
   for (const y of POST_Y) {
     if (y > p.h) break;
-    rb.set((p.x - a.p.x) * k, y - a.p.y, (-p.s - a.p.z) * k);
+    const b = bites[m],
+      rb = b.r.set(X * k, y0 + y - a.p.y, Z * k);
     const lx = R[0] * rb.x + R[1] * rb.y + R[2] * rb.z,
       ly = R[3] * rb.x + R[4] * rb.y + R[5] * rb.z + a.cy,
       lz = R[6] * rb.x + R[7] * rb.y + R[8] * rb.z + a.cz;
@@ -151,31 +160,57 @@ export function post(a, p, h, log) {
     const o = sa.probe(s3[0], s3[1], s3[2], false);
     if (o.d <= 0) continue;
     const { nx, ny, nz } = o;
-    n.set(-(R[0] * nx + R[3] * ny + R[6] * nz), 0, -(R[2] * nx + R[5] * ny + R[8] * nz)).normalize();
-    a.velocityAt(rb, va);
-    const vn = va.dot(n);
+    b.n.set(-(R[0] * nx + R[3] * ny + R[6] * nz), 0, -(R[2] * nx + R[5] * ny + R[8] * nz)).normalize();
+    a.velocityAt(rb, b.v);
+    b.vn = b.v.dot(b.n);
     A.at(s3[0], s3[1], s3[2], q);
-    const F0 = sa.strength(s3[0], s3[1], s3[2], Math.hypot(q[0], q[1], q[2])) * 1.5 * A.hard;
-    let mag = F0 * Math.min(1.5, o.d / GIVE);
-    if (vn > 0) mag *= Math.max(0.1, 1 - vn * 1.6);
-    else if (o.d > GIVE) {
-      const s = Math.min(o.d - GIVE, 0.12);
-      A.push(s3[0], s3[1], s3[2], -nx * s, -ny * s, -nz * s, 0.36);
-      a.work += s * F0;
-    }
-    f.copy(va).addScaledVector(n, -vn);
-    const vt = f.length();
-    f.multiplyScalar((-0.3 * mag) / (vt + 0.4)).addScaledVector(n, mag);
-    apply(a, rb, f, h, 0);
-    a.scrape = Math.max(a.scrape, vt);
-    if (log) log(a, null, rb.x + a.p.x, y, rb.z + a.p.z, vn, vt, mag, n, 3);
+    b.F = sa.strength(s3[0], s3[1], s3[2], Math.hypot(q[0], q[1], q[2])) * 1.5 * A.hard;
+    b.mag = b.F * Math.min(1.5, o.d / GIVE);
+    b.in = 0;
+    if (b.vn > 0) b.mag *= Math.max(0.1, 1 - b.vn * 1.6);
+    else if (o.d > GIVE) b.in = Math.min(o.d - GIVE, 0.12);
+    b.c.set([s3[0], s3[1], s3[2], nx, ny, nz]);
+    b.y = y0 + y;
+    sum += b.mag;
+    m++;
   }
+  if (!m) return false;
+  // пока сила меньше той, что держит ствол, мнётся одна машина; дальше гнётся он
+  const weak = p.snap ? Math.min(1, p.snap / sum) : 1,
+    own = p.snap ? 1 / (1 + (sum / p.snap) ** 8) : 1;
+  let bend = 0;
+  for (let i = 0; i < m; i++) {
+    const { r, n, v, vn, F, c, y } = bites[i],
+      mag = bites[i].mag * weak,
+      s = bites[i].in * own;
+    if (s > 0) {
+      A.push(c[0], c[1], c[2], -c[3] * s, -c[4] * s, -c[5] * s, 0.36);
+      a.work += s * F;
+    }
+    const give = bites[i].in * (1 - own);
+    if (give > bend) {
+      bend = give;
+      pw.copy(n);
+    }
+    f.copy(v).addScaledVector(n, -vn);
+    const vt = f.length();
+    f.multiplyScalar(((p.snap ? -0.45 : -0.3) * mag) / (vt + 0.4)).addScaledVector(n, mag);
+    apply(a, r, f, h, 0);
+    a.scrape = Math.max(a.scrape, vt);
+    if (log) log(a, null, r.x + a.p.x, y, r.z + a.p.z, vn, vt, mag, n, p.snap ? 4 : 3);
+  }
+  if (!bend) return false;
+  p.bend = (p.bend || 0) + bend;
+  p.bx = (p.bx || 0) - pw.x * bend;
+  p.bz = (p.bz || 0) - pw.z * bend;
+  return (p.gone = p.bend > p.give);
 }
 
 /** Наклон стены по двум точкам через 6 м. Ступенька — это торец острова у развилки, её держит демпфер */
 const tilt = (a, b) => (Math.abs(b - a) > 3 ? 0 : (b - a) / 6);
 
-/** Кузов об асфальт и отбойники: они не мнутся, мнётся машина */
+const UP = new Vector3(0, 1, 0);
+/** Кузов об асфальт, землю и отбойники: они не мнутся, мнётся машина */
 export function world(a, h, log) {
   const A = a.crush,
     sa = A.shape,
@@ -191,8 +226,18 @@ export function world(a, h, log) {
     wr = S.right(s0, x0),
     kl = tilt(S.left(s0 - 3, x0), S.left(s0 + 3, x0)),
     kr = tilt(S.right(s0 - 3, x0), S.right(s0 + 3, x0)),
-    bow = S.bend(s0) / 2;
-  if (R[4] > 0.93 && a.p.y > a.cy - 0.12 && (a.free || (a.p.x > wl + a.reach + 0.4 && a.p.x < wr - a.reach - 0.4)))
+    bow = S.bend(s0) / 2,
+    // рядом земля: у неё своя высота в каждой точке, и она мягче асфальта
+    land = !!S.verge && [-1, 1].some(k => S.verge(x0 + k * a.reach, s0) > 0),
+    top = land ? S.base(x0, s0) + 1.6 : 0,
+    way = a.v.z < 0 ? 1 : -1,
+    brow = land ? S.brow(s0, x0, way) : null;
+  if (
+    !land &&
+    R[4] > 0.93 &&
+    a.p.y > a.cy - 0.12 &&
+    (a.free || (a.p.x > wl + a.reach + 0.4 && a.p.x < wr - a.reach - 0.4))
+  )
     return;
   for (let i = 0; i < N; i++) {
     const x = P[i * 3],
@@ -205,11 +250,20 @@ export function world(a, h, log) {
     ra.set(R[0] * lx + R[3] * ly + R[6] * lz, R[1] * lx + R[4] * ly + R[7] * lz, R[2] * lx + R[5] * ly + R[8] * lz);
     const wx = ra.x + a.p.x,
       wy = ra.y + a.p.y;
-    for (let w = 0; w < 3; w++) {
-      let d = 0;
+    for (let w = 0; w < (brow === null ? 3 : 4); w++) {
+      let d = 0,
+        soil = false;
       if (w === 0) {
         d = -wy;
-        n.set(0, 1, 0);
+        n.copy(UP);
+        if (land && wy < top) {
+          const s = -ra.z - a.p.z;
+          d += S.base(wx, s);
+          if (d > 0 && (soil = S.verge(wx, s) > 0)) d *= S.tilt(wx, s, n).y;
+        }
+      } else if (w === 3) {
+        d = way * (-ra.z - a.p.z - brow);
+        n.set(0, 0, way);
       } else if (a.free || wy > 1.08) continue;
       else if (w === 1) {
         if (a.p.x < wl - 1.2) continue;
@@ -224,7 +278,7 @@ export function world(a, h, log) {
       a.velocityAt(ra, va);
       const vn = va.dot(n),
         c = Math.hypot(q[0], q[1], q[2]),
-        F0 = sa.F[i] * (sa.strength(x, y, z, c) / sa.strength(x, y, z, 0)) * (w ? 0.9 : 1.25);
+        F0 = sa.F[i] * (sa.strength(x, y, z, c) / sa.strength(x, y, z, 0)) * (w ? 0.9 : soil ? 0.6 : 1.25);
       let mag = F0 * Math.min(1.5, d / GIVE);
       if (vn > 0) mag *= Math.max(0.1, 1 - vn * 1.6);
       else if (d > GIVE) {
@@ -241,12 +295,12 @@ export function world(a, h, log) {
       }
       f.copy(va).addScaledVector(n, -vn);
       const vt = f.length(),
-        mu = w ? 0.26 : 0.55;
+        mu = w ? 0.26 : soil ? 0.7 : 0.55;
       f.multiplyScalar((-mu * mag) / (vt + 0.4)).addScaledVector(n, mag);
       apply(a, ra, f, h, 0);
       a.scrape = Math.max(a.scrape, vt);
-      if (w) a.side = w === 1 ? -1 : 1;
-      if (log) log(a, null, wx, Math.max(wy, 0.04), ra.z + a.p.z, vn, vt, mag, n, w);
+      if (w === 1 || w === 2) a.side = w === 1 ? -1 : 1;
+      if (log) log(a, null, wx, soil ? wy : Math.max(wy, 0.04), ra.z + a.p.z, vn, vt, mag, n, soil ? 5 : w);
     }
   }
 }

@@ -21,7 +21,7 @@ out float vAo;
 flat out vec2 vI; // видимость и случайное
 void main(){
   vec3 at=vec3(iA.x,iA.y,-(iA.z-uBase));
-  float far=length(vec2(at.x-uMe.x,at.z-2.-uMe.y)),fade=(iA.w>.5?1.:smoothstep(uLod.x,uLod.y,far))*(1.-smoothstep(uLod.z,uLod.w,far)); // iA.w — дерево в глубине: подробной сетки у него нет
+  float far=length(vec2(at.x-uMe.x,at.z-2.-uMe.y)),fade=(iA.w>.5&&iA.w<1.5?1.:smoothstep(uLod.x,uLod.y,far))*(1.-smoothstep(uLod.z,uLod.w,far)); // iA.w: 1 — дерево в глубине, подробной сетки у него нет; от 2 — его задела машина
   if(fade<.004){
     gl_Position=vec4(2.,2.,2.,1.);
     return;
@@ -29,9 +29,18 @@ void main(){
   float k=iB.x,rnd=iB.z,c=cos(iB.w),s=sin(iB.w);
   vec3 p=position*k,n=aN.xyz;
   vO=p+vec3(rnd*37.,rnd*11.,0.);
-  p.x+=iB.y*p.y*p.y; // сгибается к дороге
+  if(iA.w<1.5)p.x+=iB.y*p.y*p.y; // сгибается к дороге
   p=vec3(c*p.x+s*p.z,p.y,c*p.z-s*p.x);
   n=vec3(c*n.x+s*n.z,n.y,c*n.z-s*n.x);
+  if(iA.w>1.5&&p.y>.45){
+    // клонится и падает на изломе ствола
+    float a=iA.w-2.,ct=cos(iB.y),st=sin(iB.y);
+    vec3 ax=vec3(sin(a),0.,-cos(a));
+    p.y-=.45;
+    p=p*ct+cross(ax,p)*st+ax*dot(ax,p)*(1.-ct);
+    n=n*ct+cross(ax,n)*st+ax*dot(ax,n)*(1.-ct);
+    p.y+=.45;
+  }
   // порывы идут по лесу волнами: одна и та же волна проходит по всем деревьям
   vec2 w=uAir.xy;
   float force=length(w),g=texture(tNoise,(at.xz-w*uTime)*.011).r,push=.3+1.3*g,h=max(p.y,0.);

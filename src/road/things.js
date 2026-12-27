@@ -13,6 +13,7 @@ export const THING = {
   kiosk: { size: [0.32, 3, 0.95], mass: 260, hold: 16e3 },
   meter: { size: [0.17, 1.36, 0.12], mass: 18, hold: 1400 },
   scarecrow: { size: [0.5, 2.2, 0.5], mass: 9, hold: 250, bits: 2 },
+  stub: { size: [0.11, 1.0, 0.06], mass: 2.6, hold: 60 },
   stack: { size: [0.7, 2.6, 0.7], mass: 34 },
 };
 for (const k in THING) {

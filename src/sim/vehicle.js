@@ -18,6 +18,7 @@ const m4 = new Matrix4(),
   at = new Vector3(),
   push = new Vector3(),
   spot = new Vector3(),
+  nrm = new Vector3(),
   out = { fx: 0, fy: 0, rho: 0 };
 
 export class Vehicle extends Rigid {
@@ -235,9 +236,9 @@ export class Vehicle extends Rigid {
       const e = this.R.elements,
         f = c.wing * sp * sp;
       at.set(e[6] * c.b, 0, e[8] * c.b);
-      this.force(at, push.set(0, -f * 1.6, 0));
+      this.force(at, push.set(0, -f * 1.2, 0));
       at.set(-e[6] * c.a, 0, -e[8] * c.a);
-      this.force(at, push.set(0, -f * 0.5, 0));
+      this.force(at, push.set(0, -f * 0.9, 0));
     } // прижим
     if (this.tow) {
       const e = this.R.elements,
@@ -309,6 +310,11 @@ export class Vehicle extends Rigid {
       w.y += w.v * h;
       w.bump = Math.max(w.bump, Math.abs(rate));
       this.force(spot.set(w.rx, w.ry, w.rz), push.set(0, Fs + link, 0));
+      if (N > 0 && this.surface.verge?.(x, -z) > 0) {
+        // на откосе земля толкает колесо не только вверх, но и под уклон
+        this.surface.tilt(x, -z, nrm);
+        this.force(spot.set(w.rx, w.ry, w.rz), push.set((N * nrm.x) / nrm.y, 0, (N * nrm.z) / nrm.y));
+      }
       if (w.lost) {
         this.drag(w, N, hg - p.y);
         continue;

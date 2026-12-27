@@ -244,10 +244,10 @@ export class Police {
     if (type === 'avenue' || type === 'fork' || type === 'ramp') return null;
     const w = T.nextWork(s - 60);
     if (w && s > w[0] - 260 && s < w[1] + 30) return null;
-    if (T.wallR(s) - T.val('ER', s) < 2.3) return null;
+    if (T.sideR(s) - T.val('ER', s) < 2.3) return null;
     const p = this.tr.parked;
     if (p.state !== 'off' && Math.abs(p.s - s) < 40) return null;
-    return T.wallR(s) - 1.35;
+    return T.sideR(s) - 1.35;
   }
   next(s) {
     this.at = s + 1500 + 2400 * hash(this.seed, 32, ++this.n);
@@ -404,8 +404,8 @@ export class Police {
     let role = M[this.r.int(M.length)];
     if (!wide && (role === 'front' || role === 'flank')) role = this.level > 1 ? 'pit' : 'ram';
     // с какой стороны больше места
-    const l = c.x - T.wallL(c.s, c.x),
-      r = T.wallR(c.s, c.x) - c.x,
+    const l = c.x - T.sideL(c.s, c.x),
+      r = T.sideR(c.s, c.x) - c.x,
       side = l < 3.2 ? 1 : r < 3.2 ? -1 : this.r.next() < r / (l + r) ? 1 : -1;
     u.attack(role, side);
   }

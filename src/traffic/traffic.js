@@ -333,7 +333,7 @@ export class Traffic {
       if (road.tunnelAt(s) || !road.plain(s, s, 60)) this.nextPark = s + 200;
       else {
         this.setType(q, r.pick(['hatch', 'sedan', 'old', 'van', 'suv']), r.int(1e9));
-        Object.assign(q, still, { s, x: road.wallR(s) - 1.33, yaw: 0.03, state: 'parked', seen: false, haz: 1 });
+        Object.assign(q, still, { s, x: road.sideR(s) - 1.33, yaw: 0.03, state: 'parked', seen: false, haz: 1 });
       }
     }
     if (q.state === 'off') {

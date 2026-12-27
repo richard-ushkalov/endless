@@ -62,10 +62,12 @@ export class Tracks {
       }
       const x = b.p.x + w.rx,
         s = -(b.p.z + w.rz),
-        soft = this.kit.track.int('KIND', s) === KIND.DIRT || w.ground < 0.72,
+        land = this.kit.track.verge(x, s) > 0,
+        y = land ? b.surface.height(x, s) : 0,
+        soft = land || this.kit.track.int('KIND', s) === KIND.DIRT || w.ground < 0.72,
         v = Math.abs(w.vx),
         sl = sat((w.slide - (w.abs ? 1.6 : 1.1)) / 3.4) * sat(w.load / (0.55 * c.load0));
-      if (soft && (v > 2 || sl > 0)) this.put(l, x, s, 0.1 * (c.big ? 1.8 : 1), 0.35 + 0.65 * sl, 2, 60, STEP);
+      if (soft && (v > 2 || sl > 0)) this.put(l, x, s, 0.1 * (c.big ? 1.8 : 1), 0.35 + 0.65 * sl, 2, 60, STEP, y);
       else if (sl > 0.05)
         this.put(l, x, s, 0.098 * (c.big ? 1.8 : 1), Math.sqrt(sl) * (0.78 + 0.22 * dry), 0, 30 + 60 * dry, STEP);
       else if (dry < 0.7 && v > 4) this.put(l, x, s, 0.1, (1 - dry) * 0.9, 1, 1.5, ROLL);
@@ -89,18 +91,18 @@ export class Tracks {
         ROLL,
       );
   }
-  put(l, x, s, half, k, kind, life, step) {
+  put(l, x, s, half, k, kind, life, step, y = 0) {
     const m = this.m;
     if (l.i < 0 || l.kind !== kind || Math.abs(s - l.s) + Math.abs(x - l.x) > step * 6 + 3) {
-      l.i = m.add(x, s, half, k * 0.2, kind, life, this.now);
+      l.i = m.add(x, s, half, k * 0.2, kind, life, this.now, y);
       l.x = x;
       l.s = s;
       l.kind = kind;
       return;
     }
-    m.pull(l.i, x, s, k);
+    m.pull(l.i, x, s, k, y);
     if (Math.hypot(x - l.x, s - l.s) >= step) {
-      l.i = m.add(x, s, half, k, kind, life, this.now);
+      l.i = m.add(x, s, half, k, kind, life, this.now, y);
       l.x = x;
       l.s = s;
     }

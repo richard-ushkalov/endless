@@ -265,6 +265,30 @@ export class Fx {
         floor: true,
       });
   }
+  /** Комья земли или щепки и кора: bark */
+  earth(x, y, z, n, vx, vz, bark) {
+    for (let i = 0; i < n; i++) {
+      const q = 0.5 + 0.7 * Math.random();
+      this.add({
+        kind: 3,
+        x: x + (Math.random() - 0.5) * 0.3,
+        y: y + (Math.random() - 0.3) * 0.3,
+        z: z + (Math.random() - 0.5) * 0.3,
+        vx: vx * 0.5 + (Math.random() - 0.5) * 5,
+        vy: 0.8 + Math.random() * 4,
+        vz: vz * 0.5 + (Math.random() - 0.5) * 5,
+        size: (bark ? 0.012 : 0.009) + 0.045 * Math.random() ** 3,
+        life: 1.8,
+        r: (bark ? 4.2 : 0.9) * q,
+        g: (bark ? 2.9 : 0.6) * q,
+        b: (bark ? 1.8 : 0.35) * q,
+        vr: 12 * (Math.random() - 0.5),
+        drag: 0.35,
+        grav: 9.8,
+        floor: y - 0.6,
+      });
+    }
+  }
   smoke(x, y, z, n, vx, vz, o = {}) {
     for (let i = 0; i < n; i++)
       this.add({
@@ -302,8 +326,9 @@ export class Fx {
       p.z += p.vz * dt;
       p.size += p.grow * dt;
       p.rot += p.vr * dt;
-      if (p.floor && p.y < 0.012) {
-        p.y = 0.012;
+      const low = p.floor === true ? 0.012 : p.floor;
+      if (low !== false && p.y < low) {
+        p.y = low;
         p.vy = Math.abs(p.vy) * 0.32;
         p.vx *= 0.7;
         p.vz *= 0.7;

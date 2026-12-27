@@ -24,6 +24,7 @@ import { Forks } from './forks.js';
 import { Street } from '../people/street.js';
 import { Start } from './start.js';
 import { Lessons } from './lessons.js';
+import { Timber } from './timber.js';
 import { beyond, LOT, lotNear } from '../road/lot.js';
 
 /** Сколько воды, м, выпало до начала заезда */
@@ -91,6 +92,7 @@ export class Game {
     this.lessons = this.use(new Lessons());
     this.police = this.use(kit.police);
     this.use(new Street());
+    this.timber = this.use(new Timber(kit));
     this.use(new Forks(kit)); // последним: дорога меняется, когда такт уже посчитан
     this.reset(store.seed, true);
   }
@@ -211,7 +213,7 @@ export class Game {
     t.setType(g, 'hero', 1);
     Object.assign(g, parked, {
       s: b.dist,
-      x: this.kit.track.wallR(b.dist) - 1.3,
+      x: this.kit.track.sideR(b.dist) - 1.3,
       yaw: b.yaw || 0.2,
       haz: 0,
       hurt: true,
@@ -230,7 +232,7 @@ export class Game {
     g.view.lights(0, 0, 0, 0, 0);
     t.setType(p, 'sedan', 12);
     p.view.livery(2, 0.56, 0.57, 0.58);
-    Object.assign(p, parked, { s: b.dist - 13, x: this.kit.track.wallR(b.dist - 13) - 1.2, yaw: -0.05, haz: 1 });
+    Object.assign(p, parked, { s: b.dist - 13, x: this.kit.track.sideR(b.dist - 13) - 1.2, yaw: -0.05, haz: 1 });
   }
   /** Старт с ходу: так начинаются повторный заезд и проверки */
   begin() {
@@ -322,6 +324,7 @@ export class Game {
       [{ body: c, kappa, vk: T.vcurv(c.s) }, ...loose.map(o => ({ body: o.body, kappa: T.curv(o.body.s), vk: 0 }))],
       dt,
       this.impact.log,
+      (b, p) => this.timber.fell(this, b, p),
     );
     c.after();
     tr.follow();

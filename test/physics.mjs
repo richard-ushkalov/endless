@@ -3,9 +3,13 @@ import { readFileSync } from 'node:fs';
 import { Vector4 } from 'three';
 import { Car } from '../src/game/car.js';
 import { packWreck, unpackWreck } from '../src/game/save.js';
+import { Road } from '../src/road/road.js';
+import { TRUNK } from '../src/road/grove.js';
+import { GROW } from '../src/road/parts/wood.js';
 import { advance } from '../src/sim/arena.js';
 import { Fittings } from '../src/sim/fittings.js';
 import { chassis } from '../src/sim/specs.js';
+import { Surface } from '../src/sim/surface.js';
 import { Vehicle } from '../src/sim/vehicle.js';
 
 const STEP = 1 / 120;
@@ -262,6 +266,88 @@ for (const i of [0, 3]) {
     '   оторвано и открыто то же самое',
     g.hide === fits[0].hide && g.doors.every((d, i) => !d || d.st === fits[0].doors[i].st),
   );
+}
+
+// ---------- лес: стволы держат удар или ломаются по толщине, а не по тому, что это дерево
+/** Радиус ствола на высоте y: первая труба сетки — он и есть, её кольца записаны подряд */
+function girth(M, y) {
+  const rings = [];
+  for (let v = 0; v < M.count; v++) {
+    const len = M.u[v * 3 + 1],
+      last = rings.at(-1);
+    if (last && len < last.len) break;
+    if (last?.len !== len) rings.push({ len, p: [] });
+    rings.at(-1).p.push([0, 1, 2].map(k => M.p[v * 3 + k]));
+  }
+  let low = null;
+  for (const { p } of rings) {
+    p.pop(); // шов: первая точка кольца повторяется
+    const c = [0, 1, 2].map(k => p.reduce((a, q) => a + q[k], 0) / p.length),
+      r = p.reduce((a, q) => a + Math.hypot(q[0] - c[0], q[1] - c[1], q[2] - c[2]), 0) / p.length;
+    if (c[1] >= y && low) return low.r + ((r - low.r) * (y - low.y)) / (c[1] - low.y);
+    low = { y: c[1], r };
+  }
+  return 0;
+}
+{
+  let off = 0,
+    who = '';
+  for (const [kind, list] of Object.entries(TRUNK))
+    list.forEach((r, i) => {
+      const d = Math.abs(girth(GROW[kind].make(i, 0), 0.55) / r - 1);
+      if (d > off) ((off = d), (who = kind + i));
+    });
+  between('толщина стволов в таблице и в сетке расходится на', off * 100, 0, 6, `% (${who})`);
+}
+{
+  const T = new Road(34034, 'grove'),
+    ground = new Surface(T),
+    /** Дерево породы kind толщиной от lo до hi у обочины; соседние убираем: проверяем одно */
+    find = (kind, lo, hi) => {
+      for (let k = 46; k < 100; k++) {
+        const p = T.posts(k).find(q => q.tree?.base === kind && q.r > lo && q.r < hi && q.x > 0 && q.x < 13);
+        if (!p) continue;
+        for (const c of [k - 1, k, k + 1]) for (const q of T.posts(c)) q.gone = q !== p;
+        return p;
+      }
+    },
+    /** Въезжает в дерево на скорости v; возвращает машину и сломалось ли оно */
+    hit = (p, v) => {
+      const b = body('hero', p.x, p.s - 10, v);
+      b.surface = ground;
+      b.p.y += T.ground(p.x, p.s - 10);
+      let down = false;
+      p.bend = p.bx = p.bz = 0;
+      p.gone = false;
+      for (let t = 0; t < 1.2; t += STEP) advance([{ body: b }], STEP, null, (_, q) => (down ||= q === p));
+      return { b, down, v: Math.hypot(b.v.x, b.v.z) };
+    };
+  {
+    const r = hit(find('pine', 0.18, 0.24), 16.7);
+    yes('сосна на 60 км/ч устояла, машина встала', !r.down && r.v < 3, `(${(r.v * 3.6).toFixed(0)} км/ч)`);
+    between('   нос обернулся вокруг ствола на', r.b.crush.worst * 100, 40, 110, 'см');
+  }
+  {
+    const r = hit(find('birch', 0.06, 0.1), 22);
+    yes('тонкая берёза на 80 км/ч переломилась', r.down);
+    between('   и забрала скорости', 79.2 - r.v * 3.6, 2, 45, 'км/ч');
+  }
+  {
+    const r = hit(find('sapling', 0, 0.04), 16.7);
+    yes(
+      'подрост машину не держит',
+      r.down && r.b.crush.worst < 0.12,
+      `(вмятина ${(r.b.crush.worst * 100).toFixed(0)} см)`,
+    );
+  }
+  {
+    // за обочиной лес, а не стена: с дороги можно съехать и вернуться
+    let out = 0;
+    for (let s = 1500; s < 3000; s += 25)
+      for (const x of [T.val('BR', s) + 6, T.val('BL', s) - 6])
+        if (ground.left(s, x) > x || ground.right(s, x) < x) out++;
+    yes('в шести метрах за обочиной нет невидимой стены', !out, `(мест со стеной: ${out})`);
+  }
 }
 
 // ---------- один и тот же заезд дважды даёт одно и то же

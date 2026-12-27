@@ -84,7 +84,7 @@ function rail(W) {
       (t, k, j) => {
         const s = k * step;
         if (t.int(j ? 'TL' : 'TR', s) !== SIDE.VALLEY) return null;
-        return [j ? t.wallL(s) : t.wallR(s), 0, s, 0, j ? -1 : 1, 1, 0, 0];
+        return [j ? t.sideL(s) : t.sideR(s), 0, s, 0, j ? -1 : 1, 1, 0, 0];
       },
       0,
       2,

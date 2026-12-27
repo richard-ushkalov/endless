@@ -520,6 +520,8 @@ export function broad(
     kids[par[i]].push(i);
   }
   const rad = Array.from(area, a => a ** (1 / 2.15)),
+    // ствол и главные сучья живут дольше тонких веток и успевают потолстеть: у старого дерева они вдвое толще
+    girth = rad.map(q => q * (1 + 0.95 * smooth(0.055, 0.1, q))),
     deep = new Float32Array(N);
   for (let i = 1; i < N; i++) deep[i] = deep[par[i]] + (rad[i] < 0.07 ? 1 : 0);
   // цепочки: от развилки до развилки продолжает самый толстый сук
@@ -541,8 +543,8 @@ export function broad(
       ph2 = r.next();
     M.tube(
       keep.map((i, q) => (from < 0 && !q ? pts[i].clone().add(V(0, -0.35, 0)) : pts[i])),
-      keep.map((i, q) => (from >= 0 && !q ? Math.min(rad[i], big * 1.15) : rad[i])),
-      big > 0.14 ? (lod ? 6 : 11) : big > 0.06 ? 5 : 3,
+      keep.map((i, q) => (from >= 0 && !q ? Math.min(girth[i], girth[chain[1]] * 1.15) : girth[i])),
+      from < 0 ? [12, 7, 5][lod] : big > 0.06 ? 5 : 3,
       bark,
       {
         flare: from < 0 ? 0.6 : 0,

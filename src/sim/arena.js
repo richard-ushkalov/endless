@@ -4,8 +4,8 @@ import { pair, post, world } from './contact.js';
 
 export const SUB = 8;
 
-/** cars — [{ body, kappa, vk }], log — кто кого и где ударил (для звука, искр и стёкол) */
-export function advance(cars, dt, log) {
+/** cars — [{ body, kappa, vk }], log — кто кого и где ударил (для звука, искр и стёкол), fell — кто какое дерево сломал */
+export function advance(cars, dt, log, fell) {
   const live = cars.filter(c => !c.body.asleep),
     h = dt / SUB,
     near = [];
@@ -19,14 +19,14 @@ export function advance(cars, dt, log) {
     }
   for (const c of live) {
     c.body.open();
-    c.posts = c.body.surface.posts?.(c.body.s, c.body.reach + 1 + c.body.v.length() * dt);
+    c.posts = c.body.surface.posts?.(c.body.s, c.body.reach + 1 + c.body.v.length() * dt, c.body.x);
   }
   for (let k = 0; k < SUB; k++) {
     for (const c of live) c.body.forces(h, c.vk || 0);
     for (const [a, b] of near) pair(a, b, h, log);
     for (const c of live) {
       world(c.body, h, log);
-      if (c.posts) for (const p of c.posts) post(c.body, p, h, log);
+      if (c.posts) for (const p of c.posts) if (!p.gone && post(c.body, p, h, log)) fell?.(c.body, p);
       c.body.close(h, c.kappa || 0);
     }
   }

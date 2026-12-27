@@ -20,6 +20,31 @@ export const KINDS = {
   turf: 3,
   reed: 2,
 };
+/**
+ * Радиус ствола на высоте бампера, м, у дерева обычного размера: физика не выращивает сетку, ей хватает числа.
+ * Сверяет их с сеткой test/physics.mjs
+ */
+export const TRUNK = {
+  pine: [0.211, 0.206, 0.203],
+  spruce: [0.228, 0.205],
+  sapling: [0.022, 0.024],
+  birch: [0.12, 0.097],
+  arch: [0.038, 0.037],
+  maple: [0.2, 0.193],
+  linden: [0.177, 0.185],
+  oak: [0.221],
+};
+const SAP = 100e6; // Па: на таком напряжении ломается живая древесина. В покое — вдвое раньше, но удар длится миг
+/**
+ * Ствол как препятствие. Толстый держит, тонкий гнётся и ломается: сила, при которой он уступает, растёт с кубом
+ * толщины. snap — эта сила на высоте бампера, Н; give — на сколько ствол отклонится, прежде чем переломится, м
+ */
+export function trunk(e) {
+  const r0 = TRUNK[e.base]?.[+e.kind.slice(e.base.length)];
+  if (!r0) return null;
+  const r = r0 * e.size;
+  return { x: e.x, y: e.y, s: e.s, r, h: 9, snap: (SAP * Math.PI * r ** 3) / 4 / 0.55, give: 0.2 + 3 * r, tree: e };
+}
 /** Чьи листья падают */
 export const LEAFY = { birch: 'birch', arch: 'birch', maple: 'maple', linden: 'linden', oak: 'oak', hazel: 'linden' };
 

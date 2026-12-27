@@ -82,8 +82,8 @@ export class Block {
       lanes = T.lanes(s),
       gap = lanes[(h(0) * lanes.length) | 0],
       gx = T.laneX(gap, s),
-      l = T.wallL(s),
-      r = T.wallR(s),
+      l = T.sideL(s),
+      r = T.sideR(s),
       yaw = 1.02,
       A = Math.cos(yaw) * 1.82 + Math.sin(yaw) * 4.65,
       crew = [];

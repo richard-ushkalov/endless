@@ -6,9 +6,11 @@ import { FORK } from './fork.js';
 import { LOT, lotNear, paved, rim } from './lot.js';
 import { YardWear } from './yard.js';
 import { litter, posts } from './city.js';
+import { CELL, plants, trunk } from './grove.js';
 import { decor } from './decor.js';
 import { rainAt, windAt } from './weather.js';
 
+const THICK = 0.3; // м: толщина отбойника
 const WORK_P = 3800; // раз в столько метров попадается ремонт, если есть место
 /** Заправка: раз в столько метров, если есть место; откуда начинаются, на сколько может сдвинуться; бетон вокруг колонок */
 const GAS = { step: 4700, from: 1250, play: 3900 };
@@ -272,12 +274,31 @@ export class Road extends Path {
     }
     return null;
   }
-  /** Столбы, о которые можно сложить машину, в клетке номер k по 32 м */
+  /** Сюда не попасть мимо стен: туннель или труба съезда */
+  shut(s) {
+    return this.tunnelAt(s) > 0 || this.isle(s);
+  }
+  /** Столбы и стволы, о которые можно сложить машину, в клетке номер k по 32 м */
   posts(k) {
     return this.once('posts', k, () => {
-      const o = posts(this, k * 32, k * 32 + 32);
+      const a = k * 32,
+        o = posts(this, a, a + 32);
       for (const e of this.decor(k))
         if (e.solid) o.push({ x: e.x + this.seam(e.s), s: e.s, r: e.solid[0], h: e.solid[1] });
+      for (let c = a / CELL; c * CELL < a + 32; c++)
+        for (const e of plants(this, c).all) {
+          const t = trunk(e);
+          if (t) o.push(t);
+        }
+      // там, где лесная дорога выходит на шоссе, отбойник начинается торцом
+      for (const q of new Set([this.on(a), this.on(a + 31)])) {
+        const was = this.sections[this.sections.indexOf(q) - 1];
+        if (!was || q.s0 < a || q.s0 >= a + 32 || !was.shape.deep === !q.shape.deep) continue;
+        o.push(
+          { x: this.sideR(q.s0) + THICK / 2, s: q.s0, r: 0.16, h: 0.82 },
+          { x: this.sideL(q.s0) - THICK, s: q.s0, r: 0.3, h: 0.9 },
+        );
+      }
       return o;
     });
   }

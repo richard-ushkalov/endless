@@ -27,6 +27,9 @@ export const BANDS = [0, 1.2, 3, 6, 10, 16, 24, 36, 54, 80, 125, 210, 400];
 export const ROWS = PAGE / 4; // высоты земли — через 4 м
 const NB = BANDS.length;
 
+/** Отбойник: до его середины и до другой стороны; сколько леса за ним, м */
+const THIN = 0.25,
+  WILD = 34;
 /** Ряд закрывается за Z метров, следующий — через GAP */
 const Z = 80,
   GAP = 105;
@@ -434,17 +437,65 @@ export class Path {
     }
     return b;
   }
-  /** Стены в точке x. За развилкой между дорогами стоит остров, и у каждой стена своя; без x — у главной.
-   *  Так же и у стартовой площадки: пока не кончился остров, у неё и у шоссе свои стены */
-  wallL(s, x) {
-    if (this.join && Math.abs(s - this.join.s) < 4.6) return -1e3; // перекрёсток: стены нет
+  /** Обочина слева и справа: здесь стоит отбойник, а где его нет — докуда ещё ездят и ставят машины. За развилкой между
+   *  дорогами остров, и у каждой обочина своя; без x — у главной. Так же и у стартовой площадки: пока не кончился
+   *  остров, у неё и у шоссе они разные */
+  sideL(s, x) {
+    if (this.join && Math.abs(s - this.join.s) < 4.6) return -1e3; // перекрёсток: обочины нет
     if (beyond(x) && isle(s)) return LOT.back;
     return x > FORK.gap && this.isle(s) ? FORK.axis - FORK.half : this.val('WL', s);
   }
-  wallR(s, x) {
+  sideR(s, x) {
     if (this.join && Math.abs(s - this.join.s) < 4.6) return 1e3;
     if (x !== undefined && lotNear(s) && (beyond(x) || !isle(s))) return rim(s);
     return !(x > FORK.gap) && this.isle(s) ? FORK.axis - FORK.half - 1.4 : this.val('WR', s);
+  }
+  /** Есть ли тут где ехать мимо дороги: лес или полоса за отбойником. У развилки и в туннеле — нет */
+  wild(s) {
+    const { type, shape } = this.on(s);
+    return !!shape.deep || ((type === 'hw' || type === 'bridge') && !this.shut?.(s));
+  }
+  /** По какую сторону отбойников точка: 0 — на дороге, 1 — за правым, −1 — за левым. Там, где их нет, — всегда 0 */
+  past(s, x) {
+    if (x === undefined || (this.join && Math.abs(s - this.join.s) < 24)) return 0;
+    if (this.on(s).shape.deep || !this.wild(s)) return 0;
+    return x > this.sideR(s, x) + THIN ? 1 : x < this.sideL(s, x) - THIN ? -1 : 0;
+  }
+  /** Кто едет мимо дороги, упрётся в холм туннеля или в развилку: на каком метре. way — куда едет */
+  brow(s, x, way) {
+    if (!this.past(s, x) && !(this.on(s).shape.deep && this.verge(x, s) > 0)) return null;
+    for (let d = 0; d <= 9; d += 0.5) if (!this.wild(s + d * way)) return s + d * way;
+    return null;
+  }
+  /** Стена: то, что не пустит машину. На шоссе это отбойник, а кто оказался за ним, того держит его обратная сторона.
+   *  У лесной дороги стены нет до конца леса */
+  wallL(s, x) {
+    const e = this.sideL(s, x),
+      deep = this.on(s).shape.deep,
+      p = deep ? 0 : this.past(s, x);
+    if (deep) return Math.max(e - deep, 1 - this.room(-1, s));
+    return p > 0
+      ? this.sideR(s, x) + 2 * THIN
+      : p < 0
+        ? this.val('OX', s) > e - 40
+          ? this.val('OX', s) - 18.7
+          : e - WILD
+        : e;
+  }
+  wallR(s, x) {
+    const e = this.sideR(s, x),
+      deep = this.on(s).shape.deep,
+      p = deep ? 0 : this.past(s, x);
+    if (deep) return Math.min(e + deep, this.room(1, s) - 1);
+    return p < 0 ? this.sideL(s, x) - 2 * THIN : p > 0 ? e + WILD : e;
+  }
+  /** Сколько метров от края полотна до точки, если она на земле; на асфальте и там, куда не попасть, — меньше нуля */
+  verge(x, s) {
+    const bl = this.val('BL', s),
+      ox = this.val('OX', s),
+      out = Math.max(x - this.val('BR', s), (ox > bl - 40 ? ox - 19.6 : bl) - x); // слева может идти встречное полотно
+    if (out <= 0 || (this.join && Math.abs(s - this.join.s) < 24)) return -1;
+    return (this.on(s).shape.deep || this.past(s, x)) && !this.paved(x, s) ? out : -1;
   }
   /** Между дорогами остров: главная слева, труба съезда справа */
   isle(s) {
@@ -570,12 +621,14 @@ export class Path {
           // лесная обочина: неглубокая канава, за ней земля волнами, местами откос
           const bank = 1.5 * noise1(s / 64, this.seed + 51 + side) + 0.35;
           const own = q.fig ? 1 - smooth(8, 15, w) : 1, // у боковой дороги своя земля только вдоль неё
+            // там, где лес кончается, склон: на него уже не въехать
+            dim = smooth(0, 60, s - q.s0) * smooth(0, 60, q.s1 - s),
             cross = this.join ? smooth(9, 24, Math.abs(s - this.join.s)) : 1;
           y =
             -0.1 * smooth(0, 0.8, w) -
             0.32 * smooth(1, 2.3, w) +
             0.3 * smooth(2.3, 4, w) +
-            (bank * smooth(3, 11, w) + 0.5 * rough * smooth(3, 9, w)) * own * cross -
+            (bank * smooth(3, 11, w) + 0.5 * rough * smooth(3, 9, w) + 7 * smooth(24, 36, w) * dim) * own * cross -
             0.2 * (1 - cross) * smooth(0, 2, w);
         }
         if (city > 0) y = lerp(y, kerb, city);

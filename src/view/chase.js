@@ -23,7 +23,7 @@ export function squeeze(T, eye) {
     lo = tn || l === SIDE.CLIFF || (l === SIDE.MEDIAN && a.y < 1.2) ? T.wallL(s, a.x) + 0.3 : -1e3,
     hi = tn || r === SIDE.CLIFF || (T.isle(s) && a.x < FORK.gap) ? T.wallR(s, a.x) - 0.15 : 1e3,
     x = clamp(a.x, lo, hi),
-    y = tn ? Math.min(a.y, 5.1) : Math.max(a.y, 0.4);
+    y = tn ? Math.min(a.y, 5.1) : Math.max(a.y, 0.4 + (T.verge(x, s) > 0 ? T.ground(x, s) : 0));
   if (x !== a.x || y !== a.y) T.place(x, y, -a.z, eye);
 }
 

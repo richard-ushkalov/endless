@@ -15,7 +15,7 @@ window.__mkbot = (skill = 0.7, vmax = 58, raw = false, way = '') => {
       my = T.lanes(at, c.x),
       one = my.length < 2, // ряд один: объезжаем по встречной, по обочине или по полю
       wild = T.on(at).type === 'field',
-      hard = T.wallR(at, c.x) - 1.3, // дальше вправо уже отбойник
+      hard = T.sideR(at, c.x) - 1.3, // дальше вправо уже отбойник
       soft = one && !wild && hard - X[2] > 1.9,
       Y = T.forkNear(c.s + 200, 190),
       turn = Y && T.cut?.s !== Y.nose && way[Y.f] === '1',

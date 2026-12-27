@@ -1,6 +1,7 @@
 // Полотно дороги: высота асфальта под колесом, в метрах. Одна функция и для своей машины, и для потока,
 // поэтому на одной и той же кочке вздрагивают все. Спектр неровностей — дорога класса B по ISO 8608.
-import { hash, sat, smooth } from '../rng.js';
+// За краем асфальта начинается земля: канава, откос, мягкая подстилка.
+import { hash, lerp, sat, smooth } from '../rng.js';
 import { KIND } from '../road/plan.js';
 import { Wear } from './wear.js';
 
@@ -11,6 +12,9 @@ export const WAVES = [
   [0.0036, 1.5, 4.3, 3],
   [0.0018, 0.8, 1.7, 4],
 ];
+
+/** Сырая лесная земля: во сколько раз хуже сухого асфальта держит шину и какую долю веса тратит на качение */
+const SOIL = { grip: 0.46, soft: 0.09 };
 
 /** Гладкий двумерный шум, −1…1 */
 function noise2(x, y, seed) {
@@ -41,20 +45,37 @@ export class Surface {
   right(s, x) {
     return this.road.wallR(s, x);
   }
-  /** Столбы у метра s не дальше r: { x, s, r, h }. Дорога хранит их клетками по 32 м. Прикрученная мелочь — тоже столб */
-  posts(s, r) {
+  /** Мимо дороги дальше не проехать: метр, на котором встаёт холм туннеля, или null */
+  brow(s, x, way) {
+    return this.road.brow(s, x, way);
+  }
+  /** Столбы и стволы вокруг точки, не дальше r: { x, s, r, h }. Дорога хранит их клетками по 32 м. Прикрученная мелочь — тоже столб */
+  posts(s, r, x = 0) {
     let o = null;
+    const near = p => !p.gone && Math.abs(p.s - s) < r && Math.abs(p.x - x) < r;
     for (let k = Math.floor((s - r) / 32); k <= Math.floor((s + r) / 32); k++) {
-      for (const p of this.road.posts(k)) if (Math.abs(p.s - s) < r) (o ??= []).push(p);
-      for (const p of this.road.things(k)) if (!p.gone && p.hold && Math.abs(p.s - s) < r) (o ??= []).push(p);
+      for (const p of this.road.posts(k)) if (near(p)) (o ??= []).push(p);
+      for (const p of this.road.things(k)) if (p.hold > 200 && near(p)) (o ??= []).push(p); // слабее — отлетит само
     }
     return o;
   }
-  /** Насколько тротуар выше мостовой. Для мелочи, которой кочки ни к чему */
+  /** Сколько метров от полотна до точки, если под ней земля; на дороге — меньше нуля */
+  verge(x, s) {
+    return this.road.verge(x, s);
+  }
+  /** Наклон земли в точке: куда смотрит её нормаль, в мировых осях */
+  tilt(x, s, n) {
+    const T = this.road,
+      a = (T.ground(x + 0.35, s) - T.ground(x - 0.35, s)) / 0.7,
+      b = T.ground(x, s + 0.5) - T.ground(x, s - 0.5);
+    return n.set(-a, 1, b).normalize();
+  }
+  /** Насколько тротуар или земля выше мостовой. Для мелочи, которой кочки ни к чему */
   base(x, s) {
     const T = this.road,
       k = T.val('KERB', s);
-    return k > 0 && Math.max(T.val('AL', s) - x, x - T.val('AR', s)) > 0 ? k : 0;
+    if (k > 0) return Math.max(T.val('AL', s) - x, x - T.val('AR', s)) > 0 ? k : 0;
+    return T.verge(x, s) > 0 ? T.ground(x, s) : 0;
   }
   /** Уклон: больше нуля — в гору */
   slope(s) {
@@ -70,6 +91,8 @@ export class Surface {
       g = T.val('GRIP', s),
       out = Math.max(T.val('EL', s) - x, x - T.val('ER', s)); // метры за краевой линией
     if (out > 0.5 && T.paved(x, s)) return g * 0.96;
+    const land = out > 0.4 ? T.verge(x, s) : -1;
+    if (land > 0.2) return lerp(g * 0.72, SOIL.grip, sat((land - 0.2) / 1.2));
     if (kind === KIND.DIRT) return out > 0.5 ? g * 0.8 : g;
     if (kind === KIND.CITY) return out > 2.7 ? g * 0.93 : g;
     return out > 0.55 ? g * 0.72 : g;
@@ -79,11 +102,25 @@ export class Surface {
   soft(x, s) {
     const T = this.road;
     if (T.int('KIND', s) === KIND.DIRT) return T.laneX(2, s) - x > 2.4 || x - T.laneX(2, s) > 2.4 ? 0.105 : 0.026;
-    return Math.max(T.val('EL', s) - x, x - T.val('ER', s)) > 1 && !T.paved(x, s) ? 0.022 : 0.011;
+    const out = Math.max(T.val('EL', s) - x, x - T.val('ER', s)),
+      land = out > 0.4 ? T.verge(x, s) : -1;
+    if (land > 0.2) return lerp(0.022, SOIL.soft, sat((land - 0.2) / 1.2));
+    return out > 1 && !T.paved(x, s) ? 0.022 : 0.011;
   }
 
-  /** Высота полотна в точке: x поперёк дороги, s вдоль */
+  /** Высота под колесом: x поперёк дороги, s вдоль. С края полотна колесо съезжает на землю без ступеньки */
   height(x, s) {
+    const land = this.road.verge(x, s);
+    if (land > 0.5) return this.soil(x, s, land);
+    return land > 0 ? lerp(this.paving(x, s), this.soil(x, s, land), land * 2) : this.paving(x, s);
+  }
+  /** Земля: тот же рельеф, что на картинке, поверх него — кочки и корни */
+  soil(x, s, land) {
+    const rough = 0.04 * noise2(x / 2.3, s / 3.1, 11) + 0.018 * noise2(x / 0.7, s / 0.9, 12);
+    return this.road.ground(x, s) + rough * smooth(0.2, 1.6, land);
+  }
+  /** Асфальт и обочина */
+  paving(x, s) {
     const T = this.road,
       kind = T.int('KIND', s),
       rough = kind === KIND.DIRT ? 2.6 : kind === KIND.OLD ? 1.5 : T.tunnelAt(s) ? 0.45 : 1;

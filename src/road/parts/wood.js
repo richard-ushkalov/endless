@@ -9,7 +9,7 @@ import { Q } from '../../draw/quality.js';
 
 const F = v => ({ value: v });
 /** Как растёт порода: (зерно, упрощённое ли) → сетка; soft — гнётся от ветра целиком; per — сколько помещается в клетке */
-const GROW = {
+export const GROW = {
   pine: { make: (i, l) => pine(31 + i, l), per: 34 },
   spruce: { make: (i, l) => spruce(41 + i, l), per: 22 },
   sapling: { make: (i, l) => spruce(51 + i, l, true), per: 10, soft: 1 },
@@ -111,9 +111,9 @@ function put(q, e, base, deep) {
   A[o] = e.x;
   A[o + 1] = e.y;
   A[o + 2] = e.s - base;
-  A[o + 3] = deep;
+  A[o + 3] = e.fall ? 2 + e.fall.dir : deep; // задетое дерево: куда клонится, а на сколько — вместо изгиба
   B[o] = e.size;
-  B[o + 1] = e.lean;
+  B[o + 1] = e.fall ? e.fall.a : e.lean;
   B[o + 2] = e.r;
   B[o + 3] = e.rot;
 }

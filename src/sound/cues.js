@@ -61,11 +61,19 @@ export function cues(G, snd, inp) {
         return;
       }
       const a = Math.min(1, k * 1.15);
-      hear('metal', 0.2 + 0.8 * a, pan, { wall: what !== 'car' });
+      if (what === 'soil') {
+        hear('soil', 0.2 + 0.8 * a, pan);
+        return;
+      }
+      if (what === 'tree') hear('trunk', 0.25 + 0.75 * a, pan);
+      hear('metal', (0.2 + 0.8 * a) * (what === 'tree' ? 0.7 : 1), pan, { wall: what !== 'car' });
       if (k > 0.2) hear('plastic', a, -pan, { at: 0.02 });
       if (k > 0.45) hear('glass', a * 0.6, side());
       if (k > 0.5) snd.duck = 1;
     },
+    // дерево: ствол переломился; через пару секунд крона ложится на землю
+    snap: (k, x, d) => away('crack', (0.4 + 0.6 * k) * Math.exp(-d / 40), clamp(x * 0.2, -0.9, 0.9)),
+    timber: (k, x, d) => away('crown', (0.4 + 0.6 * k) * Math.exp(-d / 40), clamp(x * 0.15, -0.9, 0.9)),
     slam: k => k > 0.05 && hear('slam', 0.25 + 0.75 * Math.min(1, k), side()),
     glass: k => hear('glass', Math.min(1, 0.2 + 0.8 * k), side()),
     bag: () => {

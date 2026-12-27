@@ -6,6 +6,7 @@ import { sat } from '../rng.js';
 
 const CALM = 0.35; // м/с: слабее — это уже трение, а не удар
 const cost = dv => (dv / 11) ** 1.45 * 44; // сколько прочности уносит скачок скорости dv
+const HIT = ['ground', 'wall', 'wall', 'wall', 'tree', 'soil'];
 const SHOVE = 0.55; // полиция бьёт, чтобы сбить с дороги, а не убить: её толчки стоят дешевле
 const f = new Vector3();
 
@@ -14,8 +15,9 @@ export class Impact {
     this.G = G;
     this.at = new Map();
     this.reset();
+    /** w — обо что: 0 — асфальт, 1 и 2 — стены, 3 — столб, 4 — дерево, 5 — земля */
     this.log = (a, b, x, y, z, vn, vt, mag, n, w = 0) => {
-      const k = !b ? -(a.uid * 4 + w) : a.uid < b.uid ? a.uid * 65536 + b.uid : b.uid * 65536 + a.uid;
+      const k = !b ? -(a.uid * 8 + w) : a.uid < b.uid ? a.uid * 65536 + b.uid : b.uid * 65536 + a.uid;
       let e = this.at.get(k);
       if (!e) this.at.set(k, (e = { a, b, w, last: -9, top: 0, f: 0 }));
       if (!e.f) e.x = e.y = e.z = e.vn = e.vt = 0;
@@ -65,14 +67,17 @@ export class Impact {
       // новый или более сильный удар
       const hard = v * 0.55,
         fx = G.kit.fx,
-        n = Math.min(60, (hard * 7 * (e.w || b ? 1 : 0.5)) | 0);
+        soft = !b && e.w > 3, // о дерево и о землю железо не искрит
+        n = soft ? 0 : Math.min(60, (hard * 7 * (e.w || b ? 1 : 0.5)) | 0);
       e.top = v;
       if (n > 2) fx.sparks(x, y, z, n, vx, vz);
       if (hard > 2.4) {
         fx.junk(x, y, z, Math.min(26, (hard * 2.4) | 0), vx, vz);
-        fx.smoke(x, y + 0.1, z, 4, vx, vz);
+        if (!soft) fx.smoke(x, y + 0.1, z, 4, vx, vz);
       }
-      G.emit('hit', Math.min(1, hard / 11) * near, b ? 'car' : e.w ? 'wall' : 'ground');
+      if (soft && !b) fx.earth(x, y, z, Math.min(40, hard * 5), vx, vz, e.w === 4);
+      if (!b && e.w === 4) G.timber.shake(G, x, -z, hard);
+      G.emit('hit', Math.min(1, hard / 11) * near, b ? 'car' : HIT[e.w]);
       if (hard > 0.5) {
         a.crushTouch = b && (b.crushTouch = this.t);
         this.poke(a, x, y, z, F);
@@ -80,7 +85,8 @@ export class Impact {
       }
     }
     if (e.vt > 3 && F > 300) {
-      if (Math.random() < dt * Math.min(120, (e.vt * F) / 700)) G.kit.fx.sparks(x, y, z, 2, vx, vz, 0.7);
+      if ((b || e.w < 4) && Math.random() < dt * Math.min(120, (e.vt * F) / 700))
+        G.kit.fx.sparks(x, y, z, 2, vx, vz, 0.7);
       if (mine) {
         G.sc = 0.12;
         G.shake = Math.max(G.shake, Math.min(0.35, 0.05 + F / 5e4));

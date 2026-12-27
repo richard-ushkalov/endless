@@ -402,7 +402,7 @@ export class Fittings {
       tipZ = d.hz + c * d.l - this.body.cz,
       X = this.body.p.x + e[0] * tipX + e[6] * tipZ;
     const S = this.body.surface;
-    if (X > S.right(this.body.s) || X < S.left(this.body.s)) {
+    if (X > S.right(this.body.s, this.body.x) || X < S.left(this.body.s, this.body.x)) {
       if (Math.abs(U) > 9 && d.a > 0.35) this.drop(d, d.id, 'wall');
       else {
         d.a = Math.max(0, d.a - 3 * dt);

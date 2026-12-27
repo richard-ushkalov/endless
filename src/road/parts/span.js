@@ -100,12 +100,12 @@ function deck(W) {
       .box(0.24, 0.76, 0, 0.08, 0.76, 0.12, STEEL)
       .box(0.13, 0.55, 0, 0.02, 0.05, 0.1, [1, 0.45, 0.12, 5]),
     on = (t, s) => t.int('TR', s) === SIDE.DECK;
-  W.pool(post.geo(), W.mInst, 2.5, 190, 40, (t, k) => on(t, k * 2.5) && [t.wallR(k * 2.5), 0, k * 2.5, 0, 1, 1, 0, 0]);
+  W.pool(post.geo(), W.mInst, 2.5, 190, 40, (t, k) => on(t, k * 2.5) && [t.sideR(k * 2.5), 0, k * 2.5, 0, 1, 1, 0, 0]);
   // светодиодная нить под поручнем: единственное, что видно от парапета издалека
   const glow = new Build().box(0.17, 1.05, 0, 0.012, 0.022, 7.9, [0.62, 0.8, 1, 36]);
   W.pool(glow.geo(), W.mInst, 8, 520, 60, (t, k) => {
     const s = k * 8 + 4;
-    return on(t, s - 4) && on(t, s + 4) && [t.wallR(s), 0, s, 0, 1, 1, 0, 0];
+    return on(t, s - 4) && on(t, s + 4) && [t.sideR(s), 0, s, 0, 1, 1, 0, 0];
   });
 }
 

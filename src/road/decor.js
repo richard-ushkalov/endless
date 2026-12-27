@@ -30,7 +30,7 @@ function touge(road, q, put) {
     h = (a, i = 0) => hash(q.seed, 900 + a, i);
   /** За отбойником: off метров от стены, dy — выше земли */
   const at = (kind, side, s, off, a = 0, more) => {
-    const x = side * ((side > 0 ? road.wallR(s) : -road.wallL(s)) + off);
+    const x = side * ((side > 0 ? road.sideR(s) : -road.sideL(s)) + off);
     put({ kind, x, y: road.ground(x, s), s, a, k: h(1, Math.round(s)), ...more });
   };
   for (const b of B) {
@@ -109,7 +109,7 @@ function field(road, q, put) {
 
 /** Мост */
 function bridge(road, q, put) {
-  put({ kind: 'river', x: road.wallR(q.s0 - 30) + 1.6, y: 0, s: q.s0 - 30, a: -0.15, k: 0 });
+  put({ kind: 'river', x: road.sideR(q.s0 - 30) + 1.6, y: 0, s: q.s0 - 30, a: -0.15, k: 0 });
 }
 
 /** Развилка: два щита над дорогой, дальше ещё два — каждый над своими рядами, потом остров и труба */
@@ -144,7 +144,19 @@ function hw(road, q, put) {
   if (q.i === 0) furnish(put);
 }
 
-const MAKE = { hw, touge, field, bridge, fork, ramp };
+/** Лесная дорога: белые столбики с отражателем через 48 метров по обеим сторонам */
+function lane(road, q, put) {
+  for (let k = Math.ceil((q.s0 - 11) / 48); k * 48 + 11 < q.s1; k++) {
+    const s = k * 48 + 11;
+    if (road.join && Math.abs(s - road.join.s) < 12) continue;
+    for (const side of [-1, 1]) {
+      const x = (side > 0 ? road.val('BR', s) : road.val('BL', s)) + side * 0.55;
+      put({ kind: 'stub', x, y: road.ground(x, s), s, a: 0, k: 0, turn: side < 0 ? 2 : 0, thing: true });
+    }
+  }
+}
+
+const MAKE = { hw, touge, field, bridge, fork, ramp, grove: lane, alley: lane };
 
 /** Предметы участка q, один раз на участок: их клетки по 32 м раздаёт road.decor() */
 export function decor(road, q) {
