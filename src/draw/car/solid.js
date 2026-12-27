@@ -32,7 +32,7 @@ void surface(inout Surf m,vec3 v,float dist,vec4 nz,vec4 nf){
     if(uBig>.5){
       m.alb=vec3(.30,.09,.01);
       m.coat=.6;
-      m.em=vec3(1.,.36,.04)*1.1*uLights.x;
+      m.em=vec3(1.,.36,.04)*7.*uLights.x;
     } else turnCell(m);
   } else if(vMat==7){
     if(vPart==11){
@@ -97,7 +97,7 @@ void surface(inout Surf m,vec3 v,float dist,vec4 nz,vec4 nf){
     m.rough=.6;
   } else if(vMat==15){
     m.alb=vec3(.10,.004,.004);
-    m.em=vec3(1.,.035,.015)*uLights.y*20.;
+    m.em=vec3(1.,.035,.015)*uLights.y*110.;
     m.coat=.5;
   } else if(vMat==18){ // ткань подушки в складках
     bool dr=vL.x<0.;
@@ -251,7 +251,7 @@ void solidPass(vec3 n,vec3 v,float dist,bool back){
     E+=vec3(1.,.93,.80)*.085*uLights.x*exp(-dot(pd,pd)*42.)*sat(n.z*1.2);
     E+=vec3(1.,.035,.02)*(.10*uLights.x+.75*uLights.y)*exp(-tx*tx*16.-sq(vL.y-uTailY)*15.)*sat(n.z*.9+.25);
   }
-  vec3 c=m.alb*(1.-m.metal*.7)*E/PI,sp=mix(vec3(mix(.04,.6,m.metal)),m.alb,m.metal),r=reflect(-v,nb);
+  vec3 c=m.alb*(1.-m.metal*.7)*E/PI,sp=mix(vec3(.04),m.alb,m.metal),r=reflect(-v,nb);
   c+=L.s*sp*aoL*.9;
   if(vMat==0&&m.coat>.5&&dist<9.){ // блёстки металлика под фонарём
     vec2 id=floor((abs(vNl.y)>.6?vL.xz:vL.zy+vL.x)*950.);

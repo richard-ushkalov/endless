@@ -124,6 +124,11 @@ vec4 track(vec4 q,float seed,float wet){
   return vec4(s,.03+.10*fresh,cos(q.w)*h,sin(q.w)*h)*q.x;
 }
 vec3 street(vec2 uv,float lod){ return textureLod(tScene,clamp(uv,vec2(.003),vec2(.997)),lod).rgb; }
+// широкая муть: у мелкой копии кадра видны клетки, поэтому четыре пробы вокруг
+vec3 veil(vec2 uv){
+  vec2 e=vec2(15.)/uRes;
+  return street(uv,3.4)*.55+(street(uv+e,4.7)+street(uv-e,4.7)+street(uv+vec2(e.x,-e.y),4.7)+street(uv+vec2(-e.x,e.y),4.7))*.1125;
+}
 void main(){
   vec2 uv=gl_FragCoord.xy/uRes,p=vUv;
   if(uKind>.5&&uKind<1.5&&(vC.x<0.?uGone.x:uGone.y)>.5){
@@ -189,9 +194,9 @@ void main(){
   off+=(vec2(texture(tNoise,p*5.3+uTime*.11).g,texture(tNoise,p*4.1-uTime*.16).r)-.5)*film*.085;
   smear=sat(smear+film*.45+dirt*.35);
   haze=sat(haze+dirt*.42+film*.22);
-  vec3 soft=street(uv,3.4)*.55+street(uv,5.3)*.45;
-  vec3 c=mix(street(uv+off,film*2.6),texture(tSmear,uv+off*.5).rgb,uKind<1.5?smear*.62:0.);
-  c=mix(c,soft,haze*.62)*(1.-.22*dirt);
+  vec3 soft=veil(uv);
+  vec3 c=mix(street(uv+off,film*2.6),texture(tSmear,uv+off*.5).rgb,uKind<1.5?smear*.38:0.);
+  c=mix(c,soft,haze*(.12+.42*sat(haze*1.6)))*(1.-.22*dirt); // чистое стекло рассеивает один-два процента света, мокрое и грязное — четверть
   if(cov>0.){
     // капля — короткофокусная линза: в ней вся улица, перевёрнутая и мелкая. В темноте ей нечего показать, и её не видно
     float k=length(n),lod=mix(5.0,3.3,big);

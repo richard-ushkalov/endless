@@ -112,7 +112,7 @@ function frame(G, dt) {
   if (mode === WALK && !G.dbg) G.vel.add(G.walkV);
   const po = lamps(G, ds, rain, all);
   movers(G, all, sc);
-  mutual(G, all);
+  mutual(G, all, heads(G, all));
   k.crowd.begin();
   drivers(G, all, ds, cam);
   if (mode === WALK && !G.dbg) self(G);
@@ -122,7 +122,6 @@ function frame(G, dt) {
   G.exhaust.draw(G, ds, all, !cabin);
   flats(G, ds, all);
   G.clutter.draw(G, ds);
-  heads(G, all);
   k.shafts.begin((0.1 + 0.34 * rain + 28 * fog) * (1 - 0.6 * tn), 0.9 * rain * (1 - tn));
   k.shafts.end();
   k.fx.update(ds, sc, G.vel);
@@ -191,7 +190,8 @@ function frame(G, dt) {
   const gleam = P.gleam ?? 1; // настройка «блики объектива»
   u.uBloom.value = 0.085 * gleam;
   u.uVeil.value = 0.012 * gleam;
-  P.opt.u.uOpt.value.set(0.05 * gleam, 0.004 * gleam, 0.004 * gleam, 9);
+  P.opt.u.uOpt.value.set(0.05 * gleam, 0.002 * gleam, 0.004 * gleam, 9);
+  P.opt.u.uWipe.value.w = 0.004 * gleam;
   u.uLens.value = gleam * (cabin || mode === WALK ? 0.035 : mode === CHASE ? 0.028 : 0.075); // сзади снимает длинный объектив: бочка сплющила бы машину
   G.lensW = damp(G.lensW ?? 0.6, rain, rain > (G.lensW || 0) ? 1.2 : 0.35, ds);
   u.uDrops.value = cabin ? 0 : G.lensW * (ext ? 0.75 : mode === WALK ? 0.6 : 1);

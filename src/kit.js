@@ -37,7 +37,7 @@ import { Flow } from './draw/flow.js';
 import { Flood, STEP } from './sim/flood.js';
 import { addBags } from './cabin/bag.js';
 import { lampTable } from './draw/lamps.js';
-import { beamTable, CARS_FAR } from './draw/beam.js';
+import { beamTable, BEAMS } from './draw/beam.js';
 import { shopTable } from './draw/street.js';
 import { plateAtlas } from './draw/plates.js';
 import { Board, cafeAtlas } from './draw/cafe.js';
@@ -137,8 +137,11 @@ export async function makeKit(canvas, seed, level) {
     uBeamI: F(new THREE.Vector4(1, 0, 0)),
     uHead: F([new THREE.Vector4(-0.62, 0.65, -2.2, 1), new THREE.Vector4(0.62, 0.65, -2.2, 1)]), // лампы: место и сила
     tBeam: F(beamTable()),
-    uCarL: F(Array.from({ length: CARS_FAR }, () => new THREE.Vector4())),
-    uCarF: F(Array.from({ length: CARS_FAR }, () => new THREE.Vector4(0, 1, 0, 0))),
+    uBmP: F(Array.from({ length: BEAMS }, () => new THREE.Vector4())), // чужие фары, см. view/heads.js
+    uBmD: F(Array.from({ length: BEAMS }, () => new THREE.Vector4(0, 1, 0, 0))),
+    uBmK: F(Array.from({ length: BEAMS }, () => new THREE.Vector4(0.6, 1, 1, -1))),
+    uBmC: F(Array.from({ length: BEAMS }, () => new THREE.Vector3(1, 1, 1))),
+    uBmN: F(0),
     uFlash: F(0),
     uShot: F(new THREE.Vector4(0, 6, 0, 0)),
     uShotC: F(new THREE.Vector4(1, 1, 1, 9)),

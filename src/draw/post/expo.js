@@ -51,10 +51,10 @@ export const expoPass = () =>
     t: null,
     tP: null,
     uKey: 0.05,
-    uBase: 6,
+    uBase: 2.2,
     uNight: 0.8,
-    uMin: 1.2,
-    uMax: 12,
+    uMin: 0.5,
+    uMax: 7,
     uWarm: 0.2,
     uK: new THREE.Vector3(1, 1, 1),
   });

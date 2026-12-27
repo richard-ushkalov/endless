@@ -133,31 +133,56 @@ export function beamTable() {
   return t;
 }
 
-/** Сколько чужих ламп светит в дымке и сколько машин освещает обочину */
-export const LAMPS_FAR = 12,
-  CARS_FAR = 2;
+/** Сколько чужих машин светит разом */
+export const BEAMS = 8;
 
 /** Чтение таблицы. q — тангенсы вбок и вверх от оси лампы, i — левая (0) или правая (1) */
 export const TABLE = /* glsl */ `
 uniform sampler2D tBeam;
-float headI(int i,vec2 q,float high){
+vec4 beamT(vec2 q){
   vec2 t=vec2(q.x/${SIDE.toFixed(2)},(q.y-(${MID.toFixed(2)}))/(q.y>${MID.toFixed(2)}?${UP.toFixed(2)}:${DOWN.toFixed(2)}));
-  vec4 b=textureLod(tBeam,sign(t)*sqrt(min(abs(t),vec2(1.)))*.5+.5,0.);
+  return textureLod(tBeam,sign(t)*sqrt(min(abs(t),vec2(1.)))*.5+.5,0.);
+}
+float headI(int i,vec2 q,float high){
+  vec4 b=beamT(q);
   vec2 k=i==0?b.xy:b.zw;
   return k.x+k.y*high;
 }
-const vec3 HEAD=vec3(1.,.90,.74)*250.;
+// сила фары: столько света она бросает по оси
+const float LAMP=250.;
+const vec3 HEAD=vec3(1.,.90,.74)*LAMP;
 `;
 
 /**
- * Свет своих фар и встречных. Источников у машины два, и каждый стоит там, где на модели стоит лампа. uHead — место лампы
- * и её сила: ноль, если разбита. Пучок повёрнут вместе с кузовом: uBeam.w — курс, uBeamI.z — наклон.
+ * Свет фар. У каждой машины две лампы, и каждая стоит там, где она стоит на модели. Свои — uHead: место и сила, ноль —
+ * разбита; пучок повёрнут вместе с кузовом: uBeam.w — курс, uBeamI.z — наклон. Чужие — список uBm*, его собирает
+ * view/heads.js: один на дорогу, землю, деревья, кузова, капли и дымку. Тени у тех и других — из draw/shade.js.
  */
+export const BEAMS_OF = /* glsl */ `
+uniform vec4 uBmP[${BEAMS}]; // середина между лампами и сила
+uniform vec4 uBmD[${BEAMS}]; // куда светит: x и z курса, наклон, дальний
+uniform vec4 uBmK[${BEAMS}]; // полрасстояния между лампами; цела ли левая, правая; номер карты теней, −1 — нет
+uniform vec3 uBmC[${BEAMS}]; // оттенок
+uniform int uBmN;
+// сколько света машины i приходит в точку p. d — от ламп к точке; gap — отступ, чтобы поверхность не затенила сама себя
+float beamI(int i,vec3 p,float gap,out vec3 d){
+  d=p-uBmP[i].xyz;
+  vec4 D=uBmD[i],K=uBmK[i];
+  float f=dot(d.xz,D.xy);
+  if(f<.1||f>120.)return 0.;
+  vec2 q=vec2(d.z*D.x-d.x*D.y,d.y)/f;
+  float h=K.x/f,e;
+  if(f>24.)e=dot(beamT(q-vec2(0.,D.z)),vec4(1.,D.w,1.,D.w))*(K.y+K.z)*.5; // издали рисунки двух ламп сливаются
+  else e=headI(0,q+vec2(h,-D.z),D.w)*K.y+headI(1,q-vec2(h,D.z),D.w)*K.z;
+  if(K.w>-.5&&e>1e-4)e*=shadeOf(floor(K.w),q,f-gap);
+  return e*uBmP[i].w*smoothstep(120.,80.,f)/(dot(d,d)+.5);
+}
+`;
 export const BEAM = /* glsl */ `
 ${TABLE}
 ${SHADE}
 uniform vec4 uHead[2];
-// сила света одной лампы в сторону точки, делённая на квадрат расстояния
+// сила света одной своей лампы в сторону точки, делённая на квадрат расстояния
 float headE(int i,vec3 p){
   vec3 d=p-uHead[i].xyz;
   float c=cos(uBeam.w),s=sin(uBeam.w),f=d.x*s-d.z*c;
@@ -165,22 +190,27 @@ float headE(int i,vec3 p){
   vec2 q=vec2(d.x*c+d.z*s,d.y)/f;
   return headI(i,q-vec2(0.,uBeamI.z),uBeamI.y)*shadeAt(i,q,f)*uHead[i].w/(dot(d,d)+.6);
 }
-/** Свет обеих ламп: p — место в пространстве, а не на дороге, поэтому в повороте он летит прямо */
+/** Свет обеих своих ламп: p — место в пространстве, а не на дороге, поэтому в повороте он летит прямо */
 vec3 beamE(vec3 p){ return HEAD*(headE(0,p)+headE(1,p)); }
-uniform vec4 uCarL[${CARS_FAR}]; // две чужие машины, которые светят на обочину: середина между лампами и сила
-uniform vec4 uCarF[${CARS_FAR}]; // куда светит: x и z курса, наклон, дальний
-// свет чужих фар и откуда он пришёл. Издали две лампы сливаются, поэтому здесь машина — один источник
+${BEAMS_OF}
+// чужие фары на поверхности: n — нормаль в осях дороги, F — эти оси
 vec3 farE(vec3 p,vec3 n,mat3 F){
-  float e=0.;
-  for(int i=0;i<${CARS_FAR};i++){
-    if(uCarL[i].w<.001)continue;
-    vec3 d=p-uCarL[i].xyz;
-    float f=dot(d.xz,uCarF[i].xy);
-    if(f<.3)continue;
-    float r2=dot(d,d);
-    e+=headI(i,vec2(d.z*uCarF[i].x-d.x*uCarF[i].y,d.y)/f-vec2(0.,uCarF[i].z),uCarF[i].w)*uCarL[i].w*2./(r2+1.)
-      *(.12+.88*max(dot(n,-d*F)*inversesqrt(r2),0.));
+  vec3 c=vec3(0.),d;
+  for(int i=0;i<${BEAMS};i++){
+    if(i>=uBmN)break;
+    float e=beamI(i,p,.1,d);
+    if(e>0.)c+=uBmC[i]*(e*(.10+.90*max(dot(n,-d*F)*inversesqrt(dot(d,d)),0.)));
   }
-  return HEAD*e;
+  return LAMP*c;
+}
+// они же в воздухе: для капель и пыли. v — к глазу: вперёд по лучу вода бросает света в десять раз больше
+vec3 farA(vec3 p,vec3 v){
+  vec3 c=vec3(0.),d;
+  for(int i=0;i<${BEAMS};i++){
+    if(i>=uBmN)break;
+    float e=beamI(i,p,0.,d);
+    if(e>0.)c+=uBmC[i]*(e*(.3+4.*pow(max(dot(d*inversesqrt(dot(d,d)),v),0.),6.)));
+  }
+  return LAMP*c;
 }
 `;

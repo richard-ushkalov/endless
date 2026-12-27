@@ -40,12 +40,14 @@ void tailCell(inout Surf m){
   m.alb=vec3(.17,.006,.005);
   m.rough=.16;
   m.coat=1.;
-  if(code==0)m.em=RED*(run*(.30+3.4*(1.-u*u))+stop*(3.+15.*(1.-u)));
-  else if(code==1)m.em=RED*(run*.30+stop*(5.+34.*(1.-u)*(1.-u)));
+  // габарит — пять-десять свечей, стоп — под сотню: на площадь стекла это в десятки раз ярче дороги под фонарём
+  float dusk=mix(1.7,1.,smoothstep(12.,90.,length(vV)));
+  if(code==0)m.em=RED*(run*(3.+26.*(1.-u*u))+stop*(20.+90.*(1.-u)))*dusk;
+  else if(code==1)m.em=RED*(run*2.5+stop*(26.+150.*(1.-u)*(1.-u)))*dusk;
   else{ // красный пластик вокруг ламп — это и есть катафот
     vec2 g=abs(fract(vec2(vL.x*.5+vL.y*.866,vL.y)*150.)-.5);
     m.alb*=.75+.5*step(.25,min(g.x,g.y));
-    m.em=RED*(run*.045+stop*.40);
+    m.em=RED*(run*.35+stop*2.2);
     m.retro=.9;
     m.rcol=vec3(1.,.04,.02);
   }
@@ -57,19 +59,19 @@ void turnCell(inout Surf m){
   m.alb=vec3(.46,.135,.012)*rib;
   m.rough=.16;
   m.coat=.9;
-  m.em=AMB*(bl*(3.+20.*(1.-u)*(1.-u))*rib+uLights.x*.10)*(1.-br);
+  m.em=AMB*(bl*(12.+80.*(1.-u)*(1.-u))*rib+uLights.x*.25)*(1.-br);
 }
 // вертикальные секции грузовика и автобуса
 void bigTail(inout Surf m){
   vec2 u=vUv;
   float bl=vL.x>0.?uLights.w:uLights.z,br=vL.x>0.?uBroken.w:uBroken.z,run=uLights.x,stop=uLights.y;
-  float k=u.x*3.,c=floor(k),r=exp(-sq((fract(k)-.5)/.34)-sq((u.y-.5)/.40)),a=c<.5?run*2.4:c<1.5?stop*20.:0.;
+  float k=u.x*3.,c=floor(k),r=exp(-sq((fract(k)-.5)/.34)-sq((u.y-.5)/.40)),a=c<.5?run*22.:c<1.5?stop*110.:0.;
   m.alb=vec3(.16,.006,.005);
   m.rough=.2;
   m.coat=1.;
   m.retro=.9;
   m.rcol=vec3(1.,.04,.02);
-  m.em=RED*r*a+(c>1.5?AMB*r*bl*17.:vec3(0.))+RED*.05*run;
+  m.em=RED*r*a+(c>1.5?AMB*r*bl*70.:vec3(0.))+RED*.3*run;
   if(uRev>.5)m.em+=vec3(1.,.95,.88)*9.*exp(-sq((u.x-.5)/.13)-sq((u.y-.16)/.13));
   m.em*=1.-br;
 }

@@ -84,8 +84,9 @@ const own = (tDecal, mir) => ({
   uBeams: V4(1, 0, 0, 1),
   uTone: V3(1, 0.9, 0.75),
   uRev: 0,
-  uNearP: four(V4),
-  uNearD: four(V4),
+  uNearB: new THREE.Vector3(-1, -1, -1),
+  uNearP: [V4(), V4()],
+  uNearD: [V4(), V4()],
   uNearN: 0,
   // краска
   uColor: new THREE.Color(0.3, 0.3, 0.3),

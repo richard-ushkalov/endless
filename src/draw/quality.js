@@ -14,7 +14,7 @@ const LEVELS = {
     spots: 6, // местных ламп, витрин и маячков
     lod: 1, // во сколько раз раньше машины и люди переходят на простую модель
     rain: 1, // доля струй
-    shade: true, // тени от своих фар
+    shade: 4, // тени от фар: своих и скольких чужих машин
     flow: true, // расчёт воды на дороге
     atlas: 1, // размер рисованных картинок
     defs: { LAMPS: 4, TAPS: 5, PAIRS: 12, STEPS: 7 }, // фонарей в дорожке, проб отражения, проб смаза, шагов по лучу фары
@@ -30,7 +30,7 @@ const LEVELS = {
     spots: 5,
     lod: 1.3,
     rain: 0.8,
-    shade: true,
+    shade: 2,
     flow: true,
     atlas: 1,
     defs: { LAMPS: 3, TAPS: 4, PAIRS: 9, STEPS: 5 },
@@ -46,7 +46,7 @@ const LEVELS = {
     spots: 4,
     lod: 2,
     rain: 0.55,
-    shade: false,
+    shade: 0,
     flow: false,
     atlas: 0.5,
     defs: { LAMPS: 2, TAPS: 3, PAIRS: 6, STEPS: 4 },

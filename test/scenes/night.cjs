@@ -217,6 +217,51 @@ module.exports = {
     h.c.start(z.gx, z.s - 46, 11);
     return { len: 4, shots: [0.8, 1.8, 2.6, 3.4], before: h.keep(z.gx, 11) };
   },
+  // чужие фары: встречный за машиной впереди кладёт её тень на дорогу; тот, кто сзади, — нашу
+  against: h => {
+    h.start(34034, 6050, 1.7, 0);
+    h.G.cam = 1;
+    const a = h.car('sedan', 11),
+      b = h.car('hatch', 5);
+    return {
+      len: 4,
+      shots: [1.0, 1.8, 2.6, 3.4],
+      before: (t, i) => (i.hb = 1),
+      after: t => {
+        a({ s: 6050 + 15, x: 1.7, v: 0 });
+        b({ s: 6050 + 62 - 12 * t, x: -1.8, v: -12, yaw: Math.PI });
+      },
+    };
+  },
+  behind: h => {
+    h.start(34034, 6050, 1.7, 12);
+    h.G.cam = 1;
+    const a = h.car('suv', 8);
+    return {
+      len: 4,
+      shots: [1.0, 2.0, 3.0],
+      before: h.follow(12),
+      after: t => a({ s: h.c.s - 16 + 2 * t, x: h.c.x - 0.6 * t, v: 12 }),
+    };
+  },
+  // то же на шоссе под фонарями: колонна в соседних рядах
+  column: h => {
+    h.start(34034, 700, 1.8, 0);
+    h.G.cam = 1;
+    const a = h.car('sedan', 11),
+      b = h.car('suv', 8),
+      d = h.car('hatch', 5);
+    return {
+      len: 3,
+      shots: [1.0, 2.0],
+      before: (t, i) => (i.hb = 1),
+      after: () => {
+        a({ s: 716, x: 1.8, v: 0, brk: 1 });
+        b({ s: 722, x: -1.8, v: 0 });
+        d({ s: 744, x: 5.4, v: 0, yaw: Math.PI });
+      },
+    };
+  },
   // просто дорога: город, лес, поле, снаружи и с капота
   town: h => {
     h.start(34034, 640, 1.8, 36, 0, 9, 20);

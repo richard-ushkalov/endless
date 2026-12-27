@@ -93,7 +93,7 @@ export class Pipeline {
     this.cabScene = new THREE.Scene();
     this.cabScene.add(this.bg);
     this.frame = 0;
-    this.key = [0.055, 0.05]; // какой яркости держать дорогу: из салона и снаружи
+    this.key = [0.021, 0.019]; // какой яркости держать дорогу: из салона и снаружи
     this.lights = [];
     this.w = 0;
     this._v = new THREE.Vector3();
@@ -168,7 +168,7 @@ export class Pipeline {
       this.blm.push(rt(a, b));
       if (i < 5) this.blu.push(rt(a, b));
     }
-    this.glo = rt(W / 4, Hh / 4);
+    this.glo = rt(W / 8, Hh / 8);
     this.sme = rt(W / 4, Hh / 4);
     // скорости не смешиваются: соседние пиксели могут принадлежать разным машинам
     const near = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter },

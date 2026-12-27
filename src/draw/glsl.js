@@ -97,9 +97,9 @@ float brg(vec3 p,float lz){
 
 vec3 sky(vec3 d,float town){
   float h=max(d.y,0.);
-  vec3 hor=mix(vec3(.00034,.00040,.00052),vec3(.0052,.0036,.0026),town),
-    zen=mix(vec3(.00022,.00026,.00034),vec3(.0015,.0013,.0013),town);
-  vec3 c=mix(zen,hor,exp(-h*4.2));
+  vec3 hor=mix(vec3(.00007,.00008,.00011),vec3(.0011,.0008,.0006),town),
+    zen=mix(vec3(.00004,.00005,.00007),vec3(.00013,.00012,.00013),town);
+  vec3 c=mix(zen,hor,exp(-h*7.));
   float ch=cos(uRd.w),sh=sin(uRd.w);
   vec2 q=vec2(d.x*ch-d.z*sh,d.x*sh+d.z*ch)/(d.y+.16);
   float n=texture(tNoise,q*.035+uTime*.0004).g*.65+texture(tNoise,q*.11-uTime*.0006).g*.35;
@@ -109,6 +109,8 @@ vec3 sky(vec3 d,float town){
 #ifndef LAMPS
 #define LAMPS 4
 #endif
+// Светильник бросает свет вдоль дороги и на неё. Дальше пятнадцати метров вбок его отсекает рефлектор: за обочиной темно
+float cutoff(float side){ float q=side/13.; q*=q; return 1./(1.+q*q*q); }
 float smithV(float nl,float nv,float a2){ return .5/(nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2)+1e-4); }
 float farRow=1.; // есть ли третий ряд светильников, над встречным полотном
 vec3 lampStreaks(vec3 p,vec3 v,vec3 n,float al,float on,float led){
@@ -130,7 +132,7 @@ vec3 lampStreaks(vec3 p,vec3 v,vec3 n,float al,float on,float led){
     float nh=dot(n,h),lh=max(dot(l,h),0.),q=nh*nh*(a2-1.)+1.,dn=max(l.y,0.);
     float F=.02+.98*pow(1.-lh,5.);
     c+=vec3(dn*(.45+1.1*(1.-dn))/r2*nl*a2/(PI*q*q)*smithV(nl,nv,a2)*F*lampOn(k*2.
-      +(f==1?1.:0.))*lx.y*exp(-sqrt(r2)*.0045)*(j<0?side:1.))*brg(p,lz);
+      +(f==1?1.:0.))*lx.y*exp(-sqrt(r2)*.0045)*(j<0?side:1.))*cutoff(lx.x-p.x)*brg(p,lz);
   }
   return c*lampCol(led)*on*330.;
 }
@@ -164,7 +166,7 @@ void lamps(vec3 p,vec3 n,vec3 v,float rough,float on,float led,inout Lit o){
       {
         float lz=uS-(kk+off)*LP;
         vec2 lx=lampX(f,lz);
-        light(vec3(lx.x,10.4,lz),col*lampOn(kk*2.+float(f))*lx.y*brg(p,lz),p,n,v,a2,o);
+        light(vec3(lx.x,10.4,lz),col*(lampOn(kk*2.+float(f))*lx.y*cutoff(lx.x-p.x)*brg(p,lz)),p,n,v,a2,o);
       }
     }
   }
@@ -181,7 +183,7 @@ vec3 envLamps(vec3 p,vec3 r,float rough,float on,float led){
   vec2 xa=lampX(0,h.z),xb=lampX(1,h.z),xc=lampX(2,h.z);
   float a=exp(-sq((h.x-xa.x)/sx)-sq(za/sz))*lampOn(ka*2.),b=exp(-sq((h.x-xb.x)/sx)-sq(zb/sz))*lampOn(kb*2.+1.)*xb.y,
     c=farRow*exp(-sq((h.x-xc.x)/sx)-sq(za/sz));
-  return lampCol(led)*on*(a+b+c)*30.*(.16*.42)/(sx*sz)*exp(-t*.006);
+  return lampCol(led)*on*(a+b+c)*240.*(.16*.42)/(sx*sz)*exp(-t*.006);
 }
 // трубка на потолке туннеля: шесть метров — одна. Какая-то перегорела, какие-то закоптились
 float tubeOn(float s,vec3 p){
@@ -197,7 +199,7 @@ vec3 env(vec3 p,vec3 r,float rough,vec4 A,vec4 B){
     float az=atan(r.x,-r.z)+uRd.w;
     float ridge=.035+.10*texture(tNoise,vec2(az*.7,.13)).g+.03*texture(tNoise,vec2(az*4.,.4)).r;
     float blk=smoothstep(ridge+.03+rough*.4,ridge-.02-rough*.4,r.y);
-    vec3 w=mix(vec3(.002),vec3(.045,.028,.014)*step(.62,texture(tNoise,vec2(az*9.,r.y*22.)).r),B.z*(1.-rough));
+    vec3 w=mix(vec3(.0002),vec3(.045,.028,.014)*step(.62,texture(tNoise,vec2(az*9.,r.y*22.)).r),B.z*(1.-rough));
     c=mix(c,w,blk);
   } else{
     float k=1.-exp(r.y*7.);
@@ -290,7 +292,7 @@ void spots(vec3 w,mat3 F,vec3 n,vec3 v,float rough,inout Lit o){
   }
 }
 vec3 ambient(vec3 n,vec4 A,vec4 B){
-  vec3 up=mix(vec3(.0011,.0013,.0018),vec3(.0085,.0063,.0048),B.z),dn=lampCol(B.x)*.105*A.z+vec3(.0010,.0010,.0010)+vec3(.003)*B.z;
+  vec3 up=mix(vec3(.0002,.00024,.00034),vec3(.0016,.0012,.0010),B.z),dn=lampCol(B.x)*.105*A.z+vec3(.0002);
   vec3 a=mix(dn,up,n.y*.5+.5);
   return a+vec3(.62,.44,.235)*A.w*(.75+.35*n.y);
 }

@@ -17,8 +17,9 @@ uniform mat4 uFr;
 uniform sampler2D tDecal,tMirL,tMirR;
 uniform vec2 uShiver;
 uniform vec4 uCrk[3];
-uniform vec4 uNearP[4]; // чужие фары и фонари рядом: место и сила
-uniform vec4 uNearD[4]; // куда светят (x, z), полуширина пары, красный ли свет
+uniform vec3 uNearB; // чьи фары достают до этой машины: номера в общем списке, −1 — ничьи
+uniform vec4 uNearP[2]; // чужие красные фонари рядом: место и сила
+uniform vec4 uNearD[2]; // куда светят (x, z), полуширина пары
 uniform int uPane,uNearN;
 uniform float uRev;
 uniform samplerCube tCube;
@@ -67,22 +68,31 @@ vec3 bump(vec3 n,float h){
 /* Свет соседних машин. Возвращает рассеянный свет, gl — блики: на мокром лаке пара фар видна двумя точками.
    k — резкость блика */
 vec3 nearby(vec3 p,vec3 n,vec3 nb,vec3 v,float k,out vec3 gl){
-  vec3 d=vec3(0.),r=reflect(-v,nb);
+  vec3 d=vec3(0.),r=reflect(-v,nb),e;
   gl=vec3(0.);
-  for(int i=0;i<4;i++){
+  mat3 F=mat3(uFr);
+  for(int j=0;j<3;j++){
+    int i=int(uNearB[j]);
+    if(i<0)break;
+    float I=beamI(i,vW+F*n*.08,.14,e);
+    if(I<1e-5)continue;
+    vec3 q=-e*F,u=normalize(q),E=uBmC[i]*(I*LAMP),side=vec3(-uBmD[i].y,0.,uBmD[i].x)*F*uBmK[i].x;
+    d+=E*max(dot(n,u)*.95+.05,0.);
+    for(int s=0;s<2;s++){
+      float a=max(1.-dot(r,normalize(s==0?q+side:q-side)),0.);
+      gl+=E*(exp(-a*k*9.)*3.2+.10*exp(-a*k*.6)+.03*exp(-a*k*.05)); // лак зеркален: лампа в нём — точка, вокруг неё слабый ореол грязи
+    }
+  }
+  for(int i=0;i<2;i++){
     if(i>=uNearN)break;
     vec4 P=uNearP[i],D=uNearD[i];
     vec3 q=P.xyz-p;
-    float d2=dot(q,q),l=sqrt(d2);
-    vec3 u=q/l,c=D.w>.5?vec3(1.,.030,.012):vec3(1.,.93,.80);
-    float s=-dot(u.xz,D.xy),spot=D.w>.5?smoothstep(-.1,.6,s):smoothstep(.55,.97,s)*.9+.1*smoothstep(.0,.5,s);
-    vec3 E=c*(P.w*spot/(d2+3.));
+    float d2=dot(q,q);
+    vec3 u=q*inversesqrt(d2),E=vec3(1.,.030,.012)*(P.w*smoothstep(-.1,.6,-dot(u.xz,D.xy))/(d2+3.)),side=vec3(-D.y,0.,D.x)*D.z;
     d+=E*max(dot(n,u)*.9+.1,0.);
-    vec3 side=vec3(-D.y,0.,D.x)*D.z;
-    for(int j=0;j<2;j++){
-      vec3 h=normalize(q+(j==0?side:-side));
-      float a=max(1.-dot(r,h),0.);
-      gl+=E*(exp(-a*k*9.)*3.2+.10*exp(-a*k*.6)+.03*exp(-a*k*.05)); // лак зеркален: лампа в нём — точка, вокруг неё слабый ореол грязи
+    for(int s=0;s<2;s++){
+      float a=max(1.-dot(r,normalize(s==0?q+side:q-side)),0.);
+      gl+=E*(exp(-a*k*9.)*3.2+.10*exp(-a*k*.6)+.03*exp(-a*k*.05));
     }
   }
   return d;

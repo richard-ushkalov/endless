@@ -1,6 +1,6 @@
 // Свет в дымке: ореолы фонарей и настоящие лучи фар, своих и чужих. Считается в четверть размера.
 import * as THREE from 'three';
-import { LAMPS_FAR, TABLE } from '../beam.js';
+import { BEAMS, BEAMS_OF, TABLE } from '../beam.js';
 import { SHADE } from '../shade.js';
 import { Pass } from './pass.js';
 
@@ -18,36 +18,48 @@ uniform float uSig,uAirK,uPix;
 uniform vec4 uBeam; // свои фары: середина и курс
 uniform vec4 uBeamI;
 uniform vec4 uHead[2];
-uniform vec4 uFarP[${LAMPS_FAR}]; // чужие лампы: место и сила
-uniform vec4 uFarD[${LAMPS_FAR}]; // x и z курса, наклон, дальний (+8 — правая)
-uniform vec3 uFarC[${LAMPS_FAR}];
-uniform int uFarN;
 uniform sampler2D tNoise;
 uniform vec3 uDrift; // куда ветер снёс туман
 ${TABLE}
 ${SHADE}
+${BEAMS_OF}
 // морось и дымка рассеивают вперёд: навстречу свету дымка горит в десятки раз ярче, чем по нему
 float phase(float mu){ return .22+.78*.4224/pow(1.5776-1.52*mu,1.5); }
-// сколько света одной лампы приходит в глаз из воздуха вдоль взгляда. Шаги равны по углу, под которым луч взгляда виден
-// из лампы: деление на квадрат расстояния при этом сокращается, и сияние у самой лампы не проскакивает между шагами
-float shaft(vec3 L,vec2 F,float tilt,float high,int side,vec3 d,float T,float jit,bool own){
-  vec3 l=L-uCam;
-  float b=dot(l,d);
-  vec3 q=l-d*b;
-  // лампа светит только вперёд: берём ту часть взгляда, которая лежит перед ней, иначе половина шагов пропадёт
-  float w=dot(d.xz,F),c=dot(l.xz,F)/(abs(w)<1e-4?1e-4:w),t0=w>0.?max(c,0.):0.,t1=w>0.?T:min(T,c);
+// морось висит неровно
+float mist(vec3 g){ return .35+1.3*textureLod(tNoise,vec2(g.x+g.y*2.,g.z)/7.,0.).g; }
+// Сколько света одной лампы приходит в глаз из воздуха вдоль взгляда. Из лампы луч взгляда виден прямой линией, и длина на
+// ней растёт ровно так, как свет слабеет с расстоянием. Поэтому пробы ставим по этой линии, гуще к яркому пятну фары:
+// при шагах по самому лучу половина их пролетала мимо, и дымка рябила сеткой.
+// l — лампа от глаза, F — куда она светит, i — номер машины в списке, −1 и −2 — свои левая и правая; side — сдвиг чужой
+// лампы от середины машины
+float shaft(int i,vec3 l,vec2 F,float side,vec3 d,float T,float jit){
+  vec2 p=-vec2(l.z*F.x-l.x*F.y,l.y),q=vec2(d.z*F.x-d.x*F.y,d.y);
+  float f0=-dot(l.xz,F),g=dot(d.xz,F);
+  if(abs(g)<1e-4)g=1e-4;
+  float te=(.05-f0)/g,t0=g>0.?max(0.,te):0.,t1=g>0.?T:min(T,te);
   if(t1<=t0)return 0.;
-  float h=sqrt(max(dot(q,q),.0025)),a0=atan((t0-b)/h),a1=atan((t1-b)/h),s=0.;
-  for(int i=0;i<STEPS;i++){
-    vec3 e=d*(b+h*tan(mix(a0,a1,(float(i)+jit)/float(STEPS))))-l;
-    float f=dot(e.xz,F);
-    if(f<.02)continue;
-    vec3 g=uCam+l+e+uDrift;
-    vec2 k=vec2(e.z*F.x-e.x*F.y,e.y)/f;
-    s+=headI(side,k-vec2(0.,tilt),high)*(own?shadeAt(side,k,f):1.)*phase(-dot(e,d)*inversesqrt(dot(e,e)))
-      *(.35+1.3*textureLod(tNoise,vec2(g.x+g.y*2.,g.z)/7.,0.).g);
+  vec2 C=q*f0-p*g,H=vec2(0.,(i<0?uBeamI.z:uBmD[i].z)-.012),k0=(p+q*t0)/(f0+g*t0)-H;
+  float n=max(length(C),1e-4);
+  vec2 D=C/n,B=k0-D*dot(k0,D);
+  float s0=max(dot(k0,D),-2.),s1=min(dot((p+q*t1)/(f0+g*t1)-H,D),2.),c=max(length(B),.05);
+  if(s1<=s0)return 0.;
+  vec2 a=atan(vec2(s0,s1)/c);
+  float s=0.,K=i<0?-1.:uBmK[i].w,pd=dot(p,D),qd=dot(q,D),hd=dot(H,D);
+  for(int j=0;j<STEPS;j++){
+    float x=tan(mix(a.x,a.y,(float(j)+jit)/float(STEPS)))*c,kd=x+hd,t=clamp((pd-kd*f0)/min(kd*g-qd,-1e-5),t0,t1),f=max(f0+g*t,.05);
+    vec2 k=B+H+D*x;
+    vec3 e=d*t-l;
+    float I;
+    if(i<0){
+      I=headI(-1-i,k-vec2(0.,uBeamI.z),uBeamI.y);
+      if(I>1e-4)I*=shadeAt(-1-i,k,f);
+    } else{
+      I=dot(beamT(k-vec2(0.,uBmD[i].z)),vec4(.5,.5*uBmD[i].w,.5,.5*uBmD[i].w));
+      if(K>-.5&&fract(K)<.1)I*=shadeOf(K,k+vec2(side/f,0.),f);
+    }
+    s+=I*(x*x+c*c)/(1.+dot(k,k))*phase(-dot(e,d)*inversesqrt(dot(e,e)+1e-4))*mist(uCam+d*t+uDrift);
   }
-  return s*(a1-a0)/(float(STEPS)*h);
+  return s*(a.y-a.x)/(float(STEPS)*c*max(n,.05));
 }
 void main(){
   float z=texture(tDepth,vQ).r;
@@ -83,13 +95,21 @@ void main(){
   int bay=((px.x^px.y)&1)*8+(px.y&1)*4+(((px.x^px.y)>>1)&1)*2+(px.y>>1);
   float jit=(float(bay)+uPix)/16.;
   vec2 F=vec2(sin(uBeam.w),-cos(uBeam.w));
-  float own=0.;
-  for(int i=0;i<2;i++)if(uHead[i].w>.001)own+=shaft(uHead[i].xyz,F,uBeamI.z,uBeamI.y,i,d,min(T,120.),jit,true)*uHead[i].w;
-  c+=HEAD*own*.024;
-  for(int i=0;i<${LAMPS_FAR};i++){
-    if(i>=uFarN)break;
-    float r=step(4.,uFarD[i].w),away=length(uFarP[i].xyz-uCam);
-    c+=uFarC[i]*(250.*.04*uFarP[i].w*exp(-away*uSig*1.1))*shaft(uFarP[i].xyz,uFarD[i].xy,uFarD[i].z,uFarD[i].w-r*8.,int(r),d,T,jit,false);
+  float mine=0.;
+  if(uHead[0].w>.001)mine+=shaft(-1,uHead[0].xyz-uCam,F,0.,d,min(T,120.),jit)*uHead[0].w;
+  if(uHead[1].w>.001)mine+=shaft(-2,uHead[1].xyz-uCam,F,0.,d,min(T,120.),jit)*uHead[1].w;
+  c+=HEAD*mine*.009;
+  for(int i=0;i<${BEAMS};i++){
+    if(i>=uBmN)break;
+    vec4 K=uBmK[i];
+    vec2 F=uBmD[i].xy;
+    vec3 l=uBmP[i].xyz-uCam,r=vec3(-F.y,0.,F.x)*K.x;
+    float away=length(l),e=0.;
+    if(i<3){
+      if(K.y>.01)e+=shaft(i,l-r,F,-K.x,d,T,jit)*K.y;
+      if(K.z>.01)e+=shaft(i,l+r,F,K.x,d,T,jit)*K.z;
+    } else e=shaft(i,l,F,0.,d,T,jit)*(K.y+K.z); // издали две лампы — одно пятно
+    c+=uBmC[i]*(LAMP*.016*uBmP[i].w*exp(-away*uSig*1.1)*e);
   }
   // в густом тумане свет рассеивается много раз и гаснет, а не заливает кадр. В альфе — до чего долетел взгляд:
   // по ней увеличение отличает дымку за машиной от дымки перед ней
@@ -107,14 +127,11 @@ export const haloPass = shared => {
     uLc: Array.from({ length: LIGHTS }, () => new THREE.Vector3()),
     uN: 0,
     uSig: 0.003,
-    uAirK: 0.032, // сколько света фонаря рассеивает воздух
+    uAirK: 0.012, // сколько света фонаря рассеивает воздух
     uPix: 0, // сдвиг проб, свой у каждого кадра: остаток шума съедает зерно
-    uFarP: Array.from({ length: LAMPS_FAR }, () => new THREE.Vector4()),
-    uFarD: Array.from({ length: LAMPS_FAR }, () => new THREE.Vector4()),
-    uFarC: Array.from({ length: LAMPS_FAR }, () => new THREE.Vector3()),
-    uFarN: 0,
   });
-  for (const k of ['tNoise', 'tBeam', 'tShade', 'uBeam', 'uBeamI', 'uHead']) p.u[k] = p.m.uniforms[k] = shared[k];
+  for (const k of ['tNoise', 'tBeam', 'tShade', 'uBeam', 'uBeamI', 'uHead', 'uBmP', 'uBmD', 'uBmK', 'uBmC', 'uBmN'])
+    p.u[k] = p.m.uniforms[k] = shared[k];
   p.m.defines = { STEPS: 6 };
   return p;
 };

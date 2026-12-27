@@ -31,15 +31,7 @@ vec3 lens(vec3 p,vec3 q,vec3 v){
     }
   }
   E+=(beamE(q)+shotA(p)+spotA(q))*.55;
-  if(uCarL[0].w>0.)for(int i=0;i<2;i++){
-    vec3 d=q-uCarL[i].xyz;
-    float f=dot(d.xz,uCarF[i].xy);
-    if(uCarL[i].w<.001||f<.3)continue;
-    float r2=dot(d,d);
-    E+=HEAD*(headI(i,vec2(d.z*uCarF[i].x-d.x*uCarF[i].y,d.y)/f-vec2(0.,uCarF[i].z),uCarF[i].w)*uCarL[i].w*2./(r2+1.)
-      *(.3+4.*pow(max(dot(d*inversesqrt(r2),v),0.),6.)));
-  }
-  return E;
+  return E+farA(q,v);
 }`;
 const VS =
   VERT +

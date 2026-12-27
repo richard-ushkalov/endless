@@ -187,7 +187,7 @@ void main(){
   float nl=dot(n,bd),ao=vAo;
   float lit=trans>0.?max(nl,0.)*.82+.18+max(-nl,0.)*trans*.6:max(nl,0.);
   vec3 E=(L.d*1.1+ambient(n,vA,vB)*1.3)*ao+hb*lit*mix(ao,1.,.15)+shotA(vP)*.6*ao;
-  if(uCarL[0].w>0.)E+=farE(vW,n,frameAt(-vP.z))*mix(ao,1.,.15);
+  if(uBmN>0)E+=farE(vW,n,frameAt(-vP.z))*mix(ao,1.,.15);
   vec3 c=alb*E/PI;
   float sp=pow(max(dot(n,normalize(bd+v)),0.),22.);
   c+=(L.s*.05+hb*.045*sp)*ao*max(uWet*.9,gloss*.35);

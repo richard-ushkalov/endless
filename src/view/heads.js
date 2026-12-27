@@ -1,53 +1,70 @@
-// Фары всех машин рядом: где стоит каждая лампа, куда светит и насколько сильно. Список один на всё — на дымку, обочину
-// и дорогу, поэтому свет выходит из ламп на модели, а не из середины бампера.
+// Фары всех машин рядом: где стоят лампы, куда светят и насколько сильно. Список один на всё — на дорогу, обочину, лес,
+// кузова, капли и дымку, поэтому свет выходит из ламп на модели, а не из середины бампера. Тени этих фар снимает
+// draw/shade.js.
 import * as THREE from 'three';
-import { CARS_FAR, LAMPS_FAR } from '../draw/beam.js';
+import { BEAMS } from '../draw/beam.js';
 
 const m = new THREE.Matrix4(),
   a = new THREE.Vector3(),
-  f = new THREE.Vector3(),
-  FAR = 240;
+  FAR = 240,
+  AHEAD = 12; // главное пятно света — в двенадцати метрах перед лампами
 
 export function heads(G, all) {
-  const k = G.kit,
-    sh = k.shared,
-    H = k.pipe.halo.u,
-    sc = G.car.s;
-  let n = 0,
-    c = 0;
+  const { shared: sh, shade } = G.kit,
+    sc = G.car.s,
+    x0 = G.car.x,
+    list = [];
   for (const o of all) {
-    const v = o.view,
-      d = o.s - sc;
-    if (Math.abs(d) > FAR || o.dark || o.dim < 0.5 || !v?.mesh.visible) continue;
+    const v = o.view;
+    if (Math.abs(o.s - sc) > FAR || o.dark || o.dim < 0.5 || !v?.mesh.visible) continue;
     const b = v.u.uBeams.value,
-      br = v.u.uBroken.value;
-    if (b.x + b.y < 0.05) continue;
+      br = v.u.uBroken.value,
+      on = Math.max(b.x, b.y);
+    if (on < 0.05 || (br.x > 0.95 && br.y > 0.95)) continue;
+    const M = v.mesh.matrix.elements;
+    a.set(0, v.lampY, 0.06 - v.L / 2);
+    const dx = -M[8], // те же лампы в осях дороги: по ним ищем, кто стоит в свете
+      dz = -M[10],
+      flat = Math.hypot(dx, dz) || 1,
+      rx = M[12] + M[8] * a.z + M[4] * a.y,
+      rz = M[14] + M[10] * a.z + M[6] * a.y;
     m.multiplyMatrices(v.u.uFr.value, v.mesh.matrix);
     const e = m.elements,
-      z = -v.L / 2 + 0.06,
-      tone = v.u.uTone.value;
-    f.set(-e[8], -e[9], -e[10]);
-    const flat = Math.hypot(f.x, f.z) || 1,
-      tilt = f.y / flat - 0.004;
-    f.multiplyScalar(1 / flat);
-    for (const side of [0, 1]) {
-      const on = Math.max(b.x, b.y) * (1 - (side ? br.y : br.x));
-      if (on < 0.05 || n >= LAMPS_FAR) continue;
-      a.set((side ? 1 : -1) * v.half, v.lampY, z).applyMatrix4(m);
-      H.uFarP.value[n].set(a.x, a.y, a.z, on);
-      H.uFarD.value[n].set(f.x, f.z, tilt, b.y + side * 8);
-      H.uFarC.value[n].set(tone.x, tone.y, tone.z);
-      n++;
-    }
-    // обочину освещают те, кто впереди: встречные и попутные
-    if (c < CARS_FAR && d > -6) {
-      const on = Math.max(b.x, b.y) * (1 - (br.x + br.y) / 2);
-      a.set(0, v.lampY, z).applyMatrix4(m);
-      sh.uCarL.value[c].set(a.x, a.y, a.z, on);
-      sh.uCarF.value[c].set(f.x, f.z, tilt, b.y);
-      c++;
-    }
+      lie = Math.hypot(e[8], e[10]) || 1,
+      px = rx + (dx / flat) * AHEAD - x0,
+      pz = rz + (dz / flat) * AHEAD + AHEAD;
+    a.applyMatrix4(m);
+    list.push({
+      v,
+      x: a.x,
+      y: a.y,
+      z: a.z,
+      fx: -e[8] / lie,
+      fz: -e[10] / lie,
+      tilt: -e[9] / lie - 0.004,
+      rx,
+      rz,
+      dx: dx / flat,
+      dz: dz / flat,
+      on,
+      high: b.y,
+      left: 1 - br.x,
+      right: 1 - br.y,
+      away: Math.hypot(rx - x0, rz),
+      need: (on * (1 + b.y)) / (90 + px * px * 2 + pz * pz),
+      cell: -1,
+    });
   }
-  H.uFarN.value = n;
-  for (; c < CARS_FAR; c++) sh.uCarL.value[c].set(0, 0, 0, 0);
+  list.sort((p, q) => q.need - p.need);
+  list.length = Math.min(list.length, BEAMS);
+  list.forEach((b, i) => {
+    sh.uBmP.value[i].set(b.x, b.y, b.z, b.on);
+    sh.uBmD.value[i].set(b.fx, b.fz, b.tilt, b.high);
+    sh.uBmK.value[i].set(b.v.half, b.left, b.right, -1);
+    sh.uBmC.value[i].copy(b.v.u.uTone.value);
+  });
+  sh.uBmN.value = list.length;
+  shade.beams = list;
+  shade.wood = G.kit.track.val('wood', sc) > 0.75;
+  return list;
 }

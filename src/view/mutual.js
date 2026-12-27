@@ -1,75 +1,79 @@
-// Свет машин друг на друге: чьи фары и стоп-сигналы сейчас достают до соседа. У каждой машины четыре
-// самых сильных источника, шейдер кладёт от них свет и двойной блик на мокрый лак.
-import { sat } from '../rng.js';
+// Свет машин друг на друге. Белый: какие пучки из общего списка (heads.js) достают до соседа. Красный: чьи задние фонари
+// стоят рядом. Шейдер кузова кладёт от них свет, тени и двойной блик на мокрый лак.
+const FAR = 90,
+  NEAR = 26, // дальше красный отсвет на чужом кузове уже не виден
+  BEAMS = 3,
+  REDS = 2,
+  beams = Array(BEAMS).fill(-1),
+  reds = Array(REDS).fill(null);
 
-const FAR = 70,
-  SOURCES = 40,
-  src = Array.from({ length: SOURCES }, () => ({ o: null, x: 0, y: 0, z: 0, fx: 0, fz: 0, half: 0, w: 0, red: 0 })),
-  best = [0, 0, 0, 0],
-  who = [null, null, null, null];
+/** Вставить в короткий список лучших: top — веса по убыванию, who — чьи они */
+const insert = (top, who, w, q) => {
+  let k = top.length - 1;
+  if (w <= top[k]) return;
+  for (; k > 0 && top[k - 1] < w; k--) {
+    top[k] = top[k - 1];
+    who[k] = who[k - 1];
+  }
+  top[k] = w;
+  who[k] = q;
+};
 
-export function mutual(G, all) {
-  let n = 0;
-  const put = (v, red, w) => {
-    if (n >= SOURCES || w < 0.5) return;
-    const q = src[n++],
-      M = v.mesh.matrix.elements,
-      fx = v.u.uFwdX.value,
-      fz = v.u.uFwdZ.value,
-      k = (red ? -0.5 : 0.5) * v.L,
-      br = v.u.uBroken.value,
-      dark = red ? (br.z + br.w) / 2 : (br.x + br.y) / 2;
-    q.o = v;
-    q.x = M[12] + fx * k;
-    q.y = M[13] + (red ? v.meta.tailY : v.lampY);
-    q.z = M[14] + fz * k;
-    q.fx = red ? -fx : fx;
-    q.fz = red ? -fz : fz;
-    q.half = red ? v.meta.tailX : v.half;
-    q.w = w * (1 - dark);
-    q.red = red;
-  };
+export function mutual(G, all, list) {
   const views = [G.hero];
   for (const o of all) if (o.view?.mesh.visible) views.push(o.view);
   for (const v of views) {
-    const l = v.u.uLights.value,
-      b = v.u.uBeams.value;
-    if (v !== G.hero) put(v, 0, 330 * b.x + 900 * b.y); // свои фары шейдер считает сам, честным пучком
-    put(v, 1, 3 * l.x + 30 * l.y);
-  }
-  for (const v of views) {
     const M = v.mesh.matrix.elements,
+      u = v.u,
       x = M[12],
-      z = M[14];
-    best.fill(0);
-    who.fill(null);
-    for (let i = 0; i < n; i++) {
-      const s = src[i];
-      if (s.o === v) continue;
-      // ближайшая к лампе точка соседа, а не его середина: машины стоят борт о борт
-      const dx = x - s.x,
-        dz = z - s.z,
+      z = M[14],
+      r = v.L * 0.5;
+    // пучки: место лампы и её курс — в осях дороги, как и сама машина
+    beams.fill(-1);
+    const best = [0, 0, 0];
+    list.forEach((b, i) => {
+      if (b.v === v) return;
+      const dx = x - b.rx,
+        dz = z - b.rz,
+        f = dx * b.dx + dz * b.dz,
+        side = Math.abs(dz * b.dx - dx * b.dz);
+      if (f < -r || f > FAR || side > 1.6 * Math.max(f, 0) + r + 1) return;
+      insert(best, beams, (b.on * (1 + 2 * b.high)) / (4 + f * f + side * side * 4), i);
+    });
+    u.uNearB.value.set(...beams);
+    reds.fill(null);
+    const top = [0, 0];
+    for (const q of views) {
+      if (q === v) continue;
+      const l = q.u.uLights.value,
+        br = q.u.uBroken.value,
+        w = (3 * l.x + 30 * l.y) * (1 - (br.z + br.w) / 2);
+      if (w < 0.5) continue;
+      const m = q.mesh.matrix.elements,
+        bx = m[8],
+        bz = m[10],
+        px = m[12] + (bx * q.L) / 2,
+        pz = m[14] + (bz * q.L) / 2,
+        dx = x - px,
+        dz = z - pz,
         d = Math.max(0.5, Math.hypot(dx, dz) - v.L * 0.45);
-      if (d > FAR) continue;
-      const along = (dx * s.fx + dz * s.fz) / (Math.hypot(dx, dz) + 0.1);
-      if (along < (s.red ? -0.1 : 0.3)) continue;
-      const e = (s.w * (s.red ? 1 : sat((along - 0.3) * 2))) / (d * d + 3);
-      if (e < 0.015 || e <= best[3]) continue;
-      let k = 3;
-      while (k > 0 && best[k - 1] < e) {
-        best[k] = best[k - 1];
-        who[k] = who[k - 1];
-        k--;
-      }
-      best[k] = e;
-      who[k] = s;
+      if (d > NEAR || dx * bx + dz * bz < -r) continue;
+      insert(top, reds, w / (d * d + 3), q);
     }
-    let m = 0;
-    for (; m < 4 && who[m]; m++) {
-      const s = who[m];
-      v.u.uNearP.value[m].set(s.x, s.y, s.z, s.w);
-      v.u.uNearD.value[m].set(s.fx, s.fz, s.half, s.red);
+    let n = 0;
+    for (; n < REDS && reds[n]; n++) {
+      const q = reds[n],
+        m = q.mesh.matrix.elements,
+        l = q.u.uLights.value,
+        br = q.u.uBroken.value;
+      u.uNearP.value[n].set(
+        m[12] + (m[8] * q.L) / 2,
+        m[13] + q.meta.tailY,
+        m[14] + (m[10] * q.L) / 2,
+        (3 * l.x + 30 * l.y) * (1 - (br.z + br.w) / 2),
+      );
+      u.uNearD.value[n].set(m[8], m[10], q.meta.tailX, 0);
     }
-    v.u.uNearN.value = m;
+    u.uNearN.value = n;
   }
 }

@@ -1,6 +1,7 @@
 // Шейдер полотна: асфальт шоссе, старая горная дорога, городская улица и грунтовка; разметка, износ, лужи,
 // тени и фары машин, мокрое отражение.
 import { VERT, STAND, FRAG } from '../../draw/glsl.js';
+import { BEAMS } from '../../draw/beam.js';
 import { BAY_W, LOT, ROWS } from '../lot.js';
 import { TOP } from '../canvas.js';
 import { RING } from '../../draw/flow.js';
@@ -163,26 +164,6 @@ float bx(vec2 d,vec2 h,float s){
   return smoothstep(s,-s,max(q.x,q.y));
 }
 float ln(float d,float h,float f){ return smoothstep(h+f,h-f,abs(d)); }
-// Асфальт неровен на любом масштабе. Поперечные волны рвут световую дорожку на куски; берём ту октаву, что видна
-// с этого расстояния: вблизи волны по десять сантиметров, вдали по нескольку метров
-float waves(vec2 q,float as){
-  float l=log2(max(as*7.,.11)/.11),i=floor(l),w=.11*exp2(i);
-  float a=texture(tNoise,vec2(q.x/(150.*w)+i*.37,q.y/(30.*w))).r,b=texture(tNoise,vec2(q.x/(300.*w)+(i+1.)*.37,q.y/(60.*w))).r;
-  return mix(a,b,l-i);
-}
-// круги от капель в луже: у каждой клетки своя капля и свой такт
-vec2 rings(vec2 q,float t){
-  vec2 g=vec2(0.);
-  for(int k=0;k<2;k++){
-    vec2 c=q*(k==0?4.2:6.1)+float(k)*17.3,i=floor(c);
-    float h=hash2(i+3.),ph=t*(1.5+.7*h)+h*7.,n=floor(ph);
-    ph-=n;
-    vec2 d=fract(c)-.5-(vec2(hash2(i+n*1.7+5.),hash2(i*1.3+n*2.3+9.))-.5)*.36;
-    float r=length(d);
-    g+=d/max(r,.02)*sin((r-ph*.34)*46.)*exp(-sq((r-ph*.34)*13.))*(1.-ph)*smoothstep(.5,.38,r);
-  }
-  return g;
-}
 #ifdef YARD
 uniform vec4 uYard;
 ${RIM}
@@ -265,7 +246,7 @@ void main(){
   float ragged=kd==0?.4:kd==2?0.:.9;
   float road=smoothstep(a1+aa,a1-aa,u+ragged*(nA.g-.5))*smoothstep(a0-aa,a0+aa,u+ragged*(nA.r-.5));
   vec3 alb;
-  float wet=vF.w*(1.-tun*.88);
+  float wet=vF.w*(1.-tun);
   float pud=0.,rough=.9;
   float mark=0.,wear=0.;
   float xl=mod(u,lw)-lw*.5,lane=floor(u/lw)+floor(uXoff/3.6+.5);
@@ -380,11 +361,6 @@ void main(){
     }
     alb=mix(alb,vec3(.46,.45,.41),ln_*wear*.92);
     mark=max(mark*(1.-ln_),ln_*wear);
-    float gut=smoothstep(e1-.3,e1+2.4,u)*.12+(kd==1?.10*smoothstep(1.4,.4,min(u-a0,a1-u)):0.)
-      +(kd==2?.13*smoothstep(1.3,.2,min(u-a0,a1-u)):0.);
-    // у встречного полотна вода посчитана попроще, пятнами
-    if(opp)pud=smoothstep(.50,.70,nB.g*.80+(texture(tNoise,vec2(X/96.+.13,s/409.6)).g-.5)*.62+trk*.13+(nA.g-.5)*.30
-      +gut-.12)*wet;
     alb*=mix(1.,.56,wet*(1.-mark*.5));
     if(kd==2&&u>e0&&u<e1){
       // люки; из некоторых идёт пар, их места повторяет vents() в road/city.js
@@ -469,7 +445,7 @@ void main(){
         float r2=dot(l,l);
         l*=inversesqrt(r2);
         LP4[m]=l;
-        LE[m]=lc*lampOn(kk*2.+float(f))*lx.y*brg(p,lz)*(l.y*l.y*(.45+1.1*(1.-l.y))/r2);
+        LE[m]=lc*(lampOn(kk*2.+float(f))*lx.y*brg(p,lz)*cutoff(lx.x-p.x)*(l.y*l.y*(.45+1.1*(1.-l.y))/r2));
         m++;
       }
     }
@@ -511,18 +487,9 @@ void main(){
       }
 #endif
     }
-    float f=-dl.y-a.w,bk=dl.y-a.w;
-    if(b.z>.01&&f>.05&&f<70.){
-      // две лампы машины, каждая своим пучком: у бампера видны два пятна, дальше они сходятся в одно
-      vec2 e=vec2(-.62,.62)*a.z/.9;
-      for(int j=0;j<2;j++){
-        vec2 h=vec2(dl.x-e[j],-.66);
-        float r2=dot(h,h)+f*f;
-        pool+=HEAD*(headI(j,h/f,0.)*b.z/(r2+.3)*(.66*inversesqrt(r2)+.06))*smoothstep(70.,45.,f);
-      }
-    }
+    float bk=dl.y-a.w;
     if(bk>-1.&&uCarV[i]>5.){
-      // колесо отжало воду: секунду за ним тянется матовая рябь, потом плёнка смыкается
+      // колесо отжало воду: секунду за ним тянется тусклый след, потом плёнка смыкается
       float far=bk/(uCarV[i]*.55);
       if(far<3.)wake=max(wake,exp(-sq((abs(dl.x)-a.z*.86)/.15))*exp(-max(far,0.)));
     }
@@ -541,13 +508,27 @@ void main(){
   }
   if(kd==2)E+=shopE(p,vec3(0.,1.,0.))+crossE(p,vec3(0.,1.,0.));
   E*=ao;
-  E+=pool*mix(1.,.6,wet);
   // две свои лампы, у каждой свой угол: у бугра две тени, у камня два освещённых бока
-  vec3 hb=vec3(0.),hd=vec3(0.);
+  vec3 hb=vec3(0.),hd=vec3(0.),sheen=vec3(0.);
   {
     mat3 ax=frameAt(D);
     float fine=stone*smoothstep(.16,.03,as)*(1.-.92*fill);
     vec3 nm=normalize(vec3(-(aG.x*fine+G.x*(1.-pud)),1.,aG.y*fine+G.y*(1.-pud)));
+    for(int i=0;i<${BEAMS};i++){
+      // чужие фары: светят издалека и низко, поэтому каждый бугор и камень отбрасывает тень
+      if(i>=uBmN)break;
+      vec3 l;
+      float e=beamI(i,vW,0.,l);
+      if(e<1e-5)continue;
+      l=normalize(-l*ax);
+      float nl=max(dot(nm,l),0.);
+      pool+=uBmC[i]*(e*LAMP*mix(max(l.y,0.)+.06,nl*.95+.03,fine*.85+.15*(1.-pud)));
+      // навстречу свету асфальт блестит, и сухой тоже: по этому блеску и видна тень того, кто едет впереди
+      vec3 h=normalize(l+v);
+      float a2=sq(mix(mix(.46,.30,wet),.10,pud)),nh=dot(nm,h),z=nh*nh*(a2-1.)+1.;
+      sheen+=uBmC[i]*(e*LAMP*nl*a2/(PI*z*z)*smithV(nl,max(v.y,.02),a2)*(.03+.97*pow(1.-max(dot(l,h),0.),5.)));
+    }
+    E+=pool*mix(1.,.6,wet)*mix(ao,1.,.3);
     for(int i=0;i<2;i++){
       float e=headE(i,vW);
       if(e<=0.)continue;
@@ -558,7 +539,7 @@ void main(){
     }
   }
   E+=hd+shotE(p,vec3(0.,1.,0.))*ao;
-  vec3 c=alb*E/PI;
+  vec3 c=alb*E/PI+sheen*road*mix(ao,1.,.3);
   c+=vec3(1.,.96,.86)*mark*hb*.055*mix(1.,.45,wet); // стеклошарики разметки
   if(uSpotN>0){
     Lit q;
@@ -592,15 +573,13 @@ void main(){
   if(walk>.5)film=.40;
   float k=mix(film*wet,1.,pud)*road*(1.-mark*.35);
   k=mix(k,.72*wet+.12,tar*(1.-pud));
-  k=mix(k,.30,tun*(1.-pud));
   vec2 sl=(vec2(nD.r,nC.r)-.5)*mix(.085,.012,pud)*mix(.35,1.,near)*bump+(nA.rg-.5)*mix(.030,.006,pud)*bump;
   rough=mix(mix(.30,.21,trk),.055,pud);
   rough=mix(rough,.13,tar*(1.-pud));
   rough=mix(.42,rough,sat(wet*1.4));
   wake*=wet;
   k*=1.-.22*wake;
-  float wv=waves(q,as),cut=mix(mix(.62,1.30,smoothstep(.26,.74,wv))*mix(mix(1.,.70+.60*aH,near),1.,fill),1.,.8*pud*(1.-wake)); // дорожку рвёт камень, а не полосы
-  sl.y+=(wv-.5)*mix(.10,.02,pud)*(1.+wake);
+  float cut=mix(mix(1.,.70+.60*aH,near),1.,max(fill,pud)); // световую дорожку рвут камни, которые торчат из воды
   sl+=vec2(-aG.x,aG.y)*stone*.22*(1.-.9*fill)*mix(.25,1.,near);
   sl+=vec2(-G.x,G.y)*.8*(1.-pud);
   vec2 rg=vec2(0.);
@@ -609,9 +588,6 @@ void main(){
     vec2 w=textureLod(tRing,vec2(p.x,D)/${RING.toFixed(2)}+vec2(0.,uPool.y),0.).ba*smoothstep(30.,12.,dist);
     sl+=vec2(-w.x,w.y)*.8*pud;
     rg=w*14.*pud;
-  } else if(uCheap<.5&&wet>.05&&dist<24.){
-    rg=rings(q,uTime)*sat(uAir.w*1.3)*smoothstep(24.,10.,dist)*(.25+.75*pud)*(1.-tun);
-    sl+=rg*.045;
   }
   if(uCheap<.5&&road>.01){
     vec2 uv=gl_FragCoord.xy/uRes;
@@ -625,7 +601,7 @@ void main(){
       float w=exp(-t*t*2.);
       vec2 o=vec2(sl.x*.30,t*spread+sl.y*uProjK.y*.45);
       vec3 z=textureLod(tRefl,clamp(uv+o,vec2(.002),vec2(.998)),.7).rgb;
-      rf+=min(z,vec3(26.))*w;
+      rf+=min(z,vec3(60.))*w;
       ws+=w;
     }
     rf/=ws;
@@ -633,11 +609,11 @@ void main(){
     rf=mix(rs*cut,rf,sat(pud*1.15)*(1.-.6*wake));
     vec3 rr=normalize(r0+vec3(sl.x,0.,sl.y)*vec3(1.,0.,1.)*.8);
     vec3 le=vec3(0.);
-    if(tun>.01)le=env(p,rr,rough,A,vB)*tun*.8;
+    if(tun>.01)le=env(p,rr,rough,A,vB)*tun*.8*wet;
     c=mix(c,rf+le,sat(F*k*ao));
     c+=le*F*k*.35*ao;
     vec3 ns=normalize(vec3(-aG.x*stone+(nA.r-.5)*.05,1.,aG.y*stone+(nC.r-.5)*.05)*vec3(mix(1.,.10,fill),1.,mix(1.,.10,fill)));
-    ns=normalize(ns+vec3(rg.x*.05,0.,rg.y*.05+(wv-.5)*mix(.07,.012,pud)));
+    ns=normalize(ns+vec3(rg.x*.05,0.,rg.y*.05));
     float al=mix(mix(mix(.17,.12,nA.g)*(1.-.26*trk)*(1.-.45*tar),.085,fill),.022,pud)*(1.+1.1*wake);
     c+=lampStreaks(p,v,ns,al,on,led)*wet*road*(1.-mark*.25)*mix(.62,1.,pud)*mix(.35,1.,ao)*cut*(1.-.15*wake);
   } else{
@@ -645,7 +621,6 @@ void main(){
     c=mix(c,env(p,rr,rough,A,vB),sat(F*k*ao));
     if(road>.01){
       vec3 ns=normalize(vec3((nA.r-.5)*.06+(nC.g-.5)*.05,1.,(nC.r-.5)*.07)*vec3(mix(1.,.2,pud),1.,mix(1.,.2,pud)));
-      ns=normalize(ns+vec3(0.,0.,(wv-.5)*mix(.11,.012,pud)));
       c+=lampStreaks(p,v,ns,mix(mix(.145,.095,nA.g),.028,pud),on,led)*wet*road*(1.-mark*.25)*mix(.40,.85,pud)*mix(.35,
         1.,ao)*cut;
     }

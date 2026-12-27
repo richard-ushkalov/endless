@@ -55,7 +55,8 @@ in vec2 vQ;
 in vec4 vA,vB;
 in float vF;
 uniform mat4 uFr;
-uniform vec4 uNearP[4],uNearD[4];
+uniform vec3 uNearB;
+uniform vec4 uNearP[2],uNearD[2];
 uniform int uNearN;
 uniform vec3 uColor;
 void main(){
@@ -79,13 +80,20 @@ void main(){
   vec3 in_=normalize(N*.8-(vT*vQ.x+vB_*vQ.y)*1.1);
   lamps(vP,in_,v,.16,vA.z,vB.x,T);
   c+=(uColor*.6+.02)*T.d*smoothstep(1.,.2,k)*.5+T.s*.07;
-  for(int i=0;i<4;i++){
+  for(int j=0;j<3;j++){
+    int i=int(uNearB[j]);
+    if(i<0)break;
+    vec3 e;
+    float I=beamI(i,vW,.14,e);
+    vec3 u=normalize(-e*mat3(uFr));
+    c+=uBmC[i]*(I*LAMP*(exp(-max(1.-dot(r,u),0.)*260.)*(.06+F)+.012*max(dot(in_,u),0.)));
+  }
+  for(int i=0;i<2;i++){
     if(i>=uNearN)break;
     vec3 q=uNearP[i].xyz-vP;
     float d2=dot(q,q);
-    vec3 u=q*inversesqrt(d2),col=uNearD[i].w>.5?vec3(1.,.03,.012):vec3(1.,.93,.80);
-    float s=-dot(u.xz,uNearD[i].xy),E=uNearP[i].w*(uNearD[i].w>.5?smoothstep(-.1,.6,s):smoothstep(.5,.97,s))/(d2+3.);
-    c+=col*E*(exp(-max(1.-dot(r,u),0.)*260.)*(.06+F)+.012*max(dot(in_,u),0.));
+    vec3 u=q*inversesqrt(d2);
+    c+=vec3(1.,.03,.012)*(uNearP[i].w*smoothstep(-.1,.6,-dot(u.xz,uNearD[i].xy))/(d2+3.)*(exp(-max(1.-dot(r,u),0.)*260.)*(.06+F)+.012*max(dot(in_,u),0.)));
   }
   float edge=smoothstep(1.,.72,k),dist=length(vV),ft=exp(-dist*vB.y);
   c=mix(c,vec3(0.),1.-ft);
@@ -173,13 +181,13 @@ export class Beads {
   }
   /** Материал ждёт свою машину: чужие фары рядом и цвет лака берутся у неё */
   wear(hero) {
-    const { uNearP, uNearD, uNearN, uFr, uColor } = hero.u;
+    const { uNearB, uNearP, uNearD, uNearN, uFr, uColor } = hero.u;
     this.hero = hero;
     this.mesh = new THREE.Mesh(
       this.g,
       new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
-        uniforms: { ...this.shared, ...this.u, uNearP, uNearD, uNearN, uFr, uColor },
+        uniforms: { ...this.shared, ...this.u, uNearB, uNearP, uNearD, uNearN, uFr, uColor },
         vertexShader: VS,
         fragmentShader: FS,
         ...KEEP_ALPHA,
