@@ -113,7 +113,7 @@ export class Start {
       c.om = 178; // подхватил и сам сбросил до холостых
       if (!this.fast) G.shake = Math.max(G.shake, 0.14);
     }
-    if (this.at(G, IN.lights, 'lever')) G.lamps = 1;
+    if (this.at(G, IN.lights, 'lights')) G.lamps = 1;
   }
   after(G, dt) {
     if (this.door > 0.001) {

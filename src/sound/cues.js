@@ -30,6 +30,7 @@ export function cues(G, snd, inp) {
       hear('button', 1);
       beep(1240, 0.09, 0.12);
     },
+    lights: () => hear('relayOn', 0.8, -0.2),
     crank: () => (snd.engine.crank = true),
     fire: () => (snd.engine.crank = false),
     // камера на груди: один писк — запись пошла, три — кончилась

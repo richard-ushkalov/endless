@@ -98,7 +98,8 @@ export function plants(t, k) {
             x = side * (e + 4.2 + row * 4.6 + h(12, sd + j) * 4);
           if (side > 0 && t.inYard(x, s) > -3) continue;
           if (t.avoid?.(x, s, 6) || !free(x, s, 2.6)) continue;
-          put(choose(MIX.hw, h(13, sd + j)), x, s, lerp(0.75, 1.15, h(14, sd + j)), { far: row > 2 });
+          // мимо них едут на полной скорости и за отбойником: хватает второй, лёгкой сетки
+          put(choose(MIX.hw, h(13, sd + j)), x, s, lerp(0.75, 1.15, h(14, sd + j)), { far: 1 });
         }
         for (let j = 0; j < 90; j++) {
           const s = a + h(20, sd + j) * CELL,

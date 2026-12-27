@@ -170,7 +170,6 @@ export class Beads {
     this.shared = shared;
     this.scene = scene;
     this.g = g;
-    this.cells = new Map();
   }
   /** Материал ждёт свою машину: чужие фары рядом и цвет лака берутся у неё */
   wear(hero) {
@@ -332,23 +331,29 @@ export class Beads {
   /** Капли, которые коснулись, становятся одной */
   merge() {
     const D = this.d,
-      C = this.cells;
-    C.clear();
+      { x0, z0, nx, nz } = this.roof,
+      H = Math.ceil((nz * STEP) / NEARBY) + 2,
+      N = (Math.ceil((nx * STEP) / NEARBY) + 2) * H;
+    // сетка из двух массивов: начало списка в клетке и следующая капля. Без новых объектов: их тысячи раз в кадр
+    if (this.head?.length !== N) this.head = new Int32Array(N);
+    if (!this.next || this.next.length < D.length) this.next = new Int32Array(D.length + 2048);
+    const { head, next } = this,
+      cell = d => (Math.floor((d.x - x0) / NEARBY) + 1) * H + Math.floor((d.z - z0) / NEARBY) + 1;
+    head.fill(-1);
     for (let i = 0; i < D.length; i++) {
-      const k = Math.floor(D[i].x / NEARBY) * 4096 + Math.floor(D[i].z / NEARBY);
-      const a = C.get(k);
-      if (a) a.push(i);
-      else C.set(k, [i]);
+      const k = cell(D[i]);
+      if (k < 0 || k >= N) continue;
+      next[i] = head[k];
+      head[k] = i;
     }
     for (let i = 0; i < D.length; i++) {
       const a = D[i];
       if (!a.go && a.age > 0.1) continue; // лежачие друг друга уже проверили
       if (a.r <= 0) continue;
-      const X = Math.floor(a.x / NEARBY),
-        Z = Math.floor(a.z / NEARBY);
-      for (let u = -1; u <= 1; u++)
+      const k = cell(a);
+      for (let u = -H; u <= H; u += H)
         for (let v = -1; v <= 1; v++)
-          for (const j of C.get((X + u) * 4096 + Z + v) ?? []) {
+          for (let j = head[k + u + v] ?? -1; j >= 0; j = next[j]) {
             const b = D[j];
             if (j === i || b.r <= 0) continue;
             const x = b.x - a.x,
