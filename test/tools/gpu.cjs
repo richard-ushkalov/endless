@@ -14,9 +14,11 @@ const run = require('../run.cjs'),
   H = +(process.env.H || 810),
   LIST = process.argv[3]
     ? process.argv[3].split(',').filter(Boolean)
-    : 'street,refl,cabin,trim,arms,glass,water,mirror,side,halo,vel,gather,inner,smear,streak,bloom,meter,opt,fsr'.split(
-        ',',
-      );
+    : (
+        'street,refl,cabin,trim,arms,glass,water,mirror,side,halo,vel,gather,inner,smear,streak,bloom,meter,opt,fsr,' +
+        'shade,flow,wood,leaves,drops'
+      ) // тени фар, вода на дороге, лес, листья, дождь с каплями и брызгами
+        .split(',');
 run(async p => {
   const r = await p.evaluate(
     async ([K, LIST, AT, CAM, HEAT, LEVEL, W, H, LOT]) => {
@@ -76,6 +78,21 @@ run(async p => {
         [P.expo, 'meter'],
         [P.opt, 'opt'],
       ]);
+      // новое в мире: гасим расчёт или слой, а не меняем сам кадр
+      const lazy = (o, f, n) => {
+        const was = o?.[f]?.bind(o);
+        if (was) o[f] = (...a) => off.has(n) || was(...a);
+      };
+      lazy(kit.shade, 'draw', 'shade');
+      lazy(kit.tarmac?.flow, 'step', 'flow');
+      lazy(kit.lot?.flow, 'step', 'flow');
+      const layers = [
+        ...Object.values(kit.world.woods?.sets ?? {}).flatMap(q => q.map(l => [l.m, 'wood'])),
+        [kit.litter?.m, 'leaves'],
+        ...['rain', 'beads', 'splash'].map(n => [kit[n]?.mesh, 'drops']),
+      ]
+        .filter(([m]) => m)
+        .map(([m, n]) => [m, n, m.layers.mask]);
       const water = C.water?.draw.bind(C.water);
       if (water) C.water.draw = r => off.has('water') || water(r);
       const pass = P.pass.bind(P),
@@ -105,6 +122,7 @@ run(async p => {
       const time = l => {
         off.clear();
         l.forEach(x => off.add(x));
+        for (const [m, n, mask] of layers) m.layers.mask = off.has(n) ? 0 : mask;
         P.fsr = !off.has('fsr');
         __present(G, 1e-6);
         sync();
