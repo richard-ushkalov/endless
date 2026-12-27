@@ -5,6 +5,7 @@ import { atlas, carpet, needles, TILE } from '../../grow/leaf.js';
 import { birch, broad, bush, fern, grass, pine, spruce } from '../../grow/tree.js';
 import { CELL, KINDS, plants } from '../grove.js';
 import { wood, WAKES } from '../shade/wood.js';
+import { Q } from '../../draw/quality.js';
 
 const F = v => ({ value: v });
 /** Как растёт порода: (зерно, упрощённое ли) → сетка; soft — гнётся от ветра целиком; per — сколько помещается в клетке */
@@ -185,8 +186,23 @@ export class Woods {
   reset() {
     this.at = NaN;
   }
+  /** На лёгком уровне качества простые сетки начинаются ближе */
+  thin() {
+    const k = 1 / Math.sqrt(Q.lod);
+    if (k === this.k) return;
+    this.k = k;
+    this.at = NaN;
+    const near = size => LOD[size].map(q => q.map(v => (v > 0 ? v * k : v)));
+    for (const size in LOD) near(size).forEach((q, i) => this.mats[size][i].uniforms.uLod.value.fromArray(q));
+    for (const kind in this.sets) {
+      const all = near(GROW[kind.replace(/\d+$/, '')].soft ? 'low' : 'tall');
+      this.sets[kind].forEach((q, i) => Object.assign(q, { from: all[i][0], to: all[i][3] }));
+    }
+    this.simple = undefined;
+  }
   /** Разложить растения по уровням вокруг метра s. x — где машина поперёк дороги */
   update(t, s, x, base) {
+    this.thin();
     if (Math.abs(s - this.at) < STEP && Math.abs(x - this.x) < STEP && base === this.b) return;
     this.x = x;
     this.at = s;
@@ -224,8 +240,8 @@ export class Woods {
     for (const size in LOD) {
       const u = this.mats[size][1].uniforms.uLod.value,
         q = LOD[size][1];
-      u.x = on ? -2 : q[0];
-      u.y = on ? -1 : q[1];
+      u.x = on ? -2 : q[0] * this.k;
+      u.y = on ? -1 : q[1] * this.k;
     }
   }
 }
