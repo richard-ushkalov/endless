@@ -1,13 +1,30 @@
-// Микшер: звуковой контекст, шины и «микрофон камеры», через который слышно всё. Модули звука строят свои цепочки здесь.
+// Микшер: звуковой контекст, шины и «микрофон камеры», через который слышно всё.
 //
 //   внутри салона: события (bus), постоянный фон (bed, тише) ─┐
 //   снаружи: события (out), фон (far) → стёкла (cab) ─────────┼→ микрофон камеры → громкость (mst) → колонки
-//                         └→ эхо тоннеля и моста (rv) ────────┘            щелчки интерфейса ↑
+//               │   └→ эхо тоннеля и моста (rv) ──────────────┤
+//               └→ отражение от стены слева и справа (wall) ──┘
 //
 // Фон лежит ниже порога сжатия, иначе микрофон выравнивает всё подряд и удар не громче дороги.
 import { clamp } from '../rng.js';
 
-const BED = 0.27; // насколько фон тише событий
+const BED = 0.27, // насколько фон тише событий
+  SOUND = 343; // м/с
+
+/** Чем отвечает бетонная труба на щелчок */
+function hall(ctx) {
+  const sr = ctx.sampleRate,
+    ir = ctx.createBuffer(2, (sr * 2.4) | 0, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = ir.getChannelData(ch);
+    let l = 0;
+    for (let i = 0; i < d.length; i++) {
+      l += (Math.random() * 2 - 1 - l) * 0.42;
+      d[i] = l * Math.exp((-i / sr) * 2.6) * (i < 500 ? i / 500 : 1);
+    }
+  }
+  return ir;
+}
 
 export class Mixer {
   constructor() {
@@ -16,13 +33,13 @@ export class Mixer {
     this.solo = null; // в проверках: слышно только одну группу
     this.sent = new WeakMap(); // последнее значение каждого параметра
   }
-  /** Открыть звуковое устройство. Это ~130 мс, поэтому делается на загрузке, молча */
-  open() {
+  /** Открыть звуковое устройство. Это ~130 мс, поэтому делается на загрузке, молча. ctx — готовый контекст для записи */
+  open(ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return false;
     try {
-      this.ctx = new AC({ latencyHint: 'interactive' });
-      this.ctx.suspend?.().catch?.(() => {});
+      this.ctx = ctx ?? new AC({ latencyHint: 'interactive' });
+      if (!ctx) this.ctx.suspend?.().catch?.(() => {});
     } catch {
       return false;
     }
@@ -60,9 +77,10 @@ export class Mixer {
     );
     this.cab = this.F('lowpass', 2600, 0.5);
     this.cab.connect(this.bus);
-    this.hall = c.createConvolver();
+    const echo = c.createConvolver();
+    echo.buffer = hall(c);
     this.rv = this.G(0);
-    this.chain(this.rv, this.hall, this.G(0.9), this.cab); // эхо приходит снаружи, как и всё за стеклом
+    this.chain(this.rv, echo, this.G(0.9), this.cab); // эхо приходит снаружи, как и всё за стеклом
     this.out = this.G(1);
     this.out.connect(this.cab);
     this.out.connect(this.rv);
@@ -70,6 +88,20 @@ export class Mixer {
     this.bed.connect(this.bus);
     this.far = this.G(BED);
     this.far.connect(this.out);
+    // свой шум уходит к бетону у обочины и приходит назад: рядом с отбойником он ближе и громче
+    this.own = this.G(1);
+    this.walls = [-1, 1].map(side => {
+      const d = c.createDelay(0.08),
+        g = this.G(0);
+      this.chain(this.own, d, g, this.P(side * 0.85), this.cab);
+      return { d: d.delayTime, g: g.gain };
+    });
+  }
+  /** Стена в dist метрах сбоку: чем ближе, тем раньше и громче возвращается звук. side: 0 — слева, 1 — справа */
+  wall(side, dist, k = 1) {
+    const w = this.walls[side];
+    this.set(w.d, clamp((2 * dist) / SOUND, 0.002, 0.075), 0.06);
+    this.set(w.g, (0.85 * k) / (1 + (dist / 1.6) ** 1.5), 0.04);
   }
   get now() {
     return this.ctx.currentTime;
@@ -110,18 +142,7 @@ export class Mixer {
     for (let i = 0; i < a.length - 1; i++) a[i].connect(a[i + 1]);
     return a[0];
   }
-  /** Фон по кругу: громкость и скорость — параметры, которыми крутят каждый кадр */
-  loop(buf, dst, g = 0) {
-    const s = this.ctx.createBufferSource(),
-      a = this.G(g);
-    s.buffer = buf;
-    s.loop = true;
-    s.connect(a);
-    a.connect(dst);
-    s.start(0, Math.random() * buf.duration);
-    return { s, g: a.gain, r: s.playbackRate };
-  }
-  /** Постоянный тон через фильтр: гудение, вой, зуммер */
+  /** Постоянный тон через фильтр: вой сирены */
   tone(type, hz, dst, g = 0) {
     const o = this.ctx.createOscillator(),
       a = this.G(g);
@@ -136,54 +157,11 @@ export class Mixer {
   on(group) {
     return !DEV || !this.solo || this.solo === group;
   }
-  /** Плавно подвести параметр к значению. То же значение второй раз не шлём: параметров под сотню, кадров 60 в секунду */
+  /** Плавно подвести параметр к значению. То же значение второй раз не шлём: параметров десятки, кадров 60 в секунду */
   set(p, v, k = 0.05) {
     const was = this.sent.get(p);
     if (was !== undefined && Math.abs(v - was) <= 1e-3 * Math.abs(was)) return;
     this.sent.set(p, v);
     p.setTargetAtTime(v, this.now, k);
-  }
-  /**
-   * Разовый звук. to — куда (по умолчанию в салон и немного в эхо), at — через сколько секунд, from и len — кусок
-   * записи, up — за сколько секунд нарастает, f — фильтр [тип, частота, добротность]
-   */
-  shot(buf, { g = 1, rate = 1, pan = 0, to = null, at = 0, from = 0, len = 0, up = 0, f = null } = {}) {
-    if (!this.ready || !buf) return null;
-    const s = this.ctx.createBufferSource(),
-      a = this.G(g),
-      p = this.P(pan),
-      t = this.now + at;
-    s.buffer = buf;
-    s.playbackRate.value = rate;
-    if (f) this.chain(s, this.F(...f), a, p, to || this.bus);
-    else this.chain(s, a, p, to || this.bus);
-    if (!to) p.connect(this.rv);
-    if (up) {
-      a.gain.setValueAtTime(0, t);
-      a.gain.linearRampToValueAtTime(g, t + up);
-    }
-    if (len) s.start(t, from, len);
-    else s.start(t, from);
-    return { s, a: a.gain, t };
-  }
-  /** Кусок шума с огибающей: точки [секунда, громкость], между ними ровный спад в децибелах */
-  puff(buf, env, { f = null, pan = 0, to = null, at = 0, sweep = null } = {}) {
-    if (!this.ready || !buf) return;
-    const s = this.ctx.createBufferSource(),
-      a = this.G(0),
-      p = this.P(pan),
-      t = this.now + at,
-      end = env[env.length - 1][0];
-    s.buffer = buf;
-    s.loop = true;
-    let n = null;
-    if (f) this.chain(s, (n = this.F(...f)), a, p, to || this.bus);
-    else this.chain(s, a, p, to || this.bus);
-    a.gain.setValueAtTime(Math.max(1e-4, env[0][1]), t + env[0][0]);
-    for (const [x, v] of env.slice(1)) a.gain.exponentialRampToValueAtTime(Math.max(1e-4, v), t + x);
-    if (n && sweep)
-      for (const [x, hz] of sweep) n.frequency[x ? 'exponentialRampToValueAtTime' : 'setValueAtTime'](hz, t + x);
-    s.start(t, Math.random() * Math.max(0.1, buf.duration - 0.5));
-    s.stop(t + end + 0.03);
   }
 }

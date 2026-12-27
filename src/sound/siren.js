@@ -1,20 +1,14 @@
-// Сирены и вертолёт: до трёх ближайших экипажей сразу. Вдалеке протяжный вой, вплотную частый; тон сдвигает
-// встречная скорость, громкость и глухоту — расстояние и стекло салона.
-import { clamp, sat } from '../rng.js';
+// Сирены: до трёх ближайших экипажей сразу. Вдалеке протяжный вой, вплотную частый; тон сдвигает встречная скорость,
+// громкость и глухоту — расстояние и стекло салона. Вертолёт звучит в world.js.
+import { clamp } from '../rng.js';
 
 const VOICES = 3,
   SOUND = 343;
 
 export class Sirens {
-  constructor(mx, bank) {
+  constructor(mx) {
     this.mx = mx;
-    this.bank = bank;
     this.set = Array.from({ length: VOICES }, () => ({ o: null, n: null, ph: 0, off: 0 }));
-    this.rotor = null;
-  }
-  async load() {
-    this.brown = await this.bank.get(this.mx.ctx, 'brn');
-    this.blades = await this.bank.get(this.mx.ctx, 'heli', true);
   }
   voice(z, i) {
     const { mx } = this,
@@ -30,7 +24,6 @@ export class Sirens {
     z.ph = i * 0.31;
   }
   update(G, q) {
-    if (!this.brown) return;
     const { dt, v, cab } = q,
       t = this.mx.now,
       c = G.car,
@@ -73,41 +66,5 @@ export class Sirens {
       z.n.g.setTargetAtTime(((cab ? 0.5 : 0.58) / (1 + (D / 30) ** 1.4)) * (i ? 0.6 : 1), t, 0.06);
       z.n.p.setTargetAtTime(clamp((o.x - c.x) * 0.16, -0.8, 0.8), t, 0.1);
     });
-    this.heli(dt, G, quiet, cab);
-  }
-  /** Лопасти: низкие хлопки двадцать раз в секунду и свист турбины */
-  heli(dt, G, quiet, cab) {
-    const H = G.police.heli,
-      { mx } = this,
-      t = mx.now;
-    if (H.on && !this.rotor) {
-      // запись даёт тело звука, низкий шум с рубкой — удары лопастей, которые давят на крышу
-      const l = mx.F('lowpass', 900, 0.7),
-        g = mx.G(0),
-        cut = mx.G(0.5),
-        p = mx.P(),
-        body = mx.loop(this.blades ?? this.brown, l, 0.8),
-        low = mx.loop(this.brown, mx.chain(mx.F('lowpass', 150, 0.9), cut, g), 1),
-        chop = mx.tone('sawtooth', 19, cut.gain, 0.5),
-        w = mx.tone('triangle', 2350, p);
-      mx.chain(l, g, p, mx.bus);
-      p.connect(mx.rv);
-      this.rotor = { all: [body.s, low.s, chop.o, w.o], l, g: g.gain, wg: w.g, p: p.pan };
-    }
-    const r = this.rotor;
-    if (!r) return;
-    if (!H.on) {
-      for (const n of r.all) n.stop(t + 0.4);
-      r.g.setTargetAtTime(0, t, 0.1);
-      r.wg.setTargetAtTime(0, t, 0.1);
-      this.rotor = null;
-      return;
-    }
-    const D = Math.hypot(H.p.x - G.car.x, H.p.y, H.p.z - G.car.s),
-      k = quiet ? 0 : (1 - 0.75 * sat(G.kit.track.tunNear(0))) / (1 + (D / 48) ** 2);
-    r.l.frequency.setTargetAtTime(cab ? 480 : 2600, t, 0.1);
-    r.g.setTargetAtTime(k * (cab ? 0.85 : 1.2), t, 0.15);
-    r.wg.setTargetAtTime(k * (cab ? 0.004 : 0.014), t, 0.15);
-    r.p.setTargetAtTime(clamp((H.p.x - G.car.x) * 0.03, -0.7, 0.7), t, 0.2);
   }
 }

@@ -60,6 +60,8 @@ const life = [
 const steps = [
   ['физика', ['test/physics.mjs']],
   ['мотор', ['test/tools/motor.mjs']],
+  ['звук без браузера', ['test/sound.mjs']],
+  ['звук', ['test/sound.cjs']],
   ['разрешение', ['test/pace.mjs']],
   ...life.map(n => [`дорога: ${n}`, ['test/life.cjs', n]]),
 ];
@@ -70,7 +72,6 @@ const pictures = [
 const live = [
   ['клавиши и меню', ['test/keys.cjs']],
   ['телефон', ['test/touch.cjs']],
-  ['музыка и звук', ['test/radio.cjs']],
   ['готовый файл', ['test/final.cjs']],
 ];
 const first = [...steps, ...(soft ? [] : pictures)].filter(wanted);

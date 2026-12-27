@@ -32,10 +32,6 @@ const blob = gzipSync(packed, { level: 9 }).toString('base64');
 const pictures = {};
 for (const f of readdirSync(root + 'assets/img').filter(f => f.endsWith('.webp')))
   pictures[f.slice(0, -5)] = readFileSync(`${root}assets/img/${f}`).toString('base64');
-// записи и музыка: mp3 внутри файла
-const sounds = {};
-for (const f of readdirSync(root + 'assets/snd').filter(f => f.endsWith('.mp3')))
-  sounds[f.slice(0, -4)] = readFileSync(`${root}assets/snd/${f}`).toString('base64');
 const pack = async (file, define = {}) =>
   (
     await build({
@@ -54,8 +50,7 @@ const pack = async (file, define = {}) =>
 const js = (
   await pack('src/main.js', {
     DEV: String(dev),
-    SYNTH: JSON.stringify(await pack('src/sound/synthw.js')),
-    MOTOR: JSON.stringify(await pack('src/sound/motorw.js')),
+    SOUND: JSON.stringify(await pack('src/sound/worklet.js')),
   })
 ).replaceAll('</script', '<\\/script');
 // MIT просит, чтобы текст лицензии ехал вместе с кодом
@@ -65,7 +60,6 @@ const licenses = [
   ['Люди: MakeHuman', 'blender/human/LICENSE.md'],
   ['Увеличение кадра: FidelityFX Super Resolution 1.0', 'src/draw/post/FSR-LICENSE.txt'],
   ['Шрифты: Sofia Sans Condensed и JetBrains Mono', 'assets/fonts/LICENSE.md'],
-  ['Звуки и музыка', 'assets/snd/LICENSE.md'],
 ].map(([name, file]) => `${name}\n${readFileSync(root + file, 'utf8').trim()}`);
 // шрифты едут внутри стилей: сеть игре не нужна
 const css = readFileSync(root + 'src/ui/style.css', 'utf8').replace(
@@ -77,12 +71,11 @@ const html = readFileSync(root + 'src/ui/index.html', 'utf8')
   .replace('/*CSS*/', () => css)
   .replace('/*MANIFEST*/', () => JSON.stringify(manifest))
   .replace('/*PICTURES*/', () => JSON.stringify(pictures))
-  .replace('/*SOUNDS*/', () => JSON.stringify(sounds))
   .replace('/*MODELS*/', () => blob)
   .replace('/*JS*/', () => js);
 const mb = s => (s.length / 1e6).toFixed(2);
 mkdirSync(root + 'dist', { recursive: true });
 writeFileSync(`${root}dist/${out}.html`, html);
 console.log(
-  `dist/${out}.html ${mb(html)} МБ: модели ${mb(blob)}, звук ${mb(Object.values(sounds).join(''))}, картинки ${mb(Object.values(pictures).join(''))}, код ${mb(js)}`,
+  `dist/${out}.html ${mb(html)} МБ: модели ${mb(blob)}, картинки ${mb(Object.values(pictures).join(''))}, код ${mb(js)}`,
 );

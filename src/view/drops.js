@@ -1,6 +1,7 @@
 // Куда попадает каждая капля дождя: на дорогу, на кузов или в лобовое стекло. Здесь капли встречаются с миром, летят они
 // в draw/rain.js, а на кузове живут в draw/beads.js.
 import * as THREE from 'three';
+import { PLACE } from '../sound/world.js';
 
 const M = new THREE.Matrix4(),
   now = new THREE.Matrix4(),
@@ -36,6 +37,11 @@ function body(c, m) {
   );
 }
 
+/** Капля ударила по машине: звук узнает об этом и стукнет в тот же миг. Сила — от массы капли */
+function tap(list, place, r, u) {
+  if (list.length < 180) list.push(place, Math.min(0.9, 0.24 * (r / 0.001) ** 3), Math.max(-1, Math.min(1, u)));
+}
+
 export function drops(G, ds, rain) {
   const k = G.kit,
     c = G.car,
@@ -43,6 +49,7 @@ export function drops(G, ds, rain) {
     sc = c.s,
     { rain: air, beads, flow } = k,
     glass = k.cockpit.water,
+    patter = (k.patter ??= []),
     eye = G.eye,
     tun = k.shared.uTun.value,
     over = k.shared.uOver.value,
@@ -84,9 +91,10 @@ export function drops(G, ds, rain) {
       if (Math.abs(b.x) > 1.1 || Math.min(a.z, b.z) > beads.L / 2 + 0.1 || Math.max(a.z, b.z) < -beads.L / 2 - 0.1)
         return false;
       return beads.catch(a.x, a.y, a.z, b.x, b.y, b.z, r, (u, h, z) => {
-        const v = (h - 0.972) / 0.533;
-        if (Math.abs(u) < 0.67 && v > 0.01 && v < 0.71 && Math.abs(z + 0.27 + (1.354 - h) * 1.66) < 0.14)
-          glass.strike(u, v, r);
+        const v = (h - 0.972) / 0.533,
+          pane = Math.abs(u) < 0.67 && v > 0.01 && v < 0.71 && Math.abs(z + 0.27 + (1.354 - h) * 1.66) < 0.14;
+        if (pane) glass.strike(u, v, r);
+        tap(patter, pane ? PLACE.GLASS : h > 1.2 ? PLACE.ROOF : PLACE.HOOD, r, u);
       });
     },
     land,

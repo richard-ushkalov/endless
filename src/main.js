@@ -16,6 +16,7 @@ import { Ui } from './ui/ui.js';
 import { Clip } from './ui/clip.js';
 import { Audio } from './sound/audio.js';
 import { cues } from './sound/cues.js';
+import { record } from './sound/tape.js';
 import { beyond, lotNear } from './road/lot.js';
 import { sat } from './rng.js';
 
@@ -47,11 +48,11 @@ function missing() {
     kit = await makeKit(canvas, store.seed, gl => (want === 'auto' ? auto(store, gl) : want)),
     G = new Game(kit, store),
     inp = new Input(canvas),
-    snd = new Audio(store),
+    snd = new Audio(),
     pace = new Pace(kit, G),
     clip = new Clip(canvas, snd, ui),
     phone = new Phone();
-  ui.bind(set, store, snd.radio);
+  ui.bind(set, store);
   pace.down = name => {
     remember(store, name);
     ui.toast('видеокарта не успевает: картинка стала проще', 2600);
@@ -141,19 +142,18 @@ function missing() {
     KeyC: () => set.cycle('cam.view'),
     KeyF: () => {
       G.flashT = 0.55;
-      snd.foley.relay();
+      snd.strike('relayOn', 0.8);
     },
     KeyL: () => {
       if (G.state !== 'run') return;
       G.lamps = 1 - G.lamps;
-      snd.foley.relay(!!G.lamps);
+      snd.strike(G.lamps ? 'relayOn' : 'relayOff', 0.8);
     },
     KeyH: () => {
       if (G.state !== 'run') return;
       G.hornT = 0.6;
-      snd.foley.horn({ own: true, g: 0.3, dur: 0.5 });
+      snd.strike('horn', 0.8, 0, { own: 1, dur: 0.5 });
     },
-    KeyN: () => ui.toast(`играет ${snd.radio.next()}`),
     KeyM: () => ui.toast(snd.mute(set) ? 'звук выключен' : 'звук включён'),
     KeyU: () => (G.hideHud = !G.hideHud),
     KeyE: () => shift(1),
@@ -264,6 +264,7 @@ function missing() {
     Object.assign(window, { __clip: () => clip.toggle(), __rec: () => clip.rec, __set: set, __inp: inp, __Q: pace });
     Object.assign(window, { __G: G, __kit: kit, __present: present, __hud: hud, __store: store, __ui: ui, __snd: snd });
     window.__go = go;
+    window.__tape = sec => record(snd, sec); // звук в память, кадр в кадр
     window.__knot = (g, at) => knot(kit, g, at); // проба развязки, см. road/second.js
     window.__hop = hop;
     window.__swing = swing;
@@ -282,14 +283,8 @@ function missing() {
       snd.sleep(true);
     } else snd.sleep(false);
   });
-  // свою музыку можно просто бросить в окно
-  addEventListener('dragover', e => e.preventDefault());
-  addEventListener('drop', e => {
-    e.preventDefault();
-    if (e.dataTransfer?.files.length) snd.radio.add(e.dataTransfer.files);
-  });
   // браузер разрешает звук только из нажатия: любое первое будит стоянку
-  for (const e of ['pointerdown', 'pointerup', 'touchend', 'keydown', 'drop'])
+  for (const e of ['pointerdown', 'pointerup', 'touchend', 'keydown'])
     addEventListener(e, () => snd.start(), { capture: true });
   await kit.pipe.warm(k => load.at(k));
   snd.open();

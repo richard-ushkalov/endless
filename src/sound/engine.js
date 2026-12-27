@@ -1,28 +1,6 @@
 // Свой мотор в игре: берёт у машины обороты, газ и наддув, слушает срез трубы и моторный отсек с места камеры.
 import { clamp, sat } from '../rng.js';
-import { Motor } from './motor.js';
-
-/** Узел с мотором внутри: левый канал — срез выпуска, правый — моторный отсек */
-async function motorNode(ctx) {
-  try {
-    // у страницы, открытой с диска, нет origin, и blob как модуль браузер не отдаёт: тогда годится data:
-    const url = URL.createObjectURL(new Blob([MOTOR], { type: 'text/javascript' })),
-      add = u => ctx.audioWorklet.addModule(u);
-    await add(url).catch(() => add('data:text/javascript;charset=utf-8,' + encodeURIComponent(MOTOR)));
-    URL.revokeObjectURL(url);
-    const n = new AudioWorkletNode(ctx, 'motor', { numberOfInputs: 0, outputChannelCount: [2] });
-    return { node: n, send: m => n.port.postMessage(m), kind: 'worklet' };
-  } catch {
-    // старый браузер или страница без https: тот же мотор считается в основном потоке, кусками подлиннее
-    const m = new Motor(ctx.sampleRate),
-      n = ctx.createScriptProcessor(1024, 0, 2);
-    n.onaudioprocess = e => {
-      const b = e.outputBuffer;
-      m.run(b.getChannelData(0), b.getChannelData(1), b.length);
-    };
-    return { node: n, send: ({ bang, ...o }) => (bang ? m.bang(bang) : m.set(o)), kind: 'script' };
-  }
-}
+import { synth } from './node.js';
 
 export class Engine {
   constructor(mx) {
@@ -32,9 +10,9 @@ export class Engine {
   async load() {
     const { mx } = this,
       { ctx } = mx;
-    this.m = await motorNode(ctx);
-    const cut = ctx.createChannelSplitter(2);
-    this.m.node.connect(cut);
+    this.m = await synth(ctx, 'motor');
+    const cut = ctx.createChannelSplitter(2); // слева срез выпуска, справа моторный отсек
+    this.m.outs[0].connect(cut);
     // выпуск: до салона доходит низ и гул кузова, снаружи слышно всё
     this.tail = mx.F('lowpass', 900, 0.6);
     this.boom = mx.F('peaking', 92, 1.1, 5);
@@ -43,6 +21,7 @@ export class Engine {
     cut.connect(this.tail, 0);
     mx.chain(this.tail, this.boom, this.body, this.tailG, mx.bed);
     this.tailG.connect(mx.rv);
+    this.tailG.connect(mx.own);
     // моторный отсек: через щит и воздуховоды
     this.bay = mx.F('lowpass', 1800, 0.6);
     this.bayG = mx.G(0);

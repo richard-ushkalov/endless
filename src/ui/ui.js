@@ -23,7 +23,6 @@ const KEYS = [
   ['H', 'сигнал'],
   ['C', 'камера: салон, капот, сзади'],
   ['Z X B', 'взгляд влево, вправо и назад; мышью — с правой кнопкой'],
-  ['N', 'следующая песня или станция'],
   ['P', 'пауза'],
   ['R', 'сразу заново'],
   FRAMED ? null : ['V', 'записать клип'],
@@ -57,12 +56,9 @@ export class Ui {
     this.tag = null;
     this.touch = TOUCH;
   }
-  bind(set, store, radio) {
+  bind(set, store) {
     this.set = set;
     this.store = store;
-    this.radio = radio;
-    radio.says = t => this.toast(t);
-    radio.changed = () => this.cur === 'music' && this.list.show();
   }
   /** Открыть страницу. back — что показать по Esc */
   page(name, { rows = [], top = '', cls = '', label = '', back = null, first = null }) {
@@ -80,7 +76,6 @@ export class Ui {
     this.back = back;
   }
   hide() {
-    if (this.radio) this.radio.open = false;
     this.node?.remove();
     this.node = this.list = this.cur = this.back = this.tag = null;
   }
@@ -115,7 +110,6 @@ export class Ui {
           go: () => this.on.road(),
           hint: 'Нажми, чтобы сменить. Один номер — одна и та же дорога',
         },
-        { t: 'музыка', v: () => this.radio.title || 'нет', a: 'music', go: () => this.music(here) },
         { t: 'управление', a: 'keys', go: () => this.keys(here) },
         { t: 'настройки', a: 'set', go: () => this.settings(here) },
       ],
@@ -133,7 +127,6 @@ export class Ui {
         { t: 'ехать дальше', key: 'P', a: 'resume', go: () => on.resume() },
         { t: 'заново', key: 'R', a: 'again', go: () => on.again() },
         TOUCH ? { id: 'cam.view', t: 'камера' } : null, // клавиши C у телефона нет
-        { t: 'музыка', v: () => this.radio.title || 'нет', a: 'music', go: () => this.music(here) },
         { t: 'управление', a: 'keys', go: () => this.keys(here) },
         { t: 'настройки', a: 'set', go: () => this.settings(here) },
         { t: 'на стоянку', a: 'menu', go: () => on.menu() },
@@ -175,68 +168,6 @@ export class Ui {
       back,
       rows: [{ t: 'назад', key: 'Esc', a: 'back', go: back }],
     });
-  }
-  /** Магнитола: пока страница открыта, она играет, даже если машина заглушена */
-  music(back) {
-    const R = this.radio,
-      again = () => this.music(back);
-    this.page('music', {
-      label: 'Музыка',
-      cls: 'wide',
-      top: '<h2>МУЗЫКА</h2>',
-      back,
-      rows: [
-        {
-          t: 'играет',
-          key: 'N',
-          v: () => R.title || 'тишина',
-          a: 'next',
-          go: () => R.next(),
-          hint: 'Следующая песня или станция',
-        },
-        { t: 'громкость', id: 'snd.music' },
-        { head: 'станции' },
-        ...R.list.map(s => ({
-          t: s.name,
-          v: () => (R.src === s.id ? (R.state === 'wait' ? 'ищет…' : 'играет') : ''),
-          a: 's-' + s.id,
-          hint: s.note,
-          go: () => R.pick(s.id),
-        })),
-        { head: 'своё' },
-        {
-          t: 'выбрать файлы',
-          a: 'files',
-          hint: 'mp3, m4a, flac, ogg. Можно и просто перетащить в окно. Файлы остаются в браузере',
-          go: () => {
-            const n = el('<input type="file" accept="audio/*" multiple>');
-            n.onchange = () => {
-              R.add(n.files);
-              if (this.cur === 'music') again();
-            };
-            n.click();
-          },
-        },
-        {
-          html: `<form class="url" novalidate><input type="url" placeholder="адрес интернет-радио" aria-label="Адрес потока" autocomplete="off" spellcheck="false"><button type="submit">слушать</button></form>`,
-        },
-        { t: 'назад', key: 'Esc', a: 'back', go: back },
-      ],
-    });
-    const form = this.node.querySelector('form'),
-      field = form.firstChild;
-    field.value = R.url;
-    field.addEventListener('keydown', e => {
-      if (e.key !== 'Escape') return;
-      field.blur();
-      e.stopPropagation();
-    });
-    form.addEventListener('submit', e => {
-      e.preventDefault();
-      field.blur();
-      if (R.tuneTo(field.value)) again();
-    });
-    R.open = true;
   }
   /** Настройки строятся из реестра: новая ручка появляется здесь сама */
   settings(back) {

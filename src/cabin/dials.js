@@ -1,4 +1,4 @@
-// Приборы: рисованные шкалы, дисплей коробки и магнитола.
+// Приборы: рисованные шкалы, дисплей коробки и экран на торпедо: часы, номер трассы, погода за бортом и громкость музыки.
 import { cv, tex } from '../draw/textures.js';
 import { DASH } from '../ui/font.js';
 
@@ -63,7 +63,7 @@ export class Screens {
     this.txt = '';
   }
   show(o) {
-    const k = `${o.gear}|${o.km}|${o.time}|${o.track}|${o.hi}|${o.check}`;
+    const k = `${o.gear}|${o.km}|${o.time}|${o.track}|${o.deg}|${o.vol}|${o.hi}|${o.check}`;
     if (k === this.txt) return;
     this.txt = k;
     let g = this.lg;
@@ -100,9 +100,9 @@ export class Screens {
     g.fillStyle = '#4fb4cf';
     g.fillText(o.track, 26, 126);
     g.textAlign = 'right';
-    g.fillText('FM 103.4', 488, 40);
+    g.fillText(o.deg, 488, 40);
     for (let i = 0; i < 12; i++) {
-      g.fillStyle = i < 5 ? '#4fb4cf' : '#0c2a33';
+      g.fillStyle = i < o.vol ? '#4fb4cf' : '#0c2a33';
       g.fillRect(330 + i * 13, 66, 8, 22);
     }
     this.tRad.needsUpdate = true;

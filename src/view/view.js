@@ -152,7 +152,9 @@ export function present(G, dt) {
       gear: wreck ? '—' : c.off ? 'N' : g < 0 ? 'R' : g === 0 ? 'N' : String(g),
       km: (Math.max(0, sc) / 1000).toFixed(1).replace('.', ','),
       time: two(d.getHours()) + ':' + two(d.getMinutes()),
-      track: G.radio || 'НОЧНОЙ ЭФИР',
+      track: `ТРАССА ${G.code}`,
+      deg: '+6°',
+      vol: G.vol ?? 0,
       hi: G.flashT > 0 || G.far > 0.5,
       check: c.dmg > 40,
     });

@@ -155,6 +155,8 @@ export class Game {
       t: 0,
       acc: 0,
       was: undefined,
+      shifting: false,
+      free: false, // сцепление выжато и ещё не схватило
       dead: 0,
       ts: 1,
       shake: 0,
@@ -335,7 +337,7 @@ export class Game {
     if (this.state !== 'crash') photo(this, dt, run);
     for (const m of this.mods) m.after?.(this, dt);
   }
-  /** Звуки подвески и коробки: колесо ударилось о край ямы, рычаг вошёл в передачу */
+  /** Звуки подвески и коробки: колесо ударилось о край ямы, педаль сцепления, рычаг вошёл в передачу */
   feel(dt) {
     const c = this.car;
     if (c.wreck) return;
@@ -346,10 +348,18 @@ export class Game {
         this.emit('bump', sat((w.bump - 0.4) / 1.7), w.side, w.front);
       }
     }
+    const d = c.driver,
+      run = this.state === 'run';
+    if (run && d.shift && !this.shifting) this.emit('clutch');
+    this.shifting = !!d.shift;
     if (c.ctl.gear !== this.was) {
-      if (this.was !== undefined && this.state === 'run') this.emit('lever');
+      if (this.was !== undefined && run) this.emit('lever');
       this.was = c.ctl.gear;
     }
+    // сцепление схватило: чем дальше обороты мотора от колёс, тем ощутимее толчок
+    if (run && d.clutch > 0.4 && this.free)
+      this.emit('bite', sat(0.25 + Math.abs(c.rpm - d.speedRpm(d.gear)) / 3200 + 0.35 * c.thr));
+    this.free = d.clutch < 0.1 || (this.free && d.clutch <= 0.4);
     const held = c.ctl.hand > 0.5;
     if (held !== !!this.held && this.state === 'run') this.emit('handbrake', held);
     this.held = held;
