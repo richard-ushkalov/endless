@@ -216,6 +216,7 @@ export class Traffic {
       id: ++this.n,
       wob: r.next() * 100,
     });
+    c.x += this.sway(c); // иначе первый же шаг сдвинет её рывком, и длинную фуру на миг развернёт поперёк
   }
   free(s, lane, gap) {
     for (const c of this.movers)
@@ -516,7 +517,7 @@ export class Traffic {
         head,
         c.hl > 0 && Math.sin(this.t * 26) > -0.2 ? 1 : 0,
       );
-      v.weather(dt, this.kit.shared.uAir.value.w, c.v);
+      v.weather(dt, this.kit.shared.uAir.value.w);
     }
   }
 }

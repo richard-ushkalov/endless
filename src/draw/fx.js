@@ -1,4 +1,4 @@
-// Частицы: водяная пыль и струи из-под колёс, искры, стёкла, пар. Дождь — в rain.js.
+// Частицы: водяная пыль, пар, дым, искры, осколки. Дождь и брызги, у которых есть настоящие капли, — в src/water.
 import * as THREE from 'three';
 import { FRAG, LIGHT, VERT } from './glsl.js';
 import { KEEP_ALPHA } from './car/index.js';
@@ -39,17 +39,6 @@ void main(){
     float pw=max(iP.w*uRes.y/max(c.w,.2),.7);
     c.xy+=(n*position.x*pw+d*position.y*pw)/uRes*2.*c.w;
     if(c2.w<.1)c=vec4(2.,2.,2.,0.);
-  } else if(iK.x>4.5&&iK.x<5.5){
-    vec4 c2=toClip(p+iV.xyz*.022);
-    float D=length(w-uCam);
-    vC.a*=mix(.30,1.,smoothstep(2.,14.,D));
-    vG=min(1.,5./max(D,1.));
-    vec2 d=(c2.xy/max(c2.w,.05)-c.xy/max(c.w,.05))*uRes;
-    float L=length(d);
-    d=L>1e-3?d/L:vec2(0.,1.);
-    float pw=iP.w*uRes.y*.5*projectionMatrix[1][1]/max(c.w,.3),ln=pw*1.15+min(L,pw*2.4);
-    c.xy+=(vec2(-d.y,d.x)*position.x*pw*.62+d*position.y*ln)/uRes*2.*c.w;
-    if(c.w<.6)c=vec4(2.,2.,2.,0.);
   } else{
     float a=iV.w;
     vec2 q=vec2(position.x*cos(a)-position.y*sin(a),position.x*sin(a)+position.y*cos(a));
@@ -80,7 +69,7 @@ void main(){
       E+=lampCol(Bb.x)*A.z*lampOn((k+float(j))*2.+float(f))*lx.y*330.*l.y*.75/r2*(.45+1.6*pow(max(dot(-l,v),0.),4.));
     }
   }
-  vec3 be=(beamE(w)*(iK.x>3.5&&iK.x<5.5?.070:.42)+(shotA(p)+spotA(w))*.42)*smoothstep(.5,4.,length(w-uBeam.xyz));
+  vec3 be=(beamE(w)*(iK.x>3.5&&iK.x<4.5?.070:.42)+(shotA(p)+spotA(w))*.42)*smoothstep(.5,4.,length(w-uBeam.xyz));
   E+=be/(1.+dot(be,vec3(.33))*.30)+ambient(vec3(0.,1.,0.),A,Bb)*2.;
   vE=E;
 }`;
@@ -109,15 +98,6 @@ void main(){
     float a=vC.a*g*1.08*(.35+1.3*smoothstep(.22,.86,n.g*.55+m.g*.45))*smoothstep(0.,1.,vG);
     outC=vec4(clamp((vE*.30+vC.rgb)*a,0.,80.),1.-clamp(a,0.,.95));
   } // дымка
-  else if(k==5){
-    vec4 n=texture(tNoise,vec2(vQ.x*.42+vK.z*7.,vQ.y*.07+vK.z*3.+vK.y*.05)),
-      m=texture(tNoise,vec2(vQ.x*1.15+vK.z*5.,vQ.y*.20-vK.z*9.)),
-      w=texture(tNoise,vec2(vQ.x*2.3-vK.z*11.,vQ.y*.62+vK.z*6.-vK.y*.3));
-    float a=vC.a*(1.-vQ.x*vQ.x)*smoothstep(1.,.1,vQ.y)*smoothstep(-1.,-.45,vQ.y)*(.08
-      +1.6*smoothstep(.42,.85,n.b*.5+m.g*.5))*mix(1.,.25+2.4*smoothstep(.46,.80,w.b*.6+w.g*.4),vG);
-    a=clamp(a,0.,.9);
-    outC=vec4(clamp((vE*.34+vC.rgb)*a,0.,80.),1.-a);
-  } // струи
   else if(k==6){
     if(r>1.)discard;
     float n=texture(tNoise,vQ*.21+vK.z*7.).g,a=smoothstep(1.,.05,r+.9*(n-.5));
@@ -345,11 +325,9 @@ export class Fx {
             ? Math.min(1, k * 7) * (1 - k) ** 1.4
             : p.kind === 4
               ? Math.min(1, k * 6) * (1 - k) ** 1.25
-              : p.kind === 5
-                ? Math.min(1, k * 9) * (1 - k)
-                : p.kind === 1
-                  ? 1 - k * k
-                  : 1;
+              : p.kind === 1
+                ? 1 - k * k
+                : 1;
       A.iP.array.set([p.x, p.y, p.z + s, p.size], j);
       A.iV.array.set([p.vx, p.vy, p.vz + vel.z * -0, p.rot], j);
       const rd = p.kind === 4 ? Math.exp(-p.t * 5) : 1;

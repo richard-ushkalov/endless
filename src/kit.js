@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { loadModels } from './draw/assets.js';
 import { makeNoise } from './draw/glsl.js';
 import { use } from './draw/quality.js';
-import { makePuddles } from './draw/water.js';
 import { Works } from './road/works.js';
 import { Police } from './police/police.js';
 import { Flares } from './draw/flare.js';
@@ -23,9 +22,14 @@ import { Surface } from './sim/surface.js';
 import { chassis } from './sim/specs.js';
 import { shapeOf } from './sim/shape.js';
 import { Fx } from './draw/fx.js';
-import { Rain } from './draw/rain.js';
-import { Splash } from './draw/splash.js';
-import { Beads } from './draw/beads.js';
+import { Rain } from './water/rain.js';
+import { Splash } from './water/splash.js';
+import { Hull } from './water/hull.js';
+import { Beads } from './water/beads.js';
+import { Skin } from './water/skin.js';
+import { Panes } from './water/panes.js';
+import { Wipers } from './water/wipers.js';
+import { Contact } from './water/contact.js';
 import { Marks } from './draw/marks.js';
 import { Shafts } from './draw/shafts.js';
 import { Shade } from './draw/shade.js';
@@ -34,7 +38,7 @@ import { Canvas, LOT_SHEETS } from './road/canvas.js';
 import { YARD } from './road/road.js';
 import { paintYard } from './road/yard.js';
 import { lotNear } from './road/lot.js';
-import { Flow } from './draw/flow.js';
+import { Flow } from './water/flow.js';
 import { Flood, STEP } from './sim/flood.js';
 import { addBags } from './cabin/bag.js';
 import { lampTable } from './draw/lamps.js';
@@ -46,21 +50,10 @@ import { SPOTS, Spots } from './view/spots.js';
 import { Crowd } from './people/crowd.js';
 import { loadFonts } from './ui/font.js';
 
-/** Глубина лужи под колесом, 0…1. На дороге её даёт расчёт воды, на стоянках и заправках — рисунок пятен */
-const puddles = (flood, lot, spots) => {
+/** Вода под колесом по расчёту: how = 'under' — глубина лужи, 0…1, 'depth' — в метрах, столько воды выдавит шина */
+const water = (flood, lot, how) => {
   const T = flood.surface.road;
-  return (x, s) =>
-    x > 10.7 && T.paved(x, s) ? (lotNear(s) ? lot.under(x, s) : spots(x, s)) : flood.under(x, s) * T.val('WET', s);
-};
-/** То же в метрах: сколько воды выдавит шина */
-const depths = (flood, lot, spots) => {
-  const T = flood.surface.road;
-  return (x, s) =>
-    x > 10.7 && T.paved(x, s)
-      ? lotNear(s)
-        ? lot.depth(x, s)
-        : spots(x, s) * 0.009
-      : flood.depth(x, s) * T.val('WET', s);
+  return (x, s) => (x > 10.7 && lotNear(s) && T.paved(x, s) ? lot[how](x, s) : flood[how](x, s) * T.val('WET', s));
 };
 /** level(gl) — на каком уровне качества собирать картинку */
 export async function makeKit(canvas, seed, level) {
@@ -72,7 +65,12 @@ export async function makeKit(canvas, seed, level) {
     stencil: false,
     powerPreference: 'high-performance',
   });
-  use(level(renderer.getContext()));
+  const gl = renderer.getContext();
+  use(level(gl));
+  // Число «одно на весь треугольник» (flat) WebGL берёт у последней вершины, а Direct3D и Metal — у первой. Чтобы угодить WebGL,
+  // браузер ставит на Windows лишний проход геометрии, а на Mac переписывает список вершин. У нас такие числа одинаковы у
+  // всех вершин, поэтому просим брать у первой
+  gl.getExtension('WEBGL_provoking_vertex')?.provokingVertexWEBGL(0x8e4d);
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.sortObjects = true;
@@ -171,7 +169,6 @@ export async function makeKit(canvas, seed, level) {
   lot.flow = new Flow(renderer, lot, lotTop);
   lot.pool = lotTop.uPool;
   Object.assign(shared, tarmac.u); // полотно дороги: его читает шейдер асфальта
-  const spill = makePuddles(shared.tNoise.value, track); // пятна воды там, где расчёта нет: на заправках
   const green = foliage();
   shared.tCarpet.value = green.carpet;
   const scene = new THREE.Scene(),
@@ -190,8 +187,8 @@ export async function makeKit(canvas, seed, level) {
       lot,
       lotFlood,
       flow: tarmac.flow, // та вода, в которой сейчас едем: дороги или площадки
-      pud: puddles(flood, lotFlood, spill),
-      deep: depths(flood, lotFlood, spill),
+      pud: water(flood, lotFlood, 'under'),
+      deep: water(flood, lotFlood, 'depth'),
       board: new Board(), // строка с рекордом над входом в кафе
     };
   const tex = {
@@ -213,7 +210,13 @@ export async function makeKit(canvas, seed, level) {
   kit.fx = new Fx(scene, shared);
   kit.rain = new Rain(scene, shared);
   kit.splash = new Splash(scene, shared);
-  kit.beads = new Beads(scene, shared, models);
+  // своя машина под водой: её форма, капли на ней, их вид снаружи и на стёклах, щётки и всё, что в неё попадает
+  kit.hull = new Hull(models.hero.geo, models.hero.meta);
+  kit.panes = new Panes(shared.tNoise.value);
+  kit.wipers = new Wipers();
+  kit.beads = new Beads(kit.hull, kit.panes);
+  kit.skin = new Skin(scene, shared, kit.beads);
+  kit.contact = new Contact(kit);
   kit.marks = new Marks(scene, shared);
   kit.shafts = new Shafts(scene, shared);
   kit.works = new Works(kit);
@@ -225,6 +228,6 @@ export async function makeKit(canvas, seed, level) {
   kit.plain.push(on => kit.world.woods.plain(on));
   kit.shade = new Shade(kit);
   kit.pipe = new Pipeline(renderer, kit);
-  kit.cockpit = new Cockpit(models, shared, kit.pipe.cabScene, scene);
+  kit.cockpit = new Cockpit(models, shared, kit.pipe.cabScene, scene, kit.panes);
   return kit;
 }

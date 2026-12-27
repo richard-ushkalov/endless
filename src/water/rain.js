@@ -1,14 +1,14 @@
 // Дождь, в котором каждая капля настоящая: у неё есть место, размер и скорость, и она куда-то попадает. На дорогу — тогда
 // в луже расходится круг, а в свете фар вспыхивает всплеск; на свою машину — и остаётся на ней ровно там, где ударила
-// (beads.js). Капель два роя: редкий вокруг камеры и густой у самой машины.
+// (contact.js). Капель два роя: редкий вокруг камеры и густой у самой машины.
 import * as THREE from 'three';
-import { FRAG, LIGHT, VERT } from './glsl.js';
-import { KEEP_ALPHA } from './car/index.js';
-import { Q } from './quality.js';
+import { LIGHT, VERT } from '../draw/glsl.js';
+import { KEEP_ALPHA } from '../draw/car/index.js';
+import { Q } from '../draw/quality.js';
 
 /** Рои: коробка, м; сколько капель; размах размеров, м; как далеко коробка впереди своей середины */
-const FAR = { box: [18, 9, 34], n: 5200, r: [0.0009, 0.0018], lead: 11 },
-  NEAR = { box: [7.4, 3.6, 12], n: 2600, r: [0.0005, 0.0012], lead: 1.6 },
+const FAR = { box: [18, 9, 34], n: 7000, r: [0.0009, 0.0018], lead: 11 },
+  NEAR = { box: [7.4, 3.6, 12], n: 5200, r: [0.0005, 0.0012], lead: 1.6 },
   SPLASH = 700, // всплесков на дороге разом
   LIFE = 0.085; // секунд живёт всплеск
 
@@ -53,11 +53,11 @@ void main(){
     float t=vS;
     q=place(vec3(p.x,.0,p.z));
     c=screen(q);
-    float r=(.010+.022*t);
-    c.xy+=vec2(position.x*r,(position.y*.5+.5)*(.034*t*(1.6-t)+.004))*vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
-    dim=(1.-t)*.9;
+    float r=(.006+.013*t);
+    c.xy+=vec2(position.x*r,(position.y*.5+.5)*(.022*t*(1.6-t)+.003))*vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
+    dim=(1.-t)*.7;
   } else{
-    vec3 b=p+uRel*(.75+.35*fract(iR.w*7331.));
+    vec3 b=p-uRel*(.75+.35*fract(iR.w*7331.)); // след тянется назад: вперёд он прошёл бы сквозь стекло, до которого капля ещё не долетела
     vec4 ca=screen(p),cb=screen(b);
     vec2 sa=ca.xy/max(ca.w,.05),sb=cb.xy/max(cb.w,.05),d=(sb-sa)*uRes;
     float L=length(d);
@@ -144,7 +144,7 @@ export class Rain {
   }
   /**
    * o: cam — где камера (x, y, s), car — где своя машина (x, s), wind — ветер вправо и назад, vel — скорость камеры,
-   * rain — сила, roof(x, s) — на какой высоте здесь крыша; hit(x, y, s, r, i) — попала ли капля в машину;
+   * rain — сила, roof(x, s) — на какой высоте здесь крыша; hit(x, y, s, r, скорость) — попала ли капля в машину;
    * land(x, s, r) — капля упала на дорогу
    */
   update(dt, o) {
@@ -176,7 +176,9 @@ export class Rain {
         const x = x0 + mod(P[i] - fx, bx),
           s = s0 + mod(P[i + 2] - fs, bz);
         let y = P[i + 1];
-        if (near && y < 1.75 && dt > 0 && o.hit(x, y, s, r, wx, -fall, ws)) y = -1; // осталась на машине
+        // машина рядом — смотрим, не пересекла ли капля кузов. Осталась на нём — в воздухе её больше нет
+        if (y < 2 && dt > 0 && x - o.car.x < 2.4 && o.car.x - x < 2.4 && s - o.car.s < 3.6 && o.car.s - s < 3.6)
+          if (o.hit(x, y, s, r, wx, -fall, ws)) y = -1;
         if (y < 0) {
           if (y > -0.9 && dt > 0) o.land(x, s, r);
           P[i + 1] = y = by + (y > -0.9 ? mod(y, 0.2) : -0.2 * Math.random());

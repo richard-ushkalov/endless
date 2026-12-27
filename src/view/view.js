@@ -6,15 +6,14 @@ import { KIND } from '../road/plan.js';
 import { FORK } from '../road/fork.js';
 import { lotNear } from '../road/lot.js';
 import { BAG } from '../cabin/bag.js';
+import { A0, blade } from '../water/wipers.js';
 import { PART } from '../draw/assets.js';
-import { aim, CHASE, HOOD, WALK, WITNESS } from './camera.js';
+import { aim, CABIN, CHASE, HOOD, WALK, WITNESS } from './camera.js';
 import { lamps, near, glints } from './light.js';
 import { leaves } from './leaves.js';
-import { douse } from './plumes.js';
 import { spray } from './spray.js';
 import { heads } from './heads.js';
 import { pools } from './pools.js';
-import { drops } from './drops.js';
 import { flats } from './flats.js';
 import { movers } from './motion.js';
 import { mutual } from './mutual.js';
@@ -125,8 +124,8 @@ function frame(G, dt) {
   k.shafts.begin((0.1 + 0.34 * rain + 28 * fog) * (1 - 0.6 * tn), 0.9 * rain * (1 - tn));
   k.shafts.end();
   k.fx.update(ds, sc, G.vel);
-  k.splash.update(ds, { zero: sc, vel: G.vel, wind: k.shared.uAir.value }, (x, s, m) => k.flow.drop(x, s, m));
-  drops(G, ds, rain);
+  k.contact.update(G, ds, rain, { all: mode !== CABIN && mode !== HOOD, dead: G.start.power === 0 });
+  k.skin.draw(!G.hideBeads, cabin);
   leaves(G, ds);
   k.litter.draw(G, ds);
   if (cabin) near(G, all, Math.min(1, lit + tn));
@@ -142,8 +141,8 @@ function frame(G, dt) {
     jolt: G.jolt,
     rpm: wreck ? 0 : c.rpm,
     kmh: Math.abs(vs) * 3.6,
-    rain: rain + (wreck ? 0 : G.spray) * 0.8,
-    v: Math.abs(vs),
+    rain: k.contact.wet,
+    wipers: k.wipers,
     bag: G.bag,
     on: G.start.power,
     sweep: G.start.sweep,
@@ -193,8 +192,6 @@ function frame(G, dt) {
   P.opt.u.uOpt.value.set(0.05 * gleam, 0.002 * gleam, 0.004 * gleam, 9);
   P.opt.u.uWipe.value.w = 0.004 * gleam;
   u.uLens.value = gleam * (cabin || mode === WALK ? 0.035 : mode === CHASE ? 0.028 : 0.075); // сзади снимает длинный объектив: бочка сплющила бы машину
-  G.lensW = damp(G.lensW ?? 0.6, rain, rain > (G.lensW || 0) ? 1.2 : 0.35, ds);
-  u.uDrops.value = cabin ? 0 : G.lensW * (ext ? 0.75 : mode === WALK ? 0.6 : 1);
   u.uCA.value = 0.0022 + 0.004 * Math.min(1, S);
   u.uA.value = cabin || mode === WALK ? (G.lens ?? 0.95) : 0.84;
   const hid = G.hidden;
@@ -237,20 +234,31 @@ function gusts(G, sc) {
   }
 }
 
-/** Под плитой путепровода дождь смолкает, на каждой кромке машину обдаёт капелью */
+/** Под плитой путепровода дождь смолкает, а с каждой её кромки льёт капель: въехал под неё — капли на машине */
 function bridge(G, ds, sc) {
   const b = G.kit.track.nearBridge(sc, 700),
     d = b ? b - sc : 1e6,
     d0 = G.brD ?? d;
   G.kit.shared.uOver.value.set(-d, b ? 1 : 0);
   G.und = b ? sat((6.2 - Math.abs(d)) / 1.3) : 0;
-  if (ds > 0 && !G.cut && Math.abs(d - d0) < 4)
-    for (const e of [5.6, -5.6])
-      if ((d0 - e) * (d - e) <= 0 && d !== d0) {
-        G.spray = 1;
-        douse(G, 0.42 * Math.min(1, G.rain));
+  if (ds > 0 && b && d < 70 && d > -20)
+    for (const e of [5.6, -5.6]) {
+      if (!G.cut && Math.abs(d - d0) < 4 && (d0 - e) * (d - e) <= 0 && d !== d0)
         G.emit('drip', Math.min(1, G.rain * 1.1));
-      }
+      for (let n = ds * 900 * G.rain + Math.random(); n >= 1; n--)
+        G.kit.splash.put(
+          G.car.x + (Math.random() - 0.5) * 9,
+          6.25,
+          b + e + (Math.random() - 0.5) * 0.1,
+          0,
+          -2 * Math.random(),
+          0,
+          0.0014 + 0.0012 * Math.random(),
+          0,
+          0,
+          0,
+        );
+    }
   G.brD = d;
 }
 
@@ -265,6 +273,7 @@ function hero(G, sc, t, wreck, ds) {
   H.pose(c, sc);
   H.wheels(c);
   H.damage(c, G.fit);
+  u.uWipe.value.x = blade(G.kit.wipers.phase) - A0; // те же щётки, что видны изнутри
   u.uSpeed.value = c.vS;
   {
     const g = G.kit.cockpit.g.uGone.value,
@@ -278,7 +287,6 @@ function hero(G, sc, t, wreck, ds) {
   const hi = G.flashT > 0 ? (Math.sin(t * 30) > -0.35 ? 1 : 0) : G.far,
     stop = d.brake > 0.08 || (wreck && c.ctl.brake > 0.3) ? 1 : 0;
   H.lights(G.lamps, stop, bl, bl, G.lamps, hi, !wreck && d.gear < 0 ? 1 : 0);
-  H.weather(ds, G.rain * (1 - G.und), c.vS);
   // диски греются от торможения и остывают на ветру
   G.hot = clamp(
     (G.hot || 0) + ds * (stop * d.brake * Math.abs(c.vS) * 0.012 - (G.hot || 0) * (0.05 + Math.abs(c.vS) * 0.0022)),

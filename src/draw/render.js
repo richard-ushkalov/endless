@@ -534,7 +534,7 @@ export class Pipeline {
       this.bg.material.uniforms.t.value = this.scn.texture;
       this.ccam.updateMatrixWorld();
       this.ccam.matrixWorldInverse.copy(this.ccam.matrixWorld).invert();
-      k.cockpit.water.draw(r);
+      k.panes.draw(r, k.beads);
       const m = this.smear.u;
       m.t.value = this.scn.texture;
       k.cockpit.pivots(this.ccam, m.uA.value, m.uB.value);

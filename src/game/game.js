@@ -54,7 +54,7 @@ export class Game {
     h.u.uHero.value = 1;
     h.u.uCrk.value = kit.cockpit.g.uCrack.value;
     h.mesh.visible = true;
-    kit.beads.wear(h);
+    kit.skin.wear(h);
     this.tr = kit.tr = new Traffic(kit, store.seed);
     this.parts = new Wreckage(kit);
     this.impact = new Impact(this);
@@ -153,7 +153,7 @@ export class Game {
     k.cockpit.g.uGone.value.set(0, 0);
     k.cockpit.glass[0].visible = true;
     k.cockpit.hands.reset();
-    k.cockpit.water.reset();
+    k.contact.reset();
     this.jolt.set(0, 0, 0);
     // часы тоже с нуля: один и тот же номер трассы даёт один и тот же заезд, сколько бы ни крутилась заставка
     Object.assign(this, zero(), {
@@ -183,7 +183,6 @@ export class Game {
       view: 0,
       extOnce: false,
       pud: 0,
-      spray: 0,
       rum: 0,
       eyeY: 1,
       face: 1,
@@ -413,38 +412,23 @@ export class Game {
           this.tr.loose(o);
       }
   }
-  // ---------- воздух, вода и полоса: фура толкает бортом, из-под её колёс летит пыль, обочина гудит
+  // ---------- воздух, вода и полоса: фура толкает бортом, обочина гудит
   air(dt) {
     const c = this.car,
       T = this.kit.track,
-      P = this.kit.pud,
       dry = 1 - T.tunnelAt(c.s),
       v1 = sat((c.vS - 12) / 30);
-    let g = 0,
-      sp = 0;
+    let g = 0;
     for (const o of this.tr.cars) {
-      if (o.state !== 'drive') continue;
+      if (o.state !== 'drive' || !o.big) continue;
       const d = o.s - c.s,
         dx = o.x - c.x,
         ax = Math.abs(dx);
-      if (d < -16 || d > 44) continue;
-      if (d > 2 && ax < 2.7)
-        sp = Math.max(sp, (o.big ? 1 : 0.38) * sat(1.12 - (d - o.L / 2) / 34) * sat((o.v - 12) / 12) * (1 - ax / 5));
-      if (o.big && ax < 5.4 && d < 16) {
-        const u = -d / (o.L / 2),
-          q = (3.6 / Math.max(2.6, ax)) ** 2 * v1,
-          e = (a, w) => Math.exp(-(((u - a) / w) ** 2));
-        g += Math.sign(dx) * q * (0.8 * e(0, 0.6) - 1.9 * e(1.1, 0.24) - 1.0 * e(-1.12, 0.25));
-      }
-      if (o.v > 13 && ax < 5.4 && ax > 1.9 && d > -1 && d < 15) {
-        const q =
-          P(o.x - Math.sign(dx) * 0.8, o.s - o.L * 0.3) *
-          sat((o.v - 11) / 18) *
-          (o.big ? 1.15 : 0.7) *
-          (1 - 0.5 * sat((ax - 2.4) / 3)) *
-          dry;
-        if (q > 0.45) sp = Math.max(sp, q);
-      }
+      if (d < -16 || d > 16 || ax > 5.4) continue;
+      const u = -d / (o.L / 2),
+        q = (3.6 / Math.max(2.6, ax)) ** 2 * v1,
+        e = (a, w) => Math.exp(-(((u - a) / w) ** 2));
+      g += Math.sign(dx) * q * (0.8 * e(0, 0.6) - 1.9 * e(1.1, 0.24) - 1.0 * e(-1.12, 0.25));
     }
     this.rain = clamp(T.rainAt(c.s), 0.1 * T.val('WET', c.s), 2);
     this.kit.lotFlood.rain = this.kit.flood.rain += this.rain * RAIN * dt;
@@ -456,8 +440,6 @@ export class Game {
     if (pw > 0.6) this.shake = Math.max(this.shake, 0.06 * pw * kw);
     T.windAt(c.s, this.t, c.vS, this.wind);
     c.gust = this.state === 'run' ? g + this.wind.side : 0;
-    const t = sp * this.rain * dry;
-    this.spray = damp(this.spray, t, t > this.spray ? 4.5 : 1.0, dt);
     const el = T.val('EL', c.s) - 0.26,
       er = T.val('ER', c.s) + 0.26,
       on = x => Math.abs(x - el) < 0.2 || Math.abs(x - er) < 0.2, // шумовые полосы у краевых линий

@@ -98,7 +98,6 @@ export class CarView {
     this.taxi = 0;
     this.fog = 0;
     this.wipeT = 0;
-    this.wipeOn = true;
   }
 
   setType(type, seed) {
@@ -191,15 +190,10 @@ export class CarView {
     u.uRev.value = rev;
   }
   /** Дворники машут, вода стекает: w — сила дождя, v — скорость */
-  weather(dt, w, v) {
-    const u = this.u,
-      f = u.uFlow.value;
-    f.x = (f.x + dt * 0.11 * w) % 64;
-    f.y = (f.y + dt * Math.min(0.9, 0.012 * Math.abs(v)) * w) % 64;
-    if (!this.wipeOn) return;
+  weather(dt, w) {
     this.wipeT = (this.wipeT + dt * (0.45 + 0.75 * w)) % 1;
     const k = this.wipeT / 0.72;
-    u.uWipe.value.x = w > 0.2 && k < 1 ? (0.5 - 0.5 * Math.cos(k * TAU)) * 1.62 : 0;
+    this.u.uWipe.value.x = w > 0.2 && k < 1 ? (0.5 - 0.5 * Math.cos(k * TAU)) * 1.62 : 0;
   }
 
   // ---------- место на дороге

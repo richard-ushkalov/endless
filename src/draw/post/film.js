@@ -41,7 +41,7 @@ setting({
 const filmFS = /* glsl */ `
 uniform sampler2D t,tB,tL1,tL2,tW,tOpt,tExp,tOsd,tNoise,tGrain;
 uniform vec2 uRes;
-uniform float uFrame,uCA,uBloom,uVeil,uSharp,uRcas,uOsd,uLens,uFade,uDrops;
+uniform float uFrame,uCA,uBloom,uVeil,uSharp,uRcas,uOsd,uLens,uFade;
 uniform float uBlackLift,uBlockStrength,uGrain,uChroma,uToe;
 uniform vec3 uTint;
 ${LENS}
@@ -57,31 +57,6 @@ vec3 curve(vec3 x){
   x=mix(x,vec3(hi),.24*smoothstep(3.,40.,hi));
   x*=hi/(hi+uToe); // точка чёрного: всё, что едва светится, проваливается в ночь, освещённое остаётся как было
   return clamp((x*(2.43*x+.04))/(x*(2.36*x+.62)+.15),0.,1.);
-}
-// капли на объективе наружной камеры: не в фокусе, живут несколько секунд, ветер сгоняет их к краю
-vec4 lensDrop(vec2 q){
-  vec4 o=vec4(0.);
-  const float C=.62;
-  vec2 w=q/C,g0=floor(w)-step(fract(w),vec2(.5));
-  for(int y=0;y<=1;y++)for(int x=0;x<=1;x++){
-    vec2 g=g0+vec2(x,y);
-    float h=hash(g+53.7),tt=uTime/(5.+7.*h)+h*17.,id=floor(tt),k=fract(tt),a=hash(g*1.3+id*7.1+41.);
-    if(a>uDrops*.74)continue;
-    float b=hash(g*2.1+id*3.3+45.),e=hash(g*.7+id*5.9+49.);
-    vec2 c=(g+.5+(vec2(b,e)-.5)*.78)*C;
-    float R=length(c);
-    if(R<.74)continue;
-    c+=c/R*pow(max(k-.55,0.)*2.2,2.)*.11-vec2(0.,.04*k);
-    float r=(.075+.150*b*b+.050*e)*smoothstep(0.,.015,k)*(1.-.30*k);
-    vec2 d=(q-c)*vec2(1.+.14*sin(e*30.),1.)/r;
-    float l=length(d);
-    l*=1.+.07*sin(atan(d.y,d.x)*3.+e*20.);
-    if(l<1.){
-      float z=smoothstep(1.,.18,l)*smoothstep(1.,.80,k); // капля в сантиметре от матрицы: края расплываются
-      if(z>o.z)o=vec4(d,z,r);
-    }
-  }
-  return o;
 }
 void main(){
   vec2 u=lensAt(vQ),q=(u*2.-1.)*vec2(uAsp,1.);
@@ -101,17 +76,6 @@ void main(){
   c+=clamp((c-texture(tL1,c0).rgb)*uSharp,-c*.22,c*.5+.004)*smoothstep(3.,.4,luma(c)*ex); // цифровая резкость
   c=max(c,vec3(0.));
 #endif
-  if(uDrops>.01){
-    vec4 D=lensDrop(q);
-    if(D.z>0.){
-      // капля в сантиметре от матрицы: своей картинки в ней не видно, она размывает и чуть сдвигает то, что под ней
-      float dl=length(D.xy);
-      vec2 du=fish(q-D.xy*D.w*(.35+.55*dl*dl));
-      vec3 wet=mix(textureLod(tL2,du,0.).rgb,textureLod(tB,du,0.).rgb*.21,.55)*1.08+b*.10*max(-D.y,0.);
-      c=mix(c,wet,D.z*.9);
-      l2=mix(l2,wet,D.z*.9);
-    }
-  }
   // стекло линз: узкое сияние, широкая вуаль вокруг яркого, лучи и отражения между линзами
   c=mix(c,b,uBloom)+wide*uVeil+texture(tOpt,c0).rgb;
   vec2 sm=q*vec2(.8,1.);
@@ -177,7 +141,6 @@ export function filmPass(noise) {
     uOsd: 1,
     uLens: 0.05,
     uFade: 1,
-    uDrops: 0,
     uBlackLift: 0.11, // сколько от прежнего подъёма теней осталось: с ним уровни сошлись с записью настоящей камеры
     uBlockStrength: 0,
     uGrain: 0.021,

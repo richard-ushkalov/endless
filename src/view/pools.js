@@ -1,7 +1,7 @@
-// Вода на дороге в кадре: где чьи колёса, какой уклон и сколько льёт. Считает всё draw/flow.js на видеокарте.
+// Вода на дороге в кадре: где чьи колёса, какой уклон и сколько льёт. Считает всё water/flow.js на видеокарте.
 import { GRADE } from '../sim/flood.js';
 import { Q } from '../draw/quality.js';
-import { RING } from '../draw/flow.js';
+import { RING } from '../water/flow.js';
 import { beyond, lotNear } from '../road/lot.js';
 
 const mod = (a, b) => ((a % b) + b) % b;

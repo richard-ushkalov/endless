@@ -1,106 +1,77 @@
-// Вода из-под колёс и пар из-под капота. Сколько воды стояло перед шиной, столько она и выбросит: объём струй берётся из
-// глубины лужи, ширины колеса и скорости, а упавшая струя возвращается в расчёт воды (draw/flow.js).
+// Вода из-под колёс и пар из-под капота. У каждого колеса спрашиваем, сколько воды под ним: из лужи она вылетает каплями
+// (water/splash.js), а мокрую плёнку на асфальте протектор дробит в пыль, и та висит за машиной облаком.
 import * as THREE from 'three';
-import { KIND } from '../road/plan.js';
 import { sat } from '../rng.js';
-import { burst, plumes } from './plumes.js';
 
 const a = new THREE.Vector3(),
-  R = Math.random;
+  R = Math.random,
+  FILM = 0.0012; // мельче этого — не лужа, а мокрый асфальт
 
 export function spray(G, ds, all, dry, near) {
   const k = G.kit,
-    F = k.fx,
     c = G.car,
-    sc = c.s,
-    rate = ds * 34 * (0.4 + 0.6 * G.rain) * dry;
+    sc = c.s;
   if (ds <= 0) return;
-  const soil = k.track.int('KIND', sc) === KIND.DIRT ? 0.9 : 0.34;
+  let mist = 0;
   for (const o of all) {
     const d = o.s - sc;
     if ((o.state !== 'drive' && o.state !== 'loose') || d < -26 || d > 95) continue;
-    wheels(
-      k,
-      o,
-      o.x,
-      o.s,
-      o.state === 'loose' ? Math.abs(o.body.vS) * 0.6 : o.v,
-      o.L,
-      o.big,
-      d < 45 ? 1 : 0.55,
-      rate,
-      ds,
-      dry,
-      Math.abs(d),
-    );
-    // комья воды считаем только от тех, кто может нас достать
-    if (d > -4 && d < 34 && Math.abs(o.x - c.x) < 7.5) lumps(G, o, ds, dry, soil);
+    const v = o.state === 'loose' ? Math.abs(o.body.vS) * 0.6 : o.v,
+      deep = wheels(G, o, o.x, o.s, v, Math.abs(d), ds, dry);
+    cloud(k, o, o.x, o.s, v, d < 45 ? 1 : 0.55, deep, G.rain * dry, ds);
+    // хвост фуры впереди: чем ближе к ней и чем точнее за ней, тем гуще пыль в стекле
+    const gap = d - o.L / 2 - c.L / 2;
+    if (gap > -1 && gap < 60)
+      mist +=
+        (o.big ? 2.2 : 0.7) *
+        sat((v - 11) / 22) *
+        Math.exp(-Math.max(gap, 0) / 22 - ((o.x - c.x) / (1.7 + 0.03 * gap)) ** 2) *
+        G.rain;
   }
-  if (!c.wreck) wheels(k, c, c.x, c.s, c.vS, c.L, false, near, rate, ds, dry, 0);
-  plumes(G, ds);
-  if (c.dmg > 55 || c.wreck) steam(G, F, ds);
+  k.contact.mist = Math.min(2, mist * dry);
+  if (!c.wreck) cloud(k, c, c.x, c.s, c.vS, near, wheels(G, c, c.x, c.s, c.vS, 0, ds, dry), G.rain * dry, ds);
+  if (c.dmg > 55 || c.wreck) steam(G, k.fx, ds);
 }
-/** Каждое колесо проверяет лужу под собой; переднее бьёт в неё сильнее заднего */
-function lumps(G, o, ds, dry, soil) {
-  const v = o.state === 'loose' ? Math.abs(o.body.vS) : o.v,
-    h = o.big ? 1.35 : 1,
-    half = o.big ? 1.05 : 0.78;
-  if (v < 9 || dry < 0.2) return;
-  for (const e of [0.32, -0.3])
-    for (const sd of [-1, 1]) {
-      const x = o.x + sd * half,
-        s = o.s + (o.dir < 0 ? -e : e) * o.L,
-        p = G.kit.pud(x, s) * dry;
-      if (p > 0.42 && R() < ds * 22 * p * (e > 0 ? 1 : 0.6))
-        burst(G, x + sd * 0.25, s, sd, v * (o.dir < 0 ? -1 : 1), p, h, soil);
-    }
+/** Четыре колеса по отдельности: у каждого своя глубина воды. Вернёт самую большую, м */
+function wheels(G, o, X, S, v, far, ds, dry) {
+  if (far > 60 || Math.abs(v) < 1.5 || dry < 0.05) return 0;
+  const k = G.kit,
+    thin = far < 24 ? 1 : 24 / far,
+    way = o.dir < 0 ? -1 : 1,
+    width = o.big ? 0.42 : 0.22,
+    at =
+      o === G.car
+        ? o.wheels.map(w => [o.p.x + w.rx, -(o.p.z + w.rz), w.load > 0, w.rx > 0 ? 1 : -1, !w.front])
+        : [0.3, -0.29].flatMap(e =>
+            [-1, 1].map(sd => [X + sd * (o.big ? 1.02 : 0.76), S + way * e * o.L, true, sd, e < 0]),
+          );
+  let most = 0;
+  for (const [x, s, on, sd, back] of at) {
+    if (!on) continue;
+    const deep = k.deep(x, s) * dry;
+    most = Math.max(most, deep);
+    if (deep > FILM) k.splash.wheel(x, s, sd, v * way, deep, width, back, ds, thin);
+  }
+  return most;
 }
-function wheels(k, o, X, S, v, L, big, near, rate, ds, dry, ad) {
-  const F = k.fx,
-    zf = S + L * 0.3,
-    wet = x => (v > 1.5 ? k.pud(x, zf) * dry : 0),
-    pL = wet(X - 0.8),
-    pR = wet(X + 0.8),
-    pm = Math.max(pL, pR),
-    h = big ? 1.35 : 1,
-    far = ad < 28 ? 1 : 1.4,
-    fast = sat(v / 20) ** 0.7;
-  // само колесо в луже: капли считает draw/splash.js, здесь только облачко самой мелкой пыли над ними
-  if (v > 1.5 && dry > 0.05) jets(k, o, X, S, v, big, ad, ds, dry);
-  if (pm > 0.1 && near > 0.5)
-    for (
-      let j = ds * Math.min(90, 1000 * (0.0008 + 0.0085 * pm) * 0.2 * v * 2.6) * sat((v - 1.5) / 9) + R();
-      j >= 1;
-      j--
-    ) {
-      const sd = R() * (pL + pR) < pL ? -1 : 1,
-        u = R();
-      F.add({
-        kind: 4,
-        x: X + sd * (big ? 1.4 : 1.1),
-        y: 0.15 + 0.2 * u,
-        z: -(zf - R() * v * ds * 0.5),
-        vx: sd * (0.4 + 3.6 * u * fast) * h,
-        vy: (0.3 + 2.0 * R() * fast) * h,
-        vz: -v * (0.35 + 0.35 * R()),
-        size: 0.25,
-        grow: 2.3,
-        life: 0.5 + 0.6 * R(),
-        a: 0.1 * far * fast,
-        drag: 1.5,
-        grav: 2.4,
-      });
-    }
-  const lit = ((o.brk || 0) > 0.1 ? 0.75 : 0.16) * (big ? 0.8 : 1);
-  for (let q = sat((v - 11) / 26) * rate * (big ? 1.5 : 0.85) * near * (0.8 + 1.3 * pm) + R(); q >= 1; q--) {
-    // обычная водяная пыль за машиной
+/** Водяная пыль за машиной: протектор поднимает её тем больше, чем быстрее едет и чем больше воды под ним */
+function cloud(k, o, X, S, v, near, deep, wet, ds) {
+  const big = o.big,
+    lit = ((o.brk || 0) > 0.1 ? 0.75 : 0.16) * (big ? 0.8 : 1);
+  for (
+    let q =
+      ds * 34 * (0.4 + 0.6 * wet) * sat(wet * 4) * sat((v - 11) / 26) * (big ? 1.5 : 0.85) * near * (0.8 + 160 * deep) +
+      R();
+    q >= 1;
+    q--
+  ) {
     const sd = R() < 0.5 ? -1 : 1,
       low = R() < 0.42;
-    F.add({
+    k.fx.add({
       kind: 4,
       x: X + sd * (big ? 1.05 : 0.72) + (R() - 0.5) * (low ? 0.3 : 0.8),
       y: low ? 0.14 + R() * 0.16 : 0.35 + R() * 0.4,
-      z: -(S - L / 2 - 0.2 - R() * (low ? 0.9 : 1.6)),
+      z: -(S - o.L / 2 - 0.2 - R() * (low ? 0.9 : 1.6)),
       vx: sd * 0.5 + (R() - 0.5) * 1.3,
       vy: low ? 0.5 + R() * 1.2 : 0.6 + R() * 0.9,
       vz: -v * (0.5 + 0.25 * R()),
@@ -115,24 +86,6 @@ function wheels(k, o, X, S, v, L, big, near, rate, ds, dry, ad) {
       drag: 1.15,
       grav: low ? 1.2 : 0.35,
     });
-  }
-}
-/** Четыре колеса по отдельности: у каждого своя глубина воды */
-function jets(k, o, X, S, v, big, ad, ds, dry) {
-  if (ad > 60) return;
-  const thin = ad < 24 ? 1 : 24 / ad,
-    way = o.dir < 0 ? -1 : 1,
-    width = big ? 0.42 : 0.22,
-    own = o === k.car,
-    at = own
-      ? o.wheels.map(w => [o.p.x + w.rx, -(o.p.z + w.rz), w.load > 0, w.rx > 0 ? 1 : -1, !w.front])
-      : [0.3, -0.29].flatMap(e =>
-          [-1, 1].map(sd => [X + sd * (big ? 1.02 : 0.76), S + way * e * o.L, true, sd, e < 0]),
-        );
-  for (const [x, s, on, sd, back] of at) {
-    if (!on) continue;
-    const deep = k.deep(x, s) * dry;
-    if (deep > 0.0012) k.splash.wheel(x, s, sd, v * way, deep, width, back, ds, thin);
   }
 }
 function steam(G, F, ds) {

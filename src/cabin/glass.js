@@ -1,36 +1,8 @@
-// Стёкла изнутри: вода из карты water.js, полосы от щёток, запотевшие края и трещины.
+// Стёкла изнутри: вода из карты water/panes.js, полосы от щёток, запотевшие края и трещины.
 import { CRACK, FRAG } from '../draw/glsl.js';
 import { WIN } from './inside.js';
-import { A0, A1, WIPERS } from './water.js';
-
-// Заднее стекло далеко и за спиной: ему хватает капель по клеткам. dt — сколько секунд стекло не трогали
-const DROPS = /* glsl */ `
-vec4 dropLayer(vec2 p,float cell,float dens,float dt,float T,float str,float sd){
-  vec2 q=p/cell;
-  q.y/=str;
-  vec2 id=floor(q);
-  vec4 o=vec4(0.);
-  for(int y=0;y<=1;y++)for(int x=0;x<=1;x++){
-    vec2 g=id+vec2(x,y)-step(fract(q),vec2(.5));
-    float h=hash2(g+sd),h2=hash2(g*1.7+sd+9.1),h3=hash2(g*2.3+sd+4.7);
-    if(h>dens)continue;
-    float life=dt-h2*T;
-    if(life<0.)continue;
-    vec2 c=g+.5+(vec2(h3,fract(h3*37.3))-.5)*.62;
-    float r=(.13+.34*h2*h2*h2+.05*h3)*smoothstep(0.,.16+T*.10,life);
-    vec2 d=q-c;
-    d.x*=1.+.25*sin(d.y*4.+h*30.);
-    float l=length(d);
-    if(l<r){
-      float k=l/r;
-      float z=smoothstep(1.,.72,k);
-      vec2 n=d/r;
-      if(z>o.z)o=vec4(n*(.35+.65*k*k),z,1.-k*k);
-    }
-  }
-  return o;
-}
-`;
+import { LIVE } from './live.js';
+import { A0, A1, WIPERS } from '../water/wipers.js';
 
 export const glVS = /* glsl */ `
 precision highp float;
@@ -75,14 +47,17 @@ vec3 dashIn(vec3 p,vec3 r){
 const wiper = w => `vec4(${[w.x, w.y, w.r1, w.r0].map(x => x.toFixed(3)).join(',')})`;
 export const glFS =
   FRAG +
-  DROPS +
   /* glsl */ `
 in vec3 vC,vP,vN;
 in vec2 vUv;
 uniform sampler2D tScene,tSmear,tWater,tTop; // улица; она же, растянутая плёнкой на стекле; карта воды; крупные капли
 uniform float uRain,uKind,uWipeT,uWipeP,uIdle;
-uniform vec4 uAtlas[3];
+uniform vec4 uAtlas[6];
 uniform vec2 uTexel;
+uniform mat4 uLook;
+uniform vec4 uLive[${LIVE}];
+uniform vec3 uLiveC[${LIVE}];
+uniform int uLiveN;
 uniform vec4 uCrack[3];
 uniform vec4 uLampA,uLampB;
 uniform vec3 uGlowG;
@@ -129,13 +104,39 @@ vec3 veil(vec2 uv){
   vec2 e=vec2(15.)/uRes;
   return street(uv,3.4)*.55+(street(uv+e,4.7)+street(uv-e,4.7)+street(uv+vec2(e.x,-e.y),4.7)+street(uv+vec2(-e.x,e.y),4.7))*.1125;
 }
+/* Капля — короткофокусная линза: её край показывает улицу на полсотни градусов в сторону, вверх ногами. Лампа в ней — точка,
+   и в эту точку капля собирает весь свет, который на неё упал: поэтому рядом с фонарём капли горят ярче асфальта.
+   d — взгляд, n — место в капле от −1 до 1, tu, tv — оси стекла, R — радиус капли в точках экрана */
+vec3 lens(vec3 d,vec2 n,vec3 tu,vec3 tv,float R){
+  vec3 w=normalize(d-(tu*n.x+tv*n.y)*.85);
+  vec4 q=uLook*vec4(w,0.);
+  vec3 c=street(q.xy/max(q.w,.08)*.5+.5,clamp(log2(uRes.y*.5/R),3.,7.));
+  float K=clamp(R*R*5.5,5.,260.);
+  vec3 s=vec3(0.),lc=lampCol(uLampB.x)*(uLampA.z*330.);
+  if(uLampA.z>.01)for(int i=0;i<6;i++){
+    if(i>=uLn)break;
+    vec3 l=uLs[i].xyz-vC;
+    float r2=dot(l,l);
+    l*=inversesqrt(r2);
+    float dn=max(dot(l,uUpC),0.);
+    s+=lc*(uLs[i].w*dn*(.45+1.1*(1.-dn))/r2*exp(-K*(1.-dot(l,w))));
+  }
+  for(int i=0;i<${LIVE};i++){
+    if(i>=uLiveN)break;
+    vec3 l=uLive[i].xyz-vC;
+    float r2=dot(l,l);
+    l*=inversesqrt(r2);
+    s+=uLiveC[i]*(exp(-K*(1.-dot(l,w)))/(r2+uLive[i].w));
+  }
+  return (c+s*K*.159)*(1.-.6*smoothstep(.62,1.,length(n)));
+}
 void main(){
   vec2 uv=gl_FragCoord.xy/uRes,p=vUv;
   if(uKind>.5&&uKind<1.5&&(vC.x<0.?uGone.x:uGone.y)>.5){
     outC=vec4(textureLod(tScene,uv,0.).rgb,0.);
     return;
   }
-  float hl=0.,bd=0.,cov=0.,big=.25,smear=.10,haze=0.,film=0.,dirt=0.;
+  float hl=0.,bd=0.,cov=0.,size=.0009,smear=.10,haze=0.,film=0.,dirt=0.;
   vec2 off=vec2(0.),n=vec2(0.);
   vec4 K=vec4(0.);
   float caa=max(fwidth(vUv.x),fwidth(vUv.y));
@@ -146,24 +147,22 @@ void main(){
     K.w=max(K.w,q.w);
   }
   off+=K.yz*.028;
-  if(uKind<1.5){
-    int id=uKind<.5?0:vC.x<0.?1:2;
-    vec2 m=p;
-    if(id>0&&m.x<-.165)m.x=-.165+mod(-.165-m.x,.93); // задняя дверь берёт воду с передней
-    vec2 a=uAtlas[id].xy+m*uAtlas[id].zw,e=uTexel;
+  {
+    // своя часть карты: лобовое, четыре двери, заднее стекло
+    int id=uKind<.5?0:uKind>1.5?5:(vC.x<0.?1:2)+(p.x<-.165?2:0);
+    vec2 a=uAtlas[id].xy+(id==5?vC.xz:p)*uAtlas[id].zw,e=uTexel;
     vec4 w=texture(tWater,a);
     n=vec2(texture(tWater,a+vec2(e.x,0.)).r-texture(tWater,a-vec2(e.x,0.)).r,
-      texture(tWater,a+vec2(0.,e.y)).r-texture(tWater,a-vec2(0.,e.y)).r)*(id==2?2.1:id==1?4.4:4.5)*-1.;
+      texture(tWater,a+vec2(0.,e.y)).r-texture(tWater,a-vec2(0.,e.y)).r)*(id>1?-2.1:-4.5);
     n/=max(1.,length(n));
     cov=smoothstep(.020,.085,w.r);
     film=w.g;
     dirt=w.b;
-    big=.12+.5*w.r;
     vec4 t=texture(tTop,a);
     if(t.b>.01){
       n=mix(n,t.rg*2.-1.,t.b);
       cov=max(cov,t.b);
-      big=mix(big,.35+.65*t.a,t.b);
+      size=mix(size,t.a*.0064,t.b);
     }
   }
   if(uKind<.5){
@@ -183,13 +182,7 @@ void main(){
   } else if(uKind<1.5){
     haze=.05+.10*uRain+.35*exp(-max(p.y-.94,0.)*22.)*(.5+texture(tNoise,p*2.1).b);
     smear=.05;
-  } else{ // заднее: капли по клеткам, стекают вниз
-    vec4 a=dropLayer(p,.0070,.55*uRain+.12,30.,1.,1.2,5.),b=dropLayer(p+.31,.0150,.40*uRain+.05,30.,1.,1.5,6.);
-    if(b.z>a.z)a=b;
-    n=a.xy;
-    cov=a.z;
-    haze=.14*uRain;
-  }
+  } else haze=.14*uRain;
   // лист воды от брызг: улица под ним плывёт
   off+=(vec2(texture(tNoise,p*5.3+uTime*.11).g,texture(tNoise,p*4.1-uTime*.16).r)-.5)*film*.085;
   smear=sat(smear+film*.45+dirt*.35);
@@ -197,13 +190,11 @@ void main(){
   vec3 soft=veil(uv);
   vec3 c=mix(street(uv+off,film*2.6),texture(tSmear,uv+off*.5).rgb,uKind<1.5?smear*.38:0.);
   c=mix(c,soft,haze*(.12+.42*sat(haze*1.6)))*(1.-.22*dirt); // чистое стекло рассеивает один-два процента света, мокрое и грязное — четверть
+  vec3 vv=normalize(uCam-vP),vc=normalize(vv*mat3(uCar));
   if(cov>0.){
-    // капля — короткофокусная линза: в ней вся улица, перевёрнутая и мелкая. В темноте ей нечего показать, и её не видно
-    float k=length(n),lod=mix(5.0,3.3,big);
-    vec2 r=-n*vec2(.17,.30);
-    vec3 q=street(uv+r,lod)*.62+street(uv+r*.62,lod-1.7)*.38;
-    q*=1.-.42*k*k*k*k;
-    c=mix(c,q,cov*(.55+.40*sat(big*2.5)));
+    vec3 tu=uKind>.5&&uKind<1.5?vec3(0.,0.,-1.):vec3(1.,0.,0.),
+      tv=uKind<.5?vec3(0.,.514,.858):uKind<1.5?vec3(0.,1.,0.):vec3(0.,-.40,.916);
+    c=mix(c,lens(-vc,n,tu,tv,max(size/caa,.7)),cov*.92);
   }
   if(K.x+K.w>0.){
     vec3 lit=street(vec2(.5,.62),5.);
@@ -214,11 +205,10 @@ void main(){
   }
   vec3 bc=vec3(.0004)+street(vec2(.5,.75),6.)*(.018+.16*hl);
   c=mix(c,bc,bd);
-  vec3 vv=normalize(uCam-vP);
   float F=pow(1.-sat(abs(dot(vv,normalize(vN)))),4.);
   c+=uGlowG*(.00012+.004*F);
   if(uKind<.5){
-    vec3 vc=normalize(vv*mat3(uCar)),nc=normalize(vN*mat3(uCar));
+    vec3 nc=normalize(vN*mat3(uCar));
     if(dot(nc,vc)<0.)nc=-nc;
     float F2=.04+.96*pow(1.-sat(dot(nc,vc)),5.);
     c+=dashIn(vC,reflect(-vc,nc))*min(F2*2.2,.8)*(1.-bd)*(1.-.5*cov);

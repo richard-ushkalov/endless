@@ -118,17 +118,17 @@ export class Ear {
   /** Щётка: как быстро она идёт по стеклу; в крайних точках стучит */
   wipe(G, q) {
     if (!q.cab || q.pause) return ((this.blade = null), 0);
-    const at = G.kit.cockpit.wipe,
+    const at = G.kit.wipers.phase,
       was = this.blade ?? at,
       place = x => 1 - Math.abs(2 * x - 1);
     this.blade = at;
     if (was > at || was >= 0.5 !== at >= 0.5) this.strike('wipeEnd', 0.8, at >= 0.5 ? 0.3 : -0.3);
     return Math.min(1.2, Math.abs(place(at) - place(was)) / Math.max(q.dt, 1e-3) / 2.4);
   }
-  /** Капли, которые в этом кадре ударили по машине: их считает view/drops.js */
+  /** Капли, которые в этом кадре ударили по машине: их считает water/contact.js */
   drops(kit) {
-    const a = kit.patter;
-    if (!a?.length) return undefined;
+    const a = kit.contact.say;
+    if (!a.length) return undefined;
     const out = Float32Array.from(a);
     a.length = 0;
     return out;

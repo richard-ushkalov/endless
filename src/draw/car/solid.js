@@ -229,7 +229,7 @@ void solidPass(vec3 n,vec3 v,float dist,bool back){
     m.rough=.9;
   }
   n=m.n;
-  // мокрый лак чуть рябит. Сами капли на своей машине живут отдельно, в draw/beads.js
+  // мокрый лак чуть рябит. Сами капли на своей машине живут отдельно, в src/water
   vec3 nb=m.coat>.3&&!back?normalize(n+(nz.rgb-.5)*.012*uWet):n;
   Lit L;
   L.d=vec3(0.);

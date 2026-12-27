@@ -8,7 +8,7 @@ in vec4 vA,vB;
 uniform vec3 uColor,uColor2,uTone;
 uniform vec4 uLights,uBroken,uBeams,uWipe;
 uniform vec3 uWipeP[2];
-uniform vec2 uEmb,uFlow;
+uniform vec2 uEmb;
 uniform vec3 uFuel;
 uniform float uPlateY,uTailX,uTailY,uBadge;
 uniform float uSpeed,uDirt,uSpinV,uSeed,uPlate,uLivery,uLiv,uHero,uFwdX,uFwdZ,uHalfL,uBig,uGlassH,uHot;

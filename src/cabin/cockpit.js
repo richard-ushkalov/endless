@@ -7,7 +7,8 @@ import { armVS, BONES, inFS, inVS } from './inside.js';
 import { BUTTON, Hands } from '../arms/hands.js';
 import { lampsInside, slots } from './windows.js';
 import { aimPanes, Live, PANES } from './live.js';
-import { atlas, TEXEL, Water, WIPERS } from './water.js';
+import { atlas, TEXEL } from '../water/panes.js';
+import { WIPERS } from '../water/wipers.js';
 import { clamp, damp, noise1 } from '../rng.js';
 
 const P = new THREE.Vector3();
@@ -100,7 +101,8 @@ function floor() {
 }
 
 export class Cockpit {
-  constructor(models, shared, scene, street) {
+  /** scene — где рисуется салон, street — улица, panes — вода на стёклах */
+  constructor(models, shared, scene, street, panes) {
     const M = models.cockpit,
       me = M.meta,
       F = v => ({ value: v }),
@@ -113,8 +115,6 @@ export class Cockpit {
     this.screen = new Screens();
     this.hands = new Hands(models.arm.meta, me);
     this.pend = { a: 0, b: 0, va: 0, vb: 0, tw: 0.4, wt: 0, r: 0 };
-    this.wipe = 0;
-    this.water = new Water(shared.tNoise.value);
     this.u = {
       uCar: F(this.car),
       uCarInv: F(this.carInv),
@@ -171,14 +171,15 @@ export class Cockpit {
       tWater: F(null),
       tTop: F(null),
       tSmear: F(null),
-      uAtlas: F([0, 1, 2].map(atlas)),
+      uAtlas: F(atlas()),
+      uLook: F(new M4()), // из осей машины на экран
       uTexel: F(TEXEL),
       uCrack: F([0, 1, 2].map(() => new THREE.Vector4())),
       uGlowG: F(new V3(0.4, 0.9, 0.9)),
       uGone: F(new THREE.Vector2()),
     };
-    this.g.tWater.value = this.water.map.texture;
-    this.g.tTop.value = this.water.top.texture;
+    this.g.tWater.value = panes.map.texture;
+    this.g.tTop.value = panes.top.texture;
     const uni = { ...shared, ...this.u },
       mat = (u, vertexShader = inVS, fragmentShader = inFS) =>
         new THREE.ShaderMaterial({
@@ -242,8 +243,9 @@ export class Cockpit {
     aimPanes(cam, this.car, this.u.uPane.value);
     const f = 0.5 / Math.tan((cam.fov * Math.PI) / 360);
     this.u.uLensK.value.set(f / cam.aspect, f);
+    this.g.uLook.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).multiply(this.car);
   }
-  /** o: car, wreck, head, rpm, kmh, rain, v, bag, lampA, lampB, jolt; on, sweep, push, dome — питание, проверка стрелок, рука на кнопке, плафон */
+  /** o: car, wreck, head, rpm, kmh, rain, wipers, bag, lampA, lampB, jolt; on, sweep, push, dome — питание, проверка стрелок, рука на кнопке, плафон */
   update(dt, o) {
     const u = this.u,
       g = this.g,
@@ -292,18 +294,9 @@ export class Cockpit {
     this.glow = (this.glow ?? 1) + (0.24 + 0.76 * Math.min(1, o.lampA.z + o.lampA.w) - (this.glow ?? 1)) * ease(1.5);
     u.uGlow.value = this.glow * this.on;
     g.uRain.value += (o.rain - g.uRain.value) * ease(1.2);
-    g.uWipeP.value += ((o.rain > 1.05 ? 0.78 : o.rain < 0.45 ? 1.7 : 1.25) - g.uWipeP.value) * ease(1.5);
-    const w = this.water;
-    w.step(dt, {
-      dead: o.on === 0,
-      rain: o.rain,
-      v: o.v,
-      ax: o.wreck ? 0 : c.ax,
-      ay: o.wreck ? 0 : c.ay,
-      period: g.uWipeP.value,
-    });
-    this.wipe = g.uWipeT.value = w.phase;
-    g.uIdle.value = w.quiet;
+    g.uWipeP.value = o.wipers.period;
+    g.uWipeT.value = o.wipers.phase;
+    g.uIdle.value = o.wipers.quiet;
     {
       // зеркало держится на одной ножке: на холостых и на неровностях картинка в нём мелко дрожит
       const t = sh.uTime.value,

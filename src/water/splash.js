@@ -1,13 +1,16 @@
 // Вода из-под колёс каплями: каждая летит сама — тяжесть, сопротивление воздуха по её размеру — и падает обратно на дорогу.
 // Шина выдавливает лужу вбок листом, протектор уносит часть воды и бросает её назад. Лист сначала цельный, через одну-две
 // десятых секунды он рвётся на капли. Сколько воды стояло перед колесом, столько и вылетит: над глубокой лужей лист густой,
-// на мокром асфальте от него остаётся пара капель.
+// на мокром асфальте от него остаётся пара капель. Встретив свою машину, капля остаётся на ней (contact.js).
 import * as THREE from 'three';
-import { LIGHT, VERT } from './glsl.js';
-import { KEEP_ALPHA } from './car/index.js';
+import { LIGHT, VERT } from '../draw/glsl.js';
+import { KEEP_ALPHA } from '../draw/car/index.js';
 import { LENS } from './rain.js';
-import { Q } from './quality.js';
+import { Q } from '../draw/quality.js';
 import { noise1, sat } from '../rng.js';
+
+/** Сколько метров глубины добавит луже литр, упавший одной каплей: он расплывается по пятну в 0,032 м² */
+export const LITRE = 0.001 / 0.032;
 
 const MANY = 14000, // капель разом
   PER = 700, // нарисованных капель на литр
@@ -114,7 +117,7 @@ export class Splash {
       way = Math.sign(v) || 1,
       litres = deep * width * V * 1000,
       rate = Math.min(CAP, litres * PER) * sat((V - 1) / 5) * thin * Q.rain,
-      each = (litres / Math.max(rate, 1) / 1000 / 0.0256) * 0.8; // метров глубины в клетке расчёта, когда капля упадёт
+      each = (litres / Math.max(rate, 1)) * LITRE; // метров глубины в клетке расчёта, когда капля упадёт
     for (let k = rate * dt + R(); k >= 1; k--) {
       const t = R() * dt, // сколько назад по времени она вылетела
         at = s - v * t;
@@ -155,8 +158,11 @@ export class Splash {
       );
     }
   }
-  /** o: zero — метр своей машины, vel — скорость камеры, wind — ветер вправо и назад; land(x, s, вода) — капля упала */
-  update(dt, o, land) {
+  /**
+   * o: zero — метр своей машины, vel — скорость камеры, wind — ветер вправо и назад; land(x, s, вода) — капля упала;
+   * car — где своя машина (x, s), hit(откуда, куда, радиус, литры) — осталась ли капля на ней
+   */
+  update(dt, o) {
     const p = this.p,
       A = this.a.array,
       B = this.b.array;
@@ -167,6 +173,9 @@ export class Splash {
           vx = p[k + 3] - o.wind.x * 0.5,
           vy = p[k + 4],
           vs = p[k + 5] + o.wind.y * 0.5,
+          x = p[k],
+          y = p[k + 1],
+          s = p[k + 2],
           // воздух держит мелкую каплю крепче крупной: 3/8·Cd·ρ/ρводы·v²/r
           f = Math.min(1, (2.3e-4 * Math.hypot(vx, vy, vs) * dt) / p[k + 6]);
         p[k + 3] -= vx * f;
@@ -176,11 +185,14 @@ export class Splash {
         p[k + 1] += p[k + 4] * dt;
         p[k + 2] += p[k + 5] * dt;
         p[k + 9] -= dt;
-        if (p[k + 1] > 0) {
-          i++;
-          continue;
+        const near = o.hit && y < 2 && x - o.car.x < 2.4 && o.car.x - x < 2.4 && s - o.car.s < 3.6 && o.car.s - s < 3.6;
+        if (!near || !o.hit(x, y, s, p[k], p[k + 1], p[k + 2], p[k + 6], p[k + 7] / LITRE)) {
+          if (p[k + 1] > 0) {
+            i++;
+            continue;
+          }
+          o.land(p[k], p[k + 2], p[k + 7]);
         }
-        land(p[k], p[k + 2], p[k + 7]);
         n--;
         p.copyWithin(k, n * N, n * N + N);
       }

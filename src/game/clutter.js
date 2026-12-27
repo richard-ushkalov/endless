@@ -3,8 +3,8 @@
 import * as THREE from 'three';
 import { Debris } from '../sim/debris.js';
 import { THING } from '../road/things.js';
-import { douse } from '../view/plumes.js';
 import { vents } from '../road/city.js';
+import { LITRE } from '../water/splash.js';
 import { clamp, hash, sat } from '../rng.js';
 
 const MAX = 18,
@@ -159,26 +159,20 @@ export class Clutter {
     const d = j.s - G.car.s,
       F = this.kit.fx;
     if (d < -40 || d > 150) return;
-    if (Math.hypot(d, j.x - G.car.x) < 3.4) {
-      if (G.spray < 0.4) douse(G, 0.9);
-      G.spray = 1;
-    }
-    for (let q = ds * 90 + R(); q >= 1; q--)
-      F.add({
-        kind: 5,
-        x: j.x + (R() - 0.5) * 0.12,
-        y: 0.2,
-        z: -j.s + (R() - 0.5) * 0.12,
-        vx: (R() - 0.5) * 1.7,
-        vy: 8.4 + 2.6 * R(),
-        vz: (R() - 0.5) * 1.7,
-        size: 0.07 + 0.05 * R(),
-        grow: 0.42,
-        life: 1.7,
-        a: 0.5,
-        drag: 0.12,
-        grav: 9.8,
-      });
+    // пятнадцать литров в секунду, и каждая капля настоящая: проехал сквозь струю — вода на стекле
+    for (let q = ds * 1500 + R(); q >= 1; q--)
+      this.kit.splash.put(
+        j.x + (R() - 0.5) * 0.12,
+        0.2,
+        j.s + (R() - 0.5) * 0.12,
+        (R() - 0.5) * 1.7,
+        8.4 + 2.6 * R(),
+        (R() - 0.5) * 1.7,
+        0.0015 + 0.0025 * R(),
+        0.01 * LITRE,
+        R() * ds,
+        0.1,
+      );
     for (let q = ds * 16 + R(); q >= 1; q--)
       F.add({
         kind: 4,

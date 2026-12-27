@@ -4,7 +4,7 @@ import { VERT, STAND, FRAG } from '../../draw/glsl.js';
 import { BEAMS } from '../../draw/beam.js';
 import { BAY_W, LOT, ROWS } from '../lot.js';
 import { TOP } from '../canvas.js';
-import { RING } from '../../draw/flow.js';
+import { RING } from '../../water/flow.js';
 
 /** К чему привязана точка полосы по ширине — те же номера, что TO в strip.js */
 export const ANCHOR = /* glsl */ `

@@ -3,7 +3,7 @@
 // доливает её каплями. Второй расчёт, клетка в сантиметр, ведёт круги от капель у самой машины.
 import * as THREE from 'three';
 import { RAIN } from '../sim/flood.js';
-import { HEAD, QUAD, rt } from './post/pass.js';
+import { HEAD, QUAD, rt } from '../draw/post/pass.js';
 
 const NX = 256,
   NS = 512,
