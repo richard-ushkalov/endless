@@ -101,7 +101,7 @@
 
 Асфальт площадки уже лежит слоями: просадки, выбоины, заплатки, трещины и краска перечислены в `src/road/yard.js`, в ямах стоит настоящая вода. Срисуй их со снимка туда же, порядок — в [next.md](next.md), раздел «Парковка по фотографии». Остальное место (кафе, забор, ряды) менять здесь.
 
-Где придётся менять: `LOT`, `ROWS`, `PARKED`, `FOLK`, `LAMPS`, `furnish()` в `src/road/lot.js`; `src/road/parts/lot.js`, `parts/nature.js`; разметка и стрелки у `x = 22` в `src/road/shade/road.js`; первый участок в `src/road/route.js` (сейчас город, нужны лес и выезд на КАД); `src/road/weather.js` (`START`); `Game.reset()` (`rain: 0.8`) и `Game.air()` (дождь не ниже 0,1); `uWet` в `src/kit.js` (сейчас всегда 1); `GLOW` в `src/view/roadside.js`; `kit.pipe.key` (0,055, на парковке нужно около 0,02); `inYard`, `paved`, `src/sound/road.js` и `src/sim/surface.js` — они знают про кафе; `__leave()` в `test/bot.js` — робот помнит старый выезд, новый путь проложи сам.
+Где придётся менять: `LOT`, `ROWS`, `PARKED`, `FOLK`, `LAMPS`, `furnish()` в `src/road/lot.js`; `src/road/parts/lot.js`, `parts/nature.js`; разметка — `paintYard()` в `src/road/yard.js`; первый участок в `src/road/route.js` (сейчас город, нужны лес и выезд на КАД); `src/road/weather.js` (`START`); `Game.reset()` (`rain: 0.8`) и `Game.air()` (дождь не ниже 0,1); `uWet` в `src/kit.js` (сейчас всегда 1); `GLOW` в `src/view/roadside.js`; `kit.pipe.key` (0,055, на парковке нужно около 0,02); `inYard`, `paved`, `src/sound/ear.js` и `src/sim/surface.js` — они знают про кафе; `__leave()` в `test/bot.js` — робот помнит старый выезд, новый путь проложи сам.
 
 Грабли, на которые уже наступали:
 
