@@ -43,6 +43,7 @@ run(async p => {
     const r = await p.evaluate(
       ([T, lvl, vmax]) => {
         window.__manual = true;
+        __kit.pipe.render = () => {}; // картинка не нужна, только положение камеры
         const G = __G,
           bot = __mkbot(lvl, vmax),
           inp = { steer: 0, thr: 0, brk: 0, hb: 0 },
@@ -90,11 +91,16 @@ run(async p => {
             }
           }
           if (++n < 180) continue;
-          const v = Math.min(1, Math.abs(G.car.vS) / 65),
-            q = G.head.pose(v);
-          X.push(((q.yaw + Math.atan(q.x / 0.8)) * D) / 1.1);
-          Y.push(((q.pitch - Math.atan(q.y / 0.8)) * D) / 1.1);
-          R.push(q.roll * D);
+          // где на самом деле торпедо в кадре: камера относительно кузова
+          __present(G, 1 / 60);
+          const b = __kit.cockpit.car.clone().invert(),
+            V3 = G.eye.constructor,
+            f = new V3(0, 0, -1).applyQuaternion(G.q).transformDirection(b),
+            r = new V3(1, 0, 0).applyQuaternion(G.q).transformDirection(b),
+            e = G.eye.clone().applyMatrix4(b);
+          X.push(((Math.atan2(f.x, -f.z) + Math.atan(e.x / 0.8)) * D) / 1.1);
+          Y.push(((Math.asin(f.y) - Math.atan(e.y / 0.8)) * D) / 1.1);
+          R.push(-Math.asin(r.y) * D);
         }
         G.tr.density = dens;
         return { X, Y, R, runs, ay: Math.sqrt(ay / k), turns };

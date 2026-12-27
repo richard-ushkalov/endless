@@ -124,10 +124,10 @@ const plain = (keys, turns = [], leap = 0) => ({
   },
 });
 const CLOCK = plain(['t'], [], 0.05),
-  HANDS = plain(['steer']),
+  HANDS = plain(['steer', 'wheel']),
   START = plain(['t', 'door', 'push', 'dome', 'shade'], [], 0.05),
   NECK = plain(['0', '1', '2', '3', '4', '5']),
-  HEAD = plain(['t', 'mp', 'level']),
+  HEAD = plain(['t', 'mp']),
   SEAT = plain(['x', 'y', 'z', 'r']),
   SPOT = plain(['x', 's']),
   POINT = plain(['x', 'y', 'z']),

@@ -1,8 +1,8 @@
-// Камеры: нагрудная в салоне, на капоте, сзади на привязи, чужая с обочины — и та, что идёт к машине в начале заезда.
+// Камеры: в салоне, на капоте, чужая с обочины — и та, что идёт к машине в начале заезда.
 import * as THREE from 'three';
 import { damp, sat, noise1 } from '../rng.js';
 import { witness } from './witness.js';
-import { Chase } from './chase.js';
+import { Gaze } from './gaze.js';
 import { setting } from '../game/settings.js';
 import { IN } from '../game/start.js';
 import { outside, settle } from './walk.js';
@@ -14,9 +14,8 @@ const V = () => new THREE.Vector3(),
   e = new THREE.Euler(0, 0, 0, 'YXZ');
 export const CABIN = 0,
   HOOD = 1,
-  CHASE = 2,
-  WITNESS = 3,
-  WALK = 4;
+  WITNESS = 2,
+  WALK = 3;
 /** Авария изнутри длится столько секунд, потом показываем её с обочины */
 export const INSIDE = 1.9;
 const EYE = [-0.37, 1.135, 0.34];
@@ -32,43 +31,36 @@ setting({
   id: 'cam.view',
   at: 1,
   label: 'Вид',
-  hint: 'Снаружи виднее машину, из салона честнее скорость',
+  hint: 'С капота виднее дорога, из салона честнее скорость',
   kind: 'pick',
   options: [
     [CABIN, 'из салона'],
     [HOOD, 'с капота'],
-    [CHASE, 'сзади'],
   ],
   def: CABIN,
   on: (v, { G }) => {
     G.cam = v;
   },
 });
+/** Объективы: угол обзора по высоте из салона и с капота, градусы; bend — во сколько раз они гнут прямые к краям кадра */
+const LENS = {
+  flat: { cabin: 76, hood: 71, bend: 0.88 },
+  fish: { cabin: 93, hood: 88, bend: 1.03 },
+  bowl: { cabin: 106, hood: 101, bend: 1.05 },
+};
 setting({
-  id: 'cam.fov',
-  label: 'Угол обзора из салона',
-  hint: 'Шире — виднее зеркала и скорость, уже — ближе дорога',
-  kind: 'range',
-  min: 60,
-  max: 92,
-  step: 2,
-  unit: '°',
-  def: 76,
-  on: (v, { G }) => {
-    G.fov = v;
-  },
-});
-setting({
-  id: 'cam.leash',
-  label: 'Камера сзади',
+  id: 'cam.lens',
+  label: 'Объектив',
+  hint: 'Рыбий глаз гнёт прямые линии у краёв и показывает больше',
   kind: 'pick',
   options: [
-    ['near', 'ближе'],
-    ['far', 'дальше'],
+    ['flat', 'обычный'],
+    ['fish', 'рыбий глаз'],
+    ['bowl', 'сильный'],
   ],
-  def: 'near',
+  def: 'fish',
   on: (v, { G }) => {
-    G.leash = v;
+    G.lens = LENS[v];
   },
 });
 
@@ -76,7 +68,7 @@ setting({
 const SIDE = Math.tan((31 * Math.PI) / 180),
   tall = (fov, asp) => Math.min(Math.max(fov, (Math.atan(SIDE / asp) * 360) / Math.PI), Math.max(fov, 104));
 
-/** Ставит G.eye и G.q; возвращает { mode, fov, cabin, still } */
+/** Ставит G.eye и G.q; возвращает { mode, fov, bend, cabin, still } */
 export function aim(G, dt, ds, all) {
   const c = G.car,
     eye = G.eye,
@@ -86,13 +78,14 @@ export function aim(G, dt, ds, all) {
     v01 = sat(Math.abs(c.vS) / 65),
     S = G.start,
     mode = S.outside ? WALK : S.inside ? CABIN : G.state === 'crash' && G.crashT > INSIDE ? WITNESS : G.cam;
-  G.chase ??= new Chase();
+  G.gaze ??= new Gaze();
   if (mode !== G.view) {
     G.view = mode;
     G.cut = true;
   }
   G.shake = Math.max(0, G.shake - G.shake * 3.1 * ds - 0.05 * ds);
-  const K = G.shake * (0.35 + 0.65 * (G.sway ?? 1)) + 0.1 * G.rum + Math.min(0.08, Math.abs(c.gust) * 0.03),
+  // на голову переходит только удар: дрожь от дороги остаётся салону, см. gaze.js
+  const K = G.shake * (0.35 + 0.65 * (G.sway ?? 1)) * (c.wreck ? 1 : 0.45),
     nz = (f, i) => noise1(t * f, i + 400),
     hx = K * 0.034 * nz(17, 3),
     hy = K * 0.028 * nz(15, 6),
@@ -105,7 +98,7 @@ export function aim(G, dt, ds, all) {
   // сдаёт назад — смотрит назад: из салона через плечо, с капота — камерой на багажнике, снаружи — обходит машину
   G.revT = run && c.vx < -0.8 && c.driver.gear < 0 ? (G.revT || 0) + ds : 0;
   const rev = G.revT > 0.45 ? 1 : 0,
-    over = L.back || (rev && mode !== CHASE),
+    over = L.back || rev,
     wantY = over ? (mode === CABIN ? OVER : Math.PI) + (L.back ? 0 : L.yaw * 0.5) : L.yaw,
     flip = mode !== CABIN && !!over !== !!G.wasBack, // снаружи взгляд назад — это склейка, а не облёт машины
     kl = G.cut || flip ? 1e3 : L.back ? 13 : rev || Math.abs(G.ly || 0) > 2 ? 6 : 9;
@@ -115,12 +108,13 @@ export function aim(G, dt, ds, all) {
   G.lp = damp(G.lp || 0, L.back ? 0 : L.pitch, kl, ds || dt);
   const ly = G.ly,
     lp = G.lp;
-  let fov = 71.5,
+  const lens = (G.lens ??= LENS.fish);
+  let fov = lens.hood,
     cabin = false,
     still = false;
   if (mode === CABIN) {
     cabin = true;
-    fov = G.fov ?? 76;
+    fov = lens.cabin;
     const o = S.inside ? settle(S, IN, seat) : seat0;
     const twist = sat((Math.abs(ly) - 1.1) / 1.3); // дальше плеча одной шеей не посмотреть: поворачивается корпус
     eye
@@ -130,19 +124,15 @@ export function aim(G, dt, ds, all) {
         EYE[2] + p.z + o.z + NECK * (1 - Math.cos(ly)) - 0.05 * twist,
       )
       .applyMatrix4(body);
-    q.setFromRotationMatrix(body).normalize();
     const fwd = Math.cos(Math.min(Math.abs(ly), Math.PI / 2)); // наклон к рулю нужен только при взгляде вперёд
-    turn(-0.112 * fwd + p.pitch + hx + lp + o.pitch, -0.055 * fwd - p.yaw + hy - ly - o.yaw, -p.roll + hr + o.roll);
+    G.gaze.aim(G, ds, body, eye, q, p, ly);
+    turn(-0.112 * fwd + hx + lp + o.pitch, -0.055 * fwd + hy - ly - o.yaw, hr + o.roll);
   } else if (mode === HOOD) {
     G.hoodY = G.cut ? G.eyeY : damp(G.hoodY || 1, G.eyeY, 7, ds);
     const rear = Math.abs(ly) > 2.4 ? 1 : 0; // взгляд назад — уже камера на крышке багажника
     eye.set(0, G.hoodY * (1 - rear) + 1.02 * rear, -1.34 + (c.c.L * 0.5 + 1.22) * rear).applyMatrix4(body);
     q.setFromRotationMatrix(body).normalize();
-    turn(-0.075 + hx * 1.4 - G.head.jit * 0.0006 + lp * 0.6, hy * 1.4 - p.yaw * 0.25 - ly, hr);
-  } else if (mode === CHASE) {
-    const o = G.chase.aim(G, ds, eye, q, { ly, lp, rev: G.rev, k: [hx, hy, hr], v01 });
-    turn(o.pitch, o.yaw, o.roll);
-    fov = o.fov;
+    turn(-0.075 + hx * 1.4 - G.head.jit * 0.0003 + lp * 0.6, hy * 1.4 - ly, hr);
   } else if (mode === WALK) fov = outside(G, ds, eye, q, body, G.kit.pipe.cam.aspect);
   else {
     still = true;
@@ -164,5 +154,7 @@ export function aim(G, dt, ds, all) {
   if (!G.dbg) fov = tall(fov, G.kit.pipe.cam.aspect);
   G.quake = K;
   if (flip) G.cut = true;
-  return { mode, fov, cabin, still };
+  // широкий объектив не держит прямые прямыми: равные углы ложатся на равные отрезки кадра
+  const bend = lens.bend * Math.atan(Math.tan((fov * Math.PI) / 360) * Math.hypot(G.kit.pipe.cam.aspect, 1));
+  return { mode, fov, bend, cabin, still };
 }

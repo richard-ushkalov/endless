@@ -78,7 +78,6 @@ export class Forks {
     for (const p of k.fx.p) p.x += dx;
     G.tracks.slide(dx);
     G.trample.reset(G);
-    if (G.chase?.x != null) G.chase.x += dx;
     if (G.xc) G.xc.x += dx;
     G.camS = -1;
     k.world.reset();

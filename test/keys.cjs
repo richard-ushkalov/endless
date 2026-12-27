@@ -32,6 +32,11 @@ run(
       key = (k, ms = 70) => p.keyboard.press(k, { delay: ms });
     const toast = () => p.evaluate(() => document.querySelector('.toast')?.textContent || '');
     await wait(700);
+    /** Подождать столько секунд игры: под нагрузкой кадры идут реже, и по часам на стене машина не успевает */
+    const play = async s => {
+      const t0 = await p.evaluate(() => __G.t);
+      await p.waitForFunction(t => __G.t > t, t0 + s, { timeout: 30000 });
+    };
     /** Пустое шоссе, машина едет: дальше проверяем только управление */
     const road = (x, s, v) =>
       p.evaluate(
@@ -47,7 +52,8 @@ run(
       const m = await st();
       ok('открылась стоянка, машина заперта', m.state === 'menu' && !m.rpm, `${m.state}, ${m.rpm} об/мин`);
     }
-    for (let i = 0; i < 3; i++) await key('ArrowDown');
+    const chosen = () => p.evaluate(() => document.querySelector('#ui .on')?.dataset.a || '');
+    for (let i = 0; i < 8 && (await chosen()) !== 'keys'; i++) await key('ArrowDown');
     await key('Enter');
     await wait(120);
     const page = () => p.evaluate(() => document.querySelector('#ui section')?.dataset.page || '');
@@ -144,10 +150,10 @@ run(
     await wait(3200);
     a = await st();
     ok('↑ снова вперёд', a.v > 12 && a.gear >= 1, `${a.v} км/ч, передача ${a.gear}`);
-    await wait(2500);
+    await play(2.5);
     await p.keyboard.down('ArrowRight');
     await p.keyboard.down('Space');
-    await wait(1300);
+    await play(1.3);
     a = await st();
     ok('ручник срывает в занос', Math.abs(a.yaw) > 25, `${a.yaw}°`);
     await p.keyboard.up('Space');
@@ -177,7 +183,6 @@ run(
     ok('«Ехать дальше» продолжает', (await st()).state === 'run');
     for (const [k, n] of [
       ['KeyC', 1],
-      ['KeyC', 2],
       ['KeyC', 0],
     ]) {
       await key(k);
@@ -244,17 +249,16 @@ run(
     ok('геймпад: курок — газ', a.v > 3, `${a.v} км/ч`);
     await push(9);
     ok('Start — пауза', (await st()).state === 'pause');
-    const row = () => p.evaluate(() => document.querySelector('#ui .on')?.dataset.a || '');
-    const was = await row();
+    const was = await chosen();
     await push(13);
     await push(13);
-    const now = await row();
+    const now = await chosen();
     await push(12);
     await p.evaluate(() => __stick(0, 1));
     await wait(60);
     await p.evaluate(() => __stick(0, 0));
     await wait(60);
-    ok('крестовина и стик ходят по меню', was !== now && (await row()) === now, `${was} → ${now}`);
+    ok('крестовина и стик ходят по меню', was !== now && (await chosen()) === now, `${was} → ${now}`);
     await push(1);
     ok('B — назад, в заезд', (await st()).state === 'run');
     console.log(bad ? `НЕ ПРОШЛО: ${bad}` : 'всё прошло');

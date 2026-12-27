@@ -8,7 +8,8 @@ import { lotNear } from '../road/lot.js';
 import { BAG } from '../cabin/bag.js';
 import { A0, blade } from '../water/wipers.js';
 import { PART } from '../draw/assets.js';
-import { aim, CABIN, CHASE, HOOD, WALK, WITNESS } from './camera.js';
+import { aim, CABIN, HOOD, WALK, WITNESS } from './camera.js';
+import { tremor } from './gaze.js';
 import { lamps, near, glints } from './light.js';
 import { leaves } from './leaves.js';
 import { spray } from './spray.js';
@@ -23,7 +24,8 @@ import { self } from './walk.js';
 const dq = new THREE.Quaternion(),
   iq = new THREE.Quaternion(),
   INNER = (1 << PART.CABIN) | (1 << PART.ARMS),
-  MIRRORS = (1 << PART.MIRL) | (1 << PART.MIRR);
+  MIRRORS = (1 << PART.MIRL) | (1 << PART.MIRR),
+  EDGE = 3.6; // во сколько раз на полном ходу длиннее штрих у самого края кадра
 const two = n => String(n).padStart(2, '0');
 
 /** Кадр рисуется по месту между двумя последними тактами физики, см. game/between.js */
@@ -115,7 +117,7 @@ function frame(G, dt) {
   k.crowd.begin();
   drivers(G, all, ds, cam);
   if (mode === WALK && !G.dbg) self(G);
-  spray(G, ds, all, 1 - tn, mode === CHASE ? 1.1 : 0.5);
+  spray(G, ds, all, 1 - tn, 0.5);
   G.tracks.draw(G, ds);
   G.trample.draw(G, ds);
   G.exhaust.draw(G, ds, all, !cabin);
@@ -191,9 +193,9 @@ function frame(G, dt) {
   u.uVeil.value = 0.012 * gleam;
   P.opt.u.uOpt.value.set(0.05 * gleam, 0.002 * gleam, 0.004 * gleam, 9);
   P.opt.u.uWipe.value.w = 0.004 * gleam;
-  u.uLens.value = gleam * (cabin || mode === WALK ? 0.035 : mode === CHASE ? 0.028 : 0.075); // сзади снимает длинный объектив: бочка сплющила бы машину
+  u.uLens.value = gleam * (cabin || mode === WALK ? 0.035 : 0.075);
   u.uCA.value = 0.0022 + 0.004 * Math.min(1, S);
-  u.uA.value = cabin || mode === WALK ? (G.lens ?? 0.95) : 0.84;
+  u.uA.value = cam.bend;
   const hid = G.hidden;
   for (const m of G.mods) m.draw?.(G, ds, cam);
   k.crowd.end();
@@ -206,6 +208,7 @@ function frame(G, dt) {
     vel: G.vel,
     omega: om,
     tau: P.shutter * (G.ts || 1) * (ds > 0 ? 1 : 0),
+    edge: EDGE * sat((Math.abs(vs) - 12) / 34),
     dt: Math.max(dt, 0.001),
     hero: G.hero,
     near: G.view === HOOD ? 0.07 : mode === WALK ? 0.1 : cabin ? 0.16 : 0.22,
@@ -271,6 +274,7 @@ function hero(G, sc, t, wreck, ds) {
     e = c.R.elements,
     d = c.driver;
   H.pose(c, sc);
+  tremor(G, H.mesh);
   H.wheels(c);
   H.damage(c, G.fit);
   u.uWipe.value.x = blade(G.kit.wipers.phase) - A0; // те же щётки, что видны изнутри

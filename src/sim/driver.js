@@ -5,7 +5,13 @@ import { inverse } from './tyre.js';
 import { ENGINE } from './specs.js';
 
 const G = 9.81;
-export const RATIO = 12.5; // оборотов руля на оборот колёс
+/**
+ * Руль, который видно. Рейка быстрая, как у спортивной машины: на ходу хватает четверти оборота, и руки не
+ * перекрещиваются. К упору она ещё быстрее. rate — быстрее человек обод не вертит, рад/с; в заносе он бежит сам
+ */
+export const RACK = { ratio: 6.4, more: 3.4, rate: 6, slide: 11, push: 80 };
+/** Положение руля, при котором колёса повёрнуты на a */
+export const rimOf = a => a * (RACK.ratio + RACK.more * a * a);
 export const GATE = {
   [-1]: [-1.5, 1],
   0: [0, 0],
@@ -43,6 +49,8 @@ export class Driver {
     this.gear = gear;
     this.steer = 0;
     this.rate = 0;
+    this.wheel = 0; // положение руля, рад, вправо — плюс
+    this.turn = 0; // и как быстро он крутится
     this.throttle = 0;
     this.brake = 0;
     this.handbrake = 0;
@@ -65,11 +73,6 @@ export class Driver {
     Object.assign(this.car.ctl, { steer: 0, throttle: 0, brake: 0, hand: 0, clutch: 1, gear });
     this.car.ctl.esc?.fill(0); // иначе новый заезд начинается с притормаживанием из прошлого
   }
-  /** Положение руля в радианах, вправо — плюс */
-  get wheel() {
-    return this.steer * RATIO;
-  }
-
   step(dt, inp, kappa) {
     const c = this.car,
       u = c.ctl,
@@ -192,6 +195,12 @@ export class Driver {
     const want = clamp((goal - this.steer) * 26, -lim, lim);
     this.rate += clamp(want - this.rate, -28 * dt, 28 * dt);
     this.steer += this.rate * dt;
+    // руки ведут обод плавно: разогнали, довели, остановили
+    const top = lerp(RACK.rate, RACK.slide, this.slide),
+      push = RACK.push * dt,
+      spin = clamp((rimOf(this.steer) - this.wheel) * 16, -top, top);
+    this.turn += clamp(spin - this.turn, -push, push);
+    this.wheel += this.turn * dt;
   }
 
   /**
@@ -290,7 +299,8 @@ export class Driver {
     // трогаемся: сцепление буксует, пока машина не наберёт ход; остановились — выжато
     const w = this.speedRpm(this.gear),
       bite = w > 1250 ? 1 : gas > 0.05 ? clamp((c.rpm - 1150) / 1500, 0.12, 0.8) : sat((w - 700) / 500);
-    u.clutch = Math.min(this.clutch, bite);
+    // дёрнул ручник — выжал сцепление, иначе мотор крутит задние колёса и сорвать машину нечем
+    u.clutch = Math.min(this.clutch, bite, this.help ? 1 - smooth(0.3, 0.7, u.hand) : 1);
   }
   /** Рычаг идёт по кулисе: из передачи в нейтраль, вбок, в новую передачу */
   move(a, b, k) {

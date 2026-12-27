@@ -9,6 +9,7 @@ import { lampsInside, slots } from './windows.js';
 import { aimPanes, Live, PANES } from './live.js';
 import { atlas, TEXEL } from '../water/panes.js';
 import { WIPERS } from '../water/wipers.js';
+import { rimOf } from '../sim/driver.js';
 import { clamp, damp, noise1 } from '../rng.js';
 
 const P = new THREE.Vector3();
@@ -262,6 +263,7 @@ export class Cockpit {
     u.uLiveN.value = this.live.n;
     this.hands.step(dt, {
       wheel: d.wheel,
+      aim: rimOf(d.steer),
       hand: d.hand,
       lever: d.lever,
       hb: o.wreck ? 0 : d.handbrake,

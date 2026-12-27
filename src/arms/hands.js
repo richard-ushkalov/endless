@@ -1,5 +1,5 @@
-// Руки водителя: держат руль, перехватывают его в крутых поворотах, правая уходит к рычагу, к ручнику
-// и к кнопке запуска.
+// Руки водителя. На ходу они держат руль без перехватов; в крутом повороте одна ведёт обод, вторая скользит по нему за
+// новой порцией, и каждая остаётся на своей стороне. Правая уходит к рычагу, к ручнику и к кнопке запуска.
 // Мир рук: ноль по x — ось руля, для левой руки x отражён, поэтому обе решаются как правая.
 import { Matrix4, Quaternion, Vector3, Vector4 } from 'three';
 import { clamp, damp, lerp, noise1, sat, smooth } from '../rng.js';
@@ -11,9 +11,13 @@ import { Walls } from './walls.js';
 const RAD = Math.PI / 180,
   V = (a = 0, b = 0, c = 0) => new Vector3(a, b, c),
   ease = k => k * k * k * (k * (k * 6 - 15) + 10);
-const HOME = 66 * RAD,
-  LOW = -28 * RAD,
-  HIGH = 142 * RAD; // где руке удобно держать обод: от верхней точки, по часовой для правой
+// место руки на ободе: от верхней точки вниз по своей стороне
+const HOME = 72 * RAD,
+  TOP = 23 * RAD, // выше и ниже на своей стороне рука не ходит: там руки бы столкнулись
+  DOWN = 121 * RAD,
+  FAR = 49 * RAD, // дальше обод уже перехватывают
+  SLIDE = 9, // быстрее рука по ободу не скользит, рад/с
+  WILD = 8.6; // а обод бежит быстрее этого — его не ведут, а придерживают
 const SHOULDER = [0.185, 0.9, 0.235]; // плечо относительно оси руля
 /** Наклон кисти на ободе, градусы, и точка хвата в ладони */
 export const GRIP = {
@@ -73,10 +77,10 @@ export class Hands {
       const a = {
         side,
         rig: new Rig(armMeta),
-        th: HOME,
-        fly: 1,
-        from: null,
-        to: 0,
+        th: HOME, // где она на ободе
+        v: 0, // и как быстро по нему едет
+        open: 0, // насколько разжата
+        to: null, // куда перехватывается, если вторая рука занята
         H: new Matrix4(),
         pos: V(),
         quat: new Quaternion(),
@@ -164,16 +168,17 @@ export class Hands {
   reset() {
     for (const a of this.arms) {
       a.th = HOME;
-      a.fly = 1;
-      a.from = null;
+      a.v = a.open = 0;
+      a.to = null;
       a.away = false;
-      a.last = HOME;
       a.rig.phi = -0.4;
       a.ang.set(this.rimAng);
       a.rig.angle.set(this.rimAng);
       a.loose.reset();
     }
     this.calm = 0;
+    this.wild = 0;
+    this.lead = 0; // какая рука ведёт обод при перехвате: 1 — правая, −1 — левая, 0 — держат обе
     this.hb = 0;
     this.wheel = 0;
     this.lean.set(0, 0, 0);
@@ -262,14 +267,15 @@ export class Hands {
     return new Matrix4().makeBasis(X, Y, Z).setPosition(P);
   }
 
-  /** o: wheel — угол руля вправо, hand — 0 на руле, 1 на рычаге, lever — рычаг в кулисе, hb — ручник, push — кнопка запуска, head, wreck, bag, jolt */
+  /** o: wheel — угол руля вправо, aim — куда водитель его ведёт, hand — 0 на руле, 1 на рычаге, lever — рычаг в кулисе, hb — ручник, push — кнопка запуска, head, wreck, bag, jolt */
   step(dt, o) {
     this.t += dt;
     const dw = o.wheel - this.wheel;
     this.wheel = o.wheel;
     const rate = dt > 0 ? dw / dt : 0;
     this.setLever(o.lever[0], o.lever[1]);
-    this.calm = Math.abs(rate) < 0.6 && Math.abs(o.wheel) < 0.5 ? this.calm + dt : 0;
+    this.calm = Math.abs(rate) < 0.6 ? this.calm + dt : 0;
+    this.wild = damp(this.wild, smooth(WILD, WILD + 1.5, Math.abs(rate)), 9, dt);
     const h = o.head.p;
     this.lean.set(h[0] * 0.62, h[1] * 0.5, h[2] * 0.62);
     this.walls.set(o.bag ?? -1, this.lean);
@@ -285,6 +291,7 @@ export class Hands {
       f.z += o.jolt.z;
       f.multiplyScalar(Math.exp(-11 * dt));
     }
+    this.plan(o, rate);
     this.arms.forEach((a, i) => {
       S.set(SHOULDER[0] + this.lean.x * a.side, SHOULDER[1] + this.lean.y, SHOULDER[2] + this.lean.z);
       if (o.wreck) {
@@ -304,55 +311,62 @@ export class Hands {
       this.capsules(a, i * 2);
     });
   }
-  /** Рука держит обод, перехватывает его или занята рычагом */
+  /**
+   * Кто ведёт обод. До FAR обе руки держат его и едут вместе с ним. Дальше — перехват: одна тянет обод вниз, вторая
+   * скользит вровень с ней, внизу они меняются, и вторая толкает его вверх. Руки не скрещиваются и не сталкиваются
+   */
+  plan(o, rate) {
+    const far = Math.max(Math.abs(o.wheel), Math.abs(o.aim));
+    if (this.lead ? far < FAR * 0.85 : far > FAR) this.lead = this.lead ? 0 : Math.sign(o.aim - o.wheel) || 1;
+    if (!this.lead) return;
+    const a = this.arms[this.lead > 0 ? 0 : 1],
+      b = this.arms[this.lead > 0 ? 1 : 0],
+      turn = rate * a.side,
+      end = turn > 0.3 ? a.th > DOWN - 0.03 : turn < -0.3 && a.th < TOP + 0.03,
+      tired = this.calm > 0.35 && Math.abs(b.th - HOME) < 0.06 && Math.abs(a.th - HOME) > 0.2;
+    if (a.away || (!b.away && ((end && Math.abs(a.th - b.th) < 0.3) || tired))) this.lead = -this.lead;
+    else if (end && b.away && a.to === null) a.to = turn > 0 ? TOP + 0.2 : DOWN - 0.2; // вторая занята — перехватывает сама
+  }
+  /** Рука держит обод, скользит по нему или занята рычагом */
   hold(a, dt, o, rate) {
-    const w = o.wheel * a.side,
-      other = this.arms[a.side > 0 ? 1 : 0],
+    const other = this.arms[a.side > 0 ? 1 : 0],
       reach = a.side > 0 ? ease(sat(o.hand)) : 0,
       pull = a.side > 0 ? ease(this.hb) : 0,
       push = a.side > 0 ? sat(o.push || 0) : 0,
-      busy = Math.max(reach, pull, push);
-    let th = a.th + w;
-    if (busy > 0.02) {
-      a.away = true;
-      a.fly = 1;
-    } else if (a.away) {
-      a.away = false;
-      a.th = clamp(th, HOME - 0.25, HOME + 0.25) - w;
-      th = a.th + w;
-    }
+      busy = Math.max(reach, pull, push),
+      turn = rate * a.side, // плюс — обод уносит руку вниз
+      was = a.th;
+    a.away = busy > 0.02;
     if (a.away) {
-      th = damp(a.last, HOME, 10, dt);
-      a.th = th - w;
-    } else if (a.fly >= 1) {
-      // перехват: рука вышла из удобной зоны, а вторая держит руль
-      const free = other.fly >= 1 && !other.away,
-        out = (th > HIGH && rate * a.side > 0) || (th < LOW && rate * a.side < 0),
-        home = this.calm > 0.35 && Math.abs(th - HOME) > 0.4;
-      if (free && (out || home)) {
-        a.fly = 0;
-        a.t = home ? 0.34 : clamp(2.2 / Math.max(6, Math.abs(rate)), 0.15, 0.26);
-        a.to = home ? HOME : th > HOME ? 12 * RAD : 122 * RAD;
-        a.from = { pos: a.pos.clone(), quat: a.quat.clone() };
-      } else if (th > HIGH + 0.7 || th < LOW - 0.7) {
-        th = clamp(th, LOW - 0.7, HIGH + 0.7);
-        a.th = th - w;
-      } // обод проскальзывает в ладони
+      a.th = damp(a.th, HOME, 10, dt);
+      a.to = null;
+    } else {
+      if (this.lead === a.side && a.to === null) a.th += turn * dt;
+      else {
+        let goal = HOME,
+          run = 0;
+        if (a.to !== null) goal = a.to;
+        else if (!this.lead) {
+          goal += o.wheel * a.side * (1 - this.wild);
+          run = turn * (1 - this.wild);
+        } else if (this.calm < 0.35) {
+          goal = other.th;
+          run = other.v;
+        }
+        const v = clamp((goal - a.th) * 13 + run, -SLIDE, SLIDE);
+        a.v += clamp(v - a.v, -150 * dt, 150 * dt);
+        a.th += a.v * dt;
+        if (a.to !== null && Math.abs(goal - a.th) < 0.06) a.to = null;
+      }
+      a.th = clamp(a.th, TOP, DOWN);
     }
-    let grip = 1;
-    if (a.fly < 1) {
-      a.fly = Math.min(1, a.fly + dt / a.t);
-      const k = ease(a.fly);
-      this.onRim(a.to, a.pos, a.quat);
-      a.pos.lerp(a.from.pos, 1 - k);
-      a.quat.slerpQuaternions(a.from.quat, Q.copy(a.quat), k);
-      const b = Math.sin(Math.PI * k);
-      a.pos.addScaledVector(this.A, 0.045 * b).addScaledVector(this.radial(lerp(HOME, a.to, k), a1), 0.02 * b);
-      grip = 1 - Math.sin(Math.PI * a.fly) ** 0.7;
-      if (a.fly >= 1) a.th = a.to - w;
-      th = a.to;
-    } else this.onRim(th, a.pos, a.quat);
-    a.last = th;
+    if (dt > 0) a.v = (a.th - was) / dt;
+    // обод проскальзывает в ладони — значит, она разжата, и чем быстрее, тем сильнее
+    a.open = damp(a.open, a.away ? 0 : smooth(0.8, 6, Math.abs(a.v - turn)), 20, dt);
+    const open = a.open,
+      grip = 1 - 0.72 * open ** 0.7;
+    this.onRim(a.th, a.pos, a.quat);
+    if (open > 0.01) a.pos.addScaledVector(this.A, 0.016 * open).addScaledVector(this.radial(a.th, a1), 0.01 * open);
     const N = a.ang;
     for (let i = 10; i < 44; i++) N[i] = lerp(OPEN[i], this.rimAng[i], grip);
     if (reach > 0) this.go(a, reach, this.knobMat(M).multiply(this.knobRel), this.knobAng);

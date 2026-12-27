@@ -134,7 +134,7 @@ export function outside(G, ds, eye, q, body, asp) {
   const foot = Math.floor(step / Math.PI + 0.3);
   if (foot > now.foot && going > 0.05) G.emit('step');
   Object.assign(now, { t, way, going, duck, foot });
-  return lerp(66, G.fov ?? 76, smooth(0.6, OUT.walk, t)); // к двери обзор уже такой же, как в салоне
+  return lerp(66, G.lens.cabin, smooth(0.6, OUT.walk, t)); // к двери обзор уже такой же, как в салоне
 }
 
 /** Собственное тело: ноги под камерой, рука тянется к ручке. Зовут, когда толпа этого кадра уже начата */

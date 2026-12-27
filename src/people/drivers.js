@@ -2,13 +2,13 @@
 // при ударе их бросает на ремни. На ход заезда они не влияют.
 import * as THREE from 'three';
 import { clamp, damp, hash, sat } from '../rng.js';
-import { CHASE, WITNESS } from '../view/camera.js';
+import { rimOf } from '../sim/driver.js';
+import { WITNESS } from '../view/camera.js';
 import { drive } from './pose.js';
 import { KIT, look } from './crowd.js';
 
 const m = new THREE.Matrix4(),
-  SEE = 42, // дальше за мокрыми стёклами никого не видно
-  RATIO = 13; // на сколько оборотов колёс приходится оборот руля
+  SEE = 42; // дальше за мокрыми стёклами никого не видно
 /** Игрок: капюшон и тёмная куртка */
 const HERO = {
   ...look(7, 'drive'),
@@ -58,7 +58,7 @@ function seated(G, view, C, d, dist, ds, { wheel, ax, ay, yaw = null, hit = 0, k
     q.yaw = damp(q.yaw, yaw === null ? idle : yaw, 7, ds);
     const s = me.seat;
     Object.assign(opt, {
-      wheel: wheel * RATIO,
+      wheel: rimOf(wheel),
       look: clamp(q.yaw, -1.5, 1.5),
       nod: hit * 0.8,
       x: C.sx,
@@ -74,7 +74,7 @@ function seated(G, view, C, d, dist, ds, { wheel, ax, ay, yaw = null, hit = 0, k
 /** Все, кого видно за стёклами */
 export function drivers(G, all, ds, cam) {
   const sc = G.car.s,
-    out = cam.mode === CHASE || cam.mode === WITNESS,
+    out = cam.mode === WITNESS,
     H = G.hero;
   if (out && H.mesh.visible) {
     const c = G.car;

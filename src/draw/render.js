@@ -347,6 +347,7 @@ export class Pipeline {
     u.uDisp.value.copy(f.vel).multiplyScalar(f.tau);
     u.uTau.value = f.tau;
     u.uCap.value = this.motion.cap * this.h;
+    u.uEdge.value = f.edge;
     u.uRes.value.set(this.w, this.h);
     this._q.copy(f.quat);
     if (a > 1e-6) this._q.premultiply(new THREE.Quaternion().setFromAxisAngle(this._v.copy(w).normalize(), -a));

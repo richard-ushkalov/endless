@@ -333,7 +333,7 @@ export class Game {
     tr.follow();
     this.feel(dt);
     this.shove(dt);
-    this.head.step(dt, this, this.face > 0 ? T.bearing(c.s, clamp(c.vS * 1.1, 6, 60)) : 0);
+    this.head.step(dt, this);
     if (!c.asleep) this.fit.step(dt);
     for (const o of loose) if (!o.body.asleep || (o.fit.open && o.body.still < 3)) o.fit.step(dt);
     this.impact.step(dt, loose);

@@ -267,11 +267,6 @@ module.exports = {
     h.start(34034, 640, 1.8, 36, 0, 9, 20);
     return { len: 3, shots: [2.8], before: h.keep(1.8, 36) };
   },
-  chase: h => {
-    h.start(34034, 640, 1.8, 36, 0, 9, 20);
-    h.G.cam = 2;
-    return { len: 3, shots: [2.8], before: h.keep(1.8, 36) };
-  },
   hood: h => {
     h.start(34034, 7700, 1.8, 36, 0, 9, 20);
     h.G.cam = 1;

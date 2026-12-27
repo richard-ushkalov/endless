@@ -23,7 +23,7 @@ setting({
   on: (v, { snd }) => snd.mx.volume(v / 100),
 });
 
-const VIEW = ['cab', 'hood', 'chase', 'out', 'walk'];
+const VIEW = ['cab', 'hood', 'out', 'walk']; // по номеру камеры
 
 export class Audio {
   constructor() {
