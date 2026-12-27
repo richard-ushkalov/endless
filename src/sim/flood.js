@@ -2,10 +2,9 @@
 // самый низкий край каждой впадины и держится на его уровне. Дождь наполняет впадины постепенно, мелкие раньше глубоких.
 // Считается страницами по десять метров и только один раз; по этому же расчёту вода входит в кадр (draw/flow.js).
 import { sat } from '../rng.js';
-import { KIND } from '../road/plan.js';
 
 export const STEP = 0.16, // клетка, м
-  WIDE = 128, // клеток поперёк
+  WIDE = 128, // клеток поперёк у дороги
   ROWS = 64, // клеток вдоль на странице
   LEFT = -9.6, // левый край полосы, где ищем воду
   PAGE = ROWS * STEP;
@@ -15,17 +14,10 @@ export const RAIN = 2e-5;
 export const GRADE = 0.12;
 const PAD = 22, // запас с обеих сторон: лужа на границе страниц должна выйти одинаковой в обеих
   LONG = ROWS + PAD * 2,
-  N = WIDE * LONG,
   CATCH = 3; // с какой площади собирает воду впадина: во сколько раз больше её самой
 
-const H = new Float32Array(N),
-  L = new Float32Array(N),
-  done = new Uint8Array(N),
-  heap = new Int32Array(N + 1),
-  walk = new Int32Array(N);
-
 /** Залить рельеф h: L — уровень, на котором вода перельётся через край. Клетки за краем полотна — сток */
-function fill(open) {
+function fill({ H, L, done, heap, open, wide: WIDE, N }) {
   let n = 0;
   const up = i => {
     let k = n++;
@@ -74,26 +66,34 @@ function fill(open) {
 }
 
 export class Flood {
-  /** @param surface высота полотна (surface.js); rain — сколько воды уже выпало, м */
-  constructor(surface) {
-    this.surface = surface;
+  /**
+   * @param surface высота полотна (surface.js); wear — его износ и поперечник; left, wide — полоса, где ищем воду.
+   * rain — сколько воды уже выпало, м
+   */
+  constructor(surface, wear = surface.wear, left = LEFT, wide = WIDE) {
+    const N = (this.N = wide * LONG);
+    Object.assign(this, { surface, wear, left, wide });
+    this.H = new Float32Array(N);
+    this.L = new Float32Array(N);
+    this.done = new Uint8Array(N);
+    this.open = new Uint8Array(N);
+    this.heap = new Int32Array(N + 1);
+    this.walk = new Int32Array(N);
     this.rain = 0;
     this.pages = new Map();
-    this.rows = Array.from({ length: 256 }, () => ({ j: NaN, h: new Float32Array(WIDE), out: new Uint8Array(WIDE) }));
+    this.rows = Array.from({ length: 256 }, () => ({ j: NaN, h: new Float32Array(wide), out: new Uint8Array(wide) }));
   }
   /** Высоты ряда j поперёк дороги с уклоном к обочине, но без подъёма вдоль */
   row(j) {
     const q = this.rows[((j % 256) + 256) % 256];
     if (q.j === j) return q;
     const S = this.surface,
-      T = S.road,
       s = (j + 0.5) * STEP,
-      al = T.val('AL', s) + 0.05,
-      ar = T.val('AR', s) - 0.05;
-    for (let x = 0; x < WIDE; x++) {
-      const X = LEFT + (x + 0.5) * STEP;
-      q.out[x] = X < al || X > ar ? 1 : 0;
-      q.h[x] = q.out[x] ? -0.4 : S.height(X, s) + S.wear.camber(X, s);
+      { al, ar } = this.wear.frame(s);
+    for (let x = 0; x < this.wide; x++) {
+      const X = this.left + (x + 0.5) * STEP;
+      q.out[x] = X < al + 0.05 || X > ar - 0.05 ? 1 : 0;
+      q.h[x] = q.out[x] ? -0.4 : S.height(X, s) + this.wear.camber(X, s);
     }
     q.j = j;
     return q;
@@ -126,17 +126,14 @@ export class Flood {
     return p;
   }
   solve(k) {
-    const S = this.surface,
-      T = S.road,
+    const { H, L, N, done, open, walk, wide: WIDE, surface: S } = this,
       s0 = k * PAGE - PAD * STEP,
       sm = s0 + (LONG * STEP) / 2,
-      dry = T.int('KIND', sm) === KIND.DIRT || T.tunnelAt(sm),
       deep = new Float32Array(WIDE * ROWS),
       of = new Uint16Array(WIDE * ROWS),
       top = [0],
       mean = [1];
-    if (dry) return { deep, of, top, mean };
-    const open = (this.open ??= new Uint8Array(N));
+    if (!this.wear.frame(sm).wet) return { deep, of, top, mean };
     for (let j = 0, i = 0; j < LONG; j++) {
       const s = s0 + (j + 0.5) * STEP,
         up = S.slope(s) * (s - sm) * GRADE,
@@ -146,7 +143,7 @@ export class Flood {
         H[i] = q.h[x] + up;
       }
     }
-    fill(open);
+    fill(this);
     // впадины по одной: у каждой своя наибольшая и средняя глубина, от них зависит, как скоро она наполнится
     done.fill(0);
     for (let i = 0; i < N; i++) {
@@ -183,7 +180,7 @@ export class Flood {
   }
   /** Глубина воды в клетке (i — поперёк, j — вдоль на странице p), м */
   cell(p, i, j) {
-    const c = j * WIDE + i,
+    const c = j * this.wide + i,
       d = p.deep[c];
     if (d <= 0) return 0;
     const q = p.of[c],
@@ -192,9 +189,9 @@ export class Flood {
   }
   /** Глубина воды под точкой, м: между клетками сглажено */
   depth(x, s) {
-    const u = (x - LEFT) / STEP - 0.5,
+    const u = (x - this.left) / STEP - 0.5,
       i = Math.floor(u);
-    if (i < 0 || i >= WIDE - 1) return 0;
+    if (i < 0 || i >= this.wide - 1) return 0;
     const v = s / STEP - 0.5,
       j = Math.floor(v),
       a = u - i,

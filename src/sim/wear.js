@@ -40,6 +40,28 @@ export class Wear {
     return -0.005 * x;
   }
 
+  /** Поперечник для полотна и воды: края, ряды, колея, уклон. mid — середина горба, null — наклон в одну сторону */
+  frame(s) {
+    const T = this.road,
+      kind = T.int('KIND', s),
+      el = T.val('EL', s),
+      er = T.val('ER', s),
+      hump = kind === KIND.OLD;
+    return {
+      el,
+      er,
+      l0: T.val('L0', s),
+      lw: T.val('LW', s) || 3.5,
+      al: T.val('AL', s),
+      ar: T.val('AR', s),
+      rut: this.rut(s),
+      rough: hump ? 1.5 : T.tunnelAt(s) ? 0.45 : 1,
+      tilt: hump ? -0.0055 : -0.005,
+      mid: hump ? (el + er) / 2 : null,
+      xoff: T.xoff,
+      wet: kind !== KIND.DIRT && !T.tunnelAt(s),
+    };
+  }
   /** Всё, что есть в клетке k. Считается один раз */
   cell(k) {
     const T = this.road;
@@ -74,7 +96,10 @@ export class Wear {
       lw = T.val('LW', sm) || 3.5,
       calm = s0 < 230 || T.forkNear?.(sm, 330), // у старта и на развилке глубоких ям нет: там и так есть что ловить
       // место в колее одного из рядов
-      track = (a, b, r) => T.laneX(lanes[(h(a, b) * lanes.length) | 0] ?? 2, sm) + (h(a, b + 1) < 0.5 ? -0.8 : 0.8) + (h(a, b + 2) - 0.5) * r;
+      track = (a, b, r) =>
+        T.laneX(lanes[(h(a, b) * lanes.length) | 0] ?? 2, sm) +
+        (h(a, b + 1) < 0.5 ? -0.8 : 0.8) +
+        (h(a, b + 2) - 0.5) * r;
     // просадки: широкие и мелкие, в них и стоят лужи
     const dips = Math.floor(3.4 + 6 * age + h(1));
     for (let i = 0; i < dips; i++) {
@@ -86,7 +111,9 @@ export class Wear {
         x: side
           ? (h(2, b + 6) < 0.5 ? el + 0.3 : er - 0.3) + (h(2, b + 7) - 0.5) * 0.5
           : off
-            ? T.laneX(lanes[(h(2, b) * lanes.length) | 0] ?? 2, sm) + (h(2, b + 1) < 0.5 ? 0 : lw / 2) + (h(2, b + 2) - 0.5) * 0.5
+            ? T.laneX(lanes[(h(2, b) * lanes.length) | 0] ?? 2, sm) +
+              (h(2, b + 1) < 0.5 ? 0 : lw / 2) +
+              (h(2, b + 2) - 0.5) * 0.5
             : track(2, b, 0.7),
         s: s0 + CELL * h(3, b),
         rx: 0.36 + 0.8 * h(3, b + 1) ** 1.3,
@@ -177,7 +204,7 @@ export class Wear {
       const j = Math.floor((s0 + 23 * i) / 144),
         q = hash(seed, 371 + i, j);
       if (q > 0.16 + 0.62 * age) continue;
-      const x = el + i * lw + (i && i < lanes.length ? 0.16 : i ? -0.34 : 0.34) * (q * 37 % 1 < 0.5 ? 1 : -1),
+      const x = el + i * lw + (i && i < lanes.length ? 0.16 : i ? -0.34 : 0.34) * ((q * 37) % 1 < 0.5 ? 1 : -1),
         tar = (q * 91) % 1 < 0.55;
       const run = s => x + 0.17 * noise1(s / 6.1, seed ^ (411 + i)) + 0.05 * noise1(s / 0.9, seed ^ (431 + i));
       const a = Math.max(s0, j * 144 - 23 * i + 6),

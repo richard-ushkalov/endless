@@ -1,7 +1,7 @@
 // Шейдер полотна: асфальт шоссе, старая горная дорога, городская улица и грунтовка; разметка, износ, лужи,
 // тени и фары машин, мокрое отражение.
 import { VERT, STAND, FRAG } from '../../draw/glsl.js';
-import { BAY_L, BAY_W, LOT, ROWS } from '../lot.js';
+import { BAY_W, LOT, ROWS } from '../lot.js';
 import { TOP } from '../canvas.js';
 import { RING } from '../../draw/flow.js';
 
@@ -51,11 +51,6 @@ vec4 forestFloor(vec2 q,float leaf,float pine,float patch_,out vec3 n){
 const f = x => (Number.isInteger(x) ? x + '.' : String(x));
 /** Правый край стартовой площадки: то же, что rim() в lot.js */
 const RIM = `float rimAt(float s){ return ${f(LOT.wall)}+${f(LOT.right - LOT.wall)}*smoothstep(${f(LOT.in[0])},${f(LOT.in[1])},s)*(1.-smoothstep(${f(LOT.out[0])},${f(LOT.out[1])},s)); }`;
-/** Разметка машиномест: по прямоугольнику на ряд */
-const BAYS = ROWS.map(
-  r =>
-    `m=max(m,bays(${r.yaw ? `vec2(s-(${f(r.s)}),p.x-${f(r.x)})` : `vec2(p.x-${f(r.x)},s-(${f(r.s)}))`},${f(r.n)},aa));`,
-).join('\n  ');
 export const roadVS =
   VERT +
   STAND +
@@ -140,6 +135,29 @@ void asphalt(vec2 q,float k){
   aG=g;
   aC=vec3(c.r,(c.r+c.g)*.5,c.g)*4.;
 }
+const Top BARE=Top(0.,0.,1.,0.,vec4(0.),vec2(0.),0.,0.,1.,vec3(0.));
+// сколько краски осталось: колёса стирают её с верхушек камней, между камнями она лежит годами
+float worn(float r,float g,float trk,float as){
+  return smoothstep(aH*.86-.13-as,aH*.86+.13+as,.99-.62*smoothstep(.34,.72,r*.45+g*.55)-.22*trk);
+}
+// краска, нарисованная кистью
+void inked(Top t,float grit,float keep,float as,inout vec3 alb,inout float mark){
+  if(t.paint.a<.02)return;
+  float e=mix(.10,.5,sat(as*4.+t.far*.3)),k=smoothstep(.5-e,.5+e,t.paint.a+(grit-.5)*.10)*keep;
+  vec3 c=t.paint.rgb/t.paint.a;
+  alb=mix(alb,c,k*.92);
+  mark=max(mark*(1.-k),k*smoothstep(.1,.3,c.g)); // стеклошарики есть только в светлой краске
+}
+// Поля трещин и битума режем порогом вместе с зерном: край выходит рваным и резким, хотя клетка карты — два сантиметра.
+// Вернёт x — трещина, y — битум
+vec2 broken(Top t,float grit,float aa,float as,inout vec3 alb,inout float mark){
+  float e=.06+.4*sat(as*4.)+.2*t.far,grain=(aH-.5)*.12+(grit-.5)*.12,crk=smoothstep(.80-e,.80+e*.5,t.crack+grain)
+    *min(1.,.05/max(aa,as*.2)),tar=smoothstep(.74-e,.74+e*.5,t.tar+grain)*min(1.,.11/max(aa,as*.4));
+  alb*=1.-.82*crk;
+  alb=mix(alb,vec3(.017,.017,.018),tar);
+  mark*=1.-max(crk,tar*.9);
+  return vec2(crk,tar);
+}
 float bx(vec2 d,vec2 h,float s){
   vec2 q=abs(d)-h;
   return smoothstep(s,-s,max(q.x,q.y));
@@ -168,14 +186,6 @@ vec2 rings(vec2 q,float t){
 #ifdef YARD
 uniform vec4 uYard;
 ${RIM}
-// ряд машиномест: q — вдоль ряда от середины первого места и поперёк; у каждого места две боковые черты
-float bays(vec2 q,float n,float aa){
-  float k=q.x/${f(BAY_W)}+.5,i=clamp(floor(k+.5),0.,n);
-  return smoothstep(.055+aa,.055-aa,abs(k-i)*${f(BAY_W)})*smoothstep(${f(BAY_L / 2)}+aa,${f(BAY_L / 2)}-aa,abs(q.y));
-}
-float arrow(vec2 q){ // стрелка на асфальте, остриём вперёд
-  return max(step(abs(q.x),.075)*step(abs(q.y+.35),1.15),step(abs(q.x),(1.6-q.y)*.34)*step(.7,q.y)*step(q.y,1.6));
-}
 #endif
 void main(){
   vec4 A=vA;
@@ -197,34 +207,30 @@ void main(){
   vec4 nA=texture(tNoise,q/8.),nB=texture(tNoise,q/64.+vec2(.37+s/512.,.37)),nC=texture(tNoise,vec2(X,s*.125)/2.),
     nD=texture(tNoise,q*1.);
   asphalt(vec2(X,mod(uS,400.)-p.z),nB.r*.6+nA.g*.4);
-  float near=exp(-dist*.05),wear=smoothstep(.14,.44,nA.g*.7+nD.r*.35+nC.r*.12);
+  float near=exp(-dist*.05),crk=0.;
   vec3 alb;
+  Top t=BARE;
+  if(uYard.x>.5)t=top(p.x,D);
+  vec2 G=t.slope;
   if(uYard.x>.5){
     // стартовая площадка: старый асфальт кусками, полосы машиномест, пятна масла; s здесь — метры от начала трассы
     s=D+uYard.w;
     float a=.064+(nA.r-.5)*.022+(nB.r-.5)*.026;
-    vec2 sl=(q+.35*(nB.rg-.5))/vec2(8.6,13.),ce=floor(sl),fe=abs(fract(sl)-.5);
-    a*=mix(.80,1.10,hash2(ce+7.));
-    float seam=smoothstep(.0045+aa*.12,.0,min((.5-fe.x),(.5-fe.y)*1.5));
-    tar=seam*step(.35,hash2(ce+3.))*.85;
-    a*=1.-.35*seam;
-    a*=1.-.5*smoothstep(.80,.93,nA.b)*near;
+    a*=mix(.84,1.08,hash2(floor((q+.35*(nB.rg-.5))/vec2(4.1,17.))+7.))*t.tone; // клали полосами в разные годы
     alb=vec3(a,a*.985,a*.96)*mix(vec3(1.),aC,.9);
-    float m=0.;
-    ${BAYS}
     // масло под моторами: пятно ближе к носу каждого места
     vec2 k=vec2((p.x-${f(ROWS[0].x)})/${f(BAY_W)}+.5,s-(${f(ROWS[0].s)})),oc=vec2(fract(k.x)-.5,(k.y-1.25)*.34);
     float oil=smoothstep(.17,.02,length(oc)+.22*(nA.r-.5))*step(-.5,k.x-.5)*step(k.x,${f(ROWS[0].n)});
     alb*=1.-.62*oil*(.5+.5*nD.r);
-    m=max(m,max(arrow(vec2(p.x-22.,s+86.)),arrow(vec2(p.x-22.5,s+52.))));
-    mark=m*wear;
-    alb=mix(alb,vec3(.44,.43,.40),mark*.9);
+    inked(t,nD.r,worn(nC.r,nA.g,0.,as),as,alb,mark);
+    vec2 z=broken(t,nD.r,aa,as,alb,mark);
+    crk=z.x;
+    tar=z.y;
     // к бордюрам сбились листья и песок
     float ed=min(p.x-${f(LOT.left)},rimAt(s)-p.x),lf=step(.74,texture(tNoise,q*2.3).r)*smoothstep(1.7,.1,ed+1.2*(nA.g-.5));
     alb=mix(alb,vec3(.060,.052,.040)*(.5+nA.r),smoothstep(1.3,.0,ed+.8*(nA.g-.5))*.6);
     alb=mix(alb,mix(vec3(.115,.045,.012),vec3(.13,.085,.02),nD.a),lf*near*.85);
     road=smoothstep(rimAt(s)+aa,rimAt(s)-aa,p.x)*max(step(${f(LOT.left)},p.x),1.-step(${f(LOT.isle[0])},s)*step(s,${f(LOT.isle[1])}));
-    pud=smoothstep(.50,.70,nB.g*.80+(texture(tNoise,vec2(X/96.+.13,uS/409.6-p.z/409.6)).g-.5)*.62+(nA.g-.5)*.30-.07)*wet;
   } else{
     // заправка: бетонные плиты
     vec4 g3=texture(tNoise,q/16.);
@@ -248,7 +254,7 @@ void main(){
     nD=texture(tNoise,q*1.);
   asphalt(vec2(X,mod(uS,400.)-p.z),nB.r*.6+nA.g*.4);
 #ifdef PLAIN
-  Top t=Top(0.,0.,1.,0.,vec4(0.),vec2(0.),0.,0.,1.,vec3(0.)); // у боковой дороги своего полотна нет: по нему ещё не едут
+  Top t=BARE; // у боковой дороги своего полотна нет: по нему ещё не едут
 #else
   Top t=top(p.x,D);
 #endif
@@ -323,15 +329,8 @@ void main(){
       float bar=smoothstep(.16+as,.16-as,abs(fract(s/2.)-.5)*2.)*smoothstep(.62+aa,.62-aa,abs(ed-.30-.32))*min(1.,.32/as);
       alb=mix(alb,vec3(.40,.39,.36),bar*.75*vOpp.y*smoothstep(.2,.5,nA.g*.7+nD.r*.35));
     }
-    // сколько краски осталось: колёса стирают её с верхушек камней, между камнями она лежит годами
-    float left=.99-.62*smoothstep(.34,.72,nC.r*.45+nA.g*.55)-.22*trk;
-    wear=smoothstep(aH*.86-.13-as,aH*.86+.13+as,left);
-    if(t.paint.a>.02){
-      float e2=mix(.10,.5,sat(as*4.+t.far*.3)),k=smoothstep(.5-e2,.5+e2,t.paint.a+(nD.r-.5)*.10)*wear;
-      vec3 pc=t.paint.rgb/t.paint.a;
-      alb=mix(alb,pc,k*.92);
-      mark=k*smoothstep(.1,.3,pc.g); // стеклошарики есть только в светлой краске
-    }
+    wear=worn(nC.r,nA.g,trk,as);
+    inked(t,nD.r,wear,as,alb,mark);
     // разметка; на перекрёстке её нет
     float jn=uJoin.y<.5?1.:smoothstep(4.9,5.2,abs(D-uJoin.x));
     float ln_=0.,w=kd==0?.085:.065,per=kd==2?8.:16.;
@@ -402,28 +401,26 @@ void main(){
   }
   float crk=0.;
   if(kd!=3&&!opp){
-    // поля трещин и битума режем порогом вместе с зерном: край выходит рваным и резким, хотя клетка карты — два сантиметра
-    float e=.06+.4*sat(as*4.)+.2*t.far,grain=(aH-.5)*.12+(nD.r-.5)*.12,thin=min(1.,.05/max(aa,as*.2));
-    crk=smoothstep(.80-e,.80+e*.5,t.crack+grain)*thin;
-    tar=smoothstep(.74-e,.74+e*.5,t.tar+grain)*min(1.,.11/max(aa,as*.4));
-    alb*=1.-.82*crk;
-    alb=mix(alb,vec3(.017,.017,.018),tar);
-    mark*=1.-max(crk,tar*.9);
+    vec2 z=broken(t,nD.r,aa,as,alb,mark);
+    crk=z.x;
+    tar=z.y;
   }
   float walk=0.;
 #endif
   float stone=kd==3?0.:1.,fill=0.; // на грунтовке камня нет
-#ifndef YARD
-  if(kd!=3&&!opp){
+#ifdef YARD
+  bool layered=uYard.x>.5;
+#else
+  bool layered=kd!=3&&!opp;
+#endif
+  if(layered){
     // уровень воды над битумом, мм: плёнка дождя, стёкшее в колею и лужа. Камень возвышается на два с половиной
     // там, где воду считает flow.js, плёнка уже входит в глубину
     float skim=mix(.30,.95,uPool.x>.5?t.far:1.);
     float lv=wet*(skim+1.1*(nB.g-.5)+.7*(nA.g-.5)+.9*trk*(1.-.5*nC.r)+.5*crk)+t.pond*1000.*sat(wet*1.5);
     fill=smoothstep(-.35,.45,lv-aH*2.5);
     pud=smoothstep(1.7,3.8,lv);
-  } else
-#endif
-  {
+  } else{
     pud=mix(pud,sat(pud*1.55-aH*.55*(1.-pud)),stone);
     fill=stone*wet*sat(max(pud,smoothstep(aH-.10,aH+.16,.36+.42*(nB.g-.5)+.22*(nA.g-.5)))); // где вода выше камня
   }
@@ -548,12 +545,6 @@ void main(){
   // две свои лампы, у каждой свой угол: у бугра две тени, у камня два освещённых бока
   vec3 hb=vec3(0.),hd=vec3(0.);
   {
-#ifdef YARD
-    vec2 G=vec2(0.);
-    const float hor=0.;
-#else
-    float hor=t.hor;
-#endif
     mat3 ax=frameAt(D);
     float fine=stone*smoothstep(.16,.03,as)*(1.-.92*fill);
     vec3 nm=normalize(vec3(-(aG.x*fine+G.x*(1.-pud)),1.,aG.y*fine+G.y*(1.-pud)));
@@ -561,7 +552,7 @@ void main(){
       float e=headE(i,vW);
       if(e<=0.)continue;
       vec3 l=normalize((uHead[i].xyz-vW)*ax);
-      float up=l.y/max(length(l.xz),.02),sh=mix(1.,smoothstep(-.035,.035,up-hor*max(l.z,0.)),1.-pud);
+      float up=l.y/max(length(l.xz),.02),sh=mix(1.,smoothstep(-.035,.035,up-t.hor*max(l.z,0.)),1.-pud);
       hb+=HEAD*e;
       hd+=HEAD*e*mix(max(l.y,0.)+.13,max(dot(nm,l),0.)*.95+.035,fine*.85+.15*(1.-pud))*sh*(1.-.35*wet);
     }
@@ -611,19 +602,14 @@ void main(){
   float wv=waves(q,as),cut=mix(mix(.62,1.30,smoothstep(.26,.74,wv))*mix(mix(1.,.70+.60*aH,near),1.,fill),1.,.8*pud*(1.-wake)); // дорожку рвёт камень, а не полосы
   sl.y+=(wv-.5)*mix(.10,.02,pud)*(1.+wake);
   sl+=vec2(-aG.x,aG.y)*stone*.22*(1.-.9*fill)*mix(.25,1.,near);
-#ifndef YARD
   sl+=vec2(-G.x,G.y)*.8*(1.-pud);
-#endif
   vec2 rg=vec2(0.);
-#ifndef YARD
   sl+=t.wave.xy*vec2(-1.,1.)*.55*pud; // волна от колёс и течение
   if(uCheap<.5&&pud>.02&&uPool.x>.5&&dist<30.){
     vec2 w=textureLod(tRing,vec2(p.x,D)/${RING.toFixed(2)}+vec2(0.,uPool.y),0.).ba*smoothstep(30.,12.,dist);
     sl+=vec2(-w.x,w.y)*.8*pud;
     rg=w*14.*pud;
-  } else
-#endif
-  if(uCheap<.5&&wet>.05&&dist<24.){
+  } else if(uCheap<.5&&wet>.05&&dist<24.){
     rg=rings(q,uTime)*sat(uAir.w*1.3)*smoothstep(24.,10.,dist)*(.25+.75*pud)*(1.-tun);
     sl+=rg*.045;
   }

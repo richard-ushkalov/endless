@@ -175,7 +175,8 @@ export class Strokes {
   }
   /** Ломаная краской: pts — точки [x, s], w — ширина, m; ink — { color, thick, wear } */
   line(pts, w, ink) {
-    for (let i = 1; i < pts.length; i++) this.seg(INK.LINE, ...pts[i - 1], ...pts[i], w / 2, ink.id ?? 0.3, ink.thick, [...ink.color, ink.wear]);
+    for (let i = 1; i < pts.length; i++)
+      this.seg(INK.LINE, ...pts[i - 1], ...pts[i], w / 2, ink.id ?? 0.3, ink.thick, [...ink.color, ink.wear]);
     return this;
   }
   /** Прямоугольник краской, w на h метров */

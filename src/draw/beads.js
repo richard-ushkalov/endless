@@ -43,7 +43,10 @@ void main(){
   vB=rd(-w.z,4);
   gl_Position=standIn(vec3(w.xy,0.),uFr[3].xyz+uFr[2].xyz*w.z,uFr[0].xyz,uFr[1].xyz);
   if(far>14.||vF<.02)gl_Position=vec4(2.,2.,2.,0.);
-}`.replace('void main(){', 'uniform vec2 uRes;\nfloat uRes_(){ return uRes.y*projectionMatrix[1][1]*.5; }\nvoid main(){');
+}`.replace(
+    'void main(){',
+    'uniform vec2 uRes;\nfloat uRes_(){ return uRes.y*projectionMatrix[1][1]*.5; }\nvoid main(){',
+  );
 const FS =
   FRAG +
   /* glsl */ `
@@ -100,7 +103,18 @@ function roofOf(geo) {
     nx = Math.ceil((b.max.x - x0) / STEP) + 2,
     nz = Math.ceil((b.max.z - z0) / STEP) + 2,
     h = new Float32Array(nx * nz).fill(-9),
-    skip = new Set([PART.WFL, PART.WFR, PART.WRL, PART.WRR, PART.CABIN, PART.ARMS, PART.ENG, PART.BAG, PART.MIRL, PART.MIRR]);
+    skip = new Set([
+      PART.WFL,
+      PART.WFR,
+      PART.WRL,
+      PART.WRR,
+      PART.CABIN,
+      PART.ARMS,
+      PART.ENG,
+      PART.BAG,
+      PART.MIRL,
+      PART.MIRR,
+    ]);
   for (let i = 0; i < X.length; i += 3) {
     const a = X[i],
       c = X[i + 1],
@@ -116,8 +130,16 @@ function roofOf(geo) {
       cz = (P.getZ(d) - z0) / STEP,
       D = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
     if (Math.abs(D) < 1e-9) continue;
-    for (let z = Math.max(0, Math.floor(Math.min(az, bz, cz))); z <= Math.min(nz - 1, Math.ceil(Math.max(az, bz, cz))); z++)
-      for (let x = Math.max(0, Math.floor(Math.min(ax, bx, cx))); x <= Math.min(nx - 1, Math.ceil(Math.max(ax, bx, cx))); x++) {
+    for (
+      let z = Math.max(0, Math.floor(Math.min(az, bz, cz)));
+      z <= Math.min(nz - 1, Math.ceil(Math.max(az, bz, cz)));
+      z++
+    )
+      for (
+        let x = Math.max(0, Math.floor(Math.min(ax, bx, cx)));
+        x <= Math.min(nx - 1, Math.ceil(Math.max(ax, bx, cx)));
+        x++
+      ) {
         const u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / D,
           v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / D,
           w = 1 - u - v;
@@ -284,7 +306,17 @@ export class Beads {
           d.trail = 0.012 + 0.03 * R();
           const q = d.r * (0.2 + 0.2 * R()),
             l = go / dt;
-          D.push({ x: d.x - (d.vx / l) * d.r * 1.6, z: d.z - (d.vz / l) * d.r * 1.6, r: q, vx: 0, vz: 0, go: 0, trail: 0, seed: R(), age: 0 });
+          D.push({
+            x: d.x - (d.vx / l) * d.r * 1.6,
+            z: d.z - (d.vz / l) * d.r * 1.6,
+            r: q,
+            vx: 0,
+            vz: 0,
+            go: 0,
+            trail: 0,
+            seed: R(),
+            age: 0,
+          });
           d.r = Math.cbrt(Math.max(1e-10, d.r ** 3 - q ** 3 * 1.5));
         }
       } else if (o.rain < 0.05) d.r -= dt * 0.000008; // сохнет

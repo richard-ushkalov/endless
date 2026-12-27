@@ -28,9 +28,12 @@ import { Beads } from './draw/beads.js';
 import { Marks } from './draw/marks.js';
 import { Shafts } from './draw/shafts.js';
 import { Shade } from './draw/shade.js';
-import { Canvas, SHEETS } from './road/canvas.js';
+import { Canvas, LOT_SHEETS } from './road/canvas.js';
+import { YARD } from './road/road.js';
+import { paintYard } from './road/yard.js';
+import { lotNear } from './road/lot.js';
 import { Flow } from './draw/flow.js';
-import { Flood } from './sim/flood.js';
+import { Flood, STEP } from './sim/flood.js';
 import { addBags } from './cabin/bag.js';
 import { lampTable } from './draw/lamps.js';
 import { beamTable, CARS_FAR } from './draw/beam.js';
@@ -42,9 +45,10 @@ import { Crowd } from './people/crowd.js';
 import { loadFonts } from './ui/font.js';
 
 /** Глубина лужи под колесом, 0…1. На дороге её даёт расчёт воды, на стоянках и заправках — рисунок пятен */
-const puddles = (flood, spots) => {
+const puddles = (flood, lot, spots) => {
   const T = flood.surface.road;
-  return (x, s) => (x > 10.7 && T.paved(x, s) ? spots(x, s) : flood.under(x, s) * T.val('WET', s));
+  return (x, s) =>
+    x > 10.7 && T.paved(x, s) ? (lotNear(s) ? lot.under(x, s) : spots(x, s)) : flood.under(x, s) * T.val('WET', s);
 };
 /** level(gl) — на каком уровне качества собирать картинку */
 export async function makeKit(canvas, seed, level) {
@@ -142,8 +146,15 @@ export async function makeKit(canvas, seed, level) {
   };
   const surface = new Surface(track),
     flood = new Flood(surface),
-    tarmac = new Canvas(renderer, shared, flood);
-  tarmac.flow = new Flow(renderer, shared, tarmac, SHEETS[0].x0);
+    tarmac = new Canvas(renderer, shared, flood),
+    // стартовая площадка: то же самое со своим износом, краской и водой
+    left = LOT_SHEETS[0].x0,
+    lotFlood = new Flood(surface, YARD, left, Math.round((LOT_SHEETS[0].dx * 1024) / STEP)),
+    lot = new Canvas(renderer, shared, lotFlood, { sheets: LOT_SHEETS, art: paintYard, on: [20, 38] }),
+    lotTop = { ...lot.u, tWater: F(null), tRing: F(null), uPool: F(new THREE.Vector2()) };
+  tarmac.flow = new Flow(renderer, tarmac, shared);
+  lot.flow = new Flow(renderer, lot, lotTop);
+  lot.pool = lotTop.uPool;
   Object.assign(shared, tarmac.u); // полотно дороги: его читает шейдер асфальта
   const green = foliage();
   shared.tCarpet.value = green.carpet;
@@ -160,8 +171,10 @@ export async function makeKit(canvas, seed, level) {
       surface,
       flood,
       tarmac,
-      flow: tarmac.flow,
-      pud: puddles(flood, makePuddles(shared.tNoise.value, track)),
+      lot,
+      lotFlood,
+      flow: tarmac.flow, // та вода, в которой сейчас едем: дороги или площадки
+      pud: puddles(flood, lotFlood, makePuddles(shared.tNoise.value, track)),
       board: new Board(), // строка с рекордом над входом в кафе
     };
   const tex = {
@@ -173,6 +186,7 @@ export async function makeKit(canvas, seed, level) {
     board: kit.board.tex,
     pic,
     wood: green,
+    lot: lotTop,
   };
   kit.world = new World(scene, shared, tex);
   kit.net = new Net(kit, tex);

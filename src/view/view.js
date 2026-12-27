@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { clamp, damp, sat } from '../rng.js';
 import { KIND } from '../road/plan.js';
 import { FORK } from '../road/fork.js';
+import { lotNear } from '../road/lot.js';
 import { BAG } from '../cabin/bag.js';
 import { PART } from '../draw/assets.js';
 import { aim, CHASE, HOOD, WALK, WITNESS } from './camera.js';
@@ -67,6 +68,8 @@ export function present(G, dt) {
   k.pipe.wet = Math.max(sh.uWet.value, T.val('WET', sc - 40), T.val('WET', sc + 220)); // мокро ли хоть где-то на виду
   k.net.update(T, sc);
   k.tarmac.update(sc, G.face, G.cut);
+  if (lotNear(sc, 200)) k.lot.update(sc, G.face, G.cut);
+  else if (k.lot.done) k.lot.free(); // уехали со старта: его полотно больше не нужно
   const lit = T.lampNear(0),
     tn = T.tunNear(0),
     led = T.ledNear(0),

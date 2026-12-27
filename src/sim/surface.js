@@ -91,7 +91,7 @@ export class Surface {
     let h = 0;
     for (const [a, wx, ws, k] of WAVES) h += a * noise2(X / wx, s / ws, k);
     h *= rough;
-    if (kind !== KIND.DIRT) h += this.wear.height(x, s);
+    if (kind !== KIND.DIRT) h += this.wear.height(x, s) + (T.swell?.(x, s) ?? 0);
     const kerb = T.val('KERB', s);
     if (kerb > 0) {
       const out = Math.max(T.val('AL', s) - x, x - T.val('AR', s));

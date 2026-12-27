@@ -4,10 +4,9 @@
 import * as THREE from 'three';
 import { Brush, INK, PASS, Strokes } from '../draw/brush.js';
 import { HEAD, QUAD } from '../draw/post/pass.js';
-import { PAGE, ROWS as POND, WIDE } from '../sim/flood.js';
+import { PAGE, ROWS as POND, STEP } from '../sim/flood.js';
 import { WAVES } from '../sim/surface.js';
 import { CELL } from '../sim/wear.js';
-import { KIND } from './plan.js';
 
 const ROWS = 2048,
   COLS = 1024,
@@ -17,9 +16,14 @@ const ROWS = 2048,
   HIGH = 0.02; // до этой
 /** Листы: шаг пикселя поперёк и вдоль, левый край; сколько метров листа впереди машины */
 export const SHEETS = [
-  { dx: 0.02, ds: 0.02, x0: -9.6, ahead: 30.5 },
-  { dx: 0.04, ds: 0.08, x0: -30.08, ahead: 142 },
-];
+    { dx: 0.02, ds: 0.02, x0: -9.6, ahead: 30.5 },
+    { dx: 0.04, ds: 0.08, x0: -30.08, ahead: 142 },
+  ],
+  /** То же для стартовой площадки: она шире дороги, и ездят по ней медленно */
+  LOT_SHEETS = [
+    { dx: 0.03, ds: 0.03, x0: 12.48, ahead: 40 },
+    { dx: 0.04, ds: 0.08, x0: 7.36, ahead: 120 },
+  ];
 
 /** Основа: неровности подстилки и колеи. Те же формулы и те же случайные числа, что в sim/surface.js и sim/wear.js */
 const baseFS = /* glsl */ `
@@ -141,7 +145,12 @@ const full = (fs, uniforms) =>
     depthWrite: false,
   });
 const array = (mips, o) => {
-  const t = new THREE.WebGLArrayRenderTarget(COLS, ROWS, 2, { depthBuffer: false, format: THREE.RGBAFormat, type: THREE.UnsignedByteType, ...o });
+  const t = new THREE.WebGLArrayRenderTarget(COLS, ROWS, 2, {
+    depthBuffer: false,
+    format: THREE.RGBAFormat,
+    type: THREE.UnsignedByteType,
+    ...o,
+  });
   t.texture.wrapS = THREE.ClampToEdgeWrapping;
   t.texture.wrapT = THREE.RepeatWrapping;
   t.texture.minFilter = mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
@@ -154,11 +163,16 @@ const array = (mips, o) => {
 };
 
 export class Canvas {
-  /** @param art что нарисовать краской поверх изъянов: art(кисть, метр от, метр до, слой) */
-  constructor(r, shared, flood, art) {
+  /**
+   * @param flood расчёт луж: у него же берём износ и поперечник; sheets — два листа; art — что нарисовать краской поверх
+   * изъянов: art(мазки, метр от, метр до, лист)
+   */
+  constructor(r, shared, flood, { sheets = SHEETS, art, on = [9, 28] } = {}) {
     this.r = r;
     this.flood = flood;
-    this.wear = flood.surface.wear;
+    this.wear = flood.wear;
+    this.road = flood.surface.road;
+    this.sheets = sheets;
     this.art = art;
     const noise = shared.tNoise.value;
     this.brush = new Brush(r, noise);
@@ -168,7 +182,7 @@ export class Canvas {
     this.skin = array(true);
     this.paint = array(true);
     this.relief = array(true);
-    this.tops = SHEETS.map(() => {
+    this.tops = sheets.map(() => {
       const t = new THREE.WebGLRenderTarget(COLS, ROWS, {
         depthBuffer: false,
         format: THREE.RedFormat,
@@ -180,8 +194,9 @@ export class Canvas {
       t.scissorTest = true;
       return t;
     });
-    this.pond = SHEETS.map(() => {
-      const t = new THREE.DataTexture(new Uint8Array(WIDE * POND), WIDE, POND, THREE.RedFormat);
+    const wide = flood.wide;
+    this.pond = sheets.map(() => {
+      const t = new THREE.DataTexture(new Uint8Array(wide * POND), wide, POND, THREE.RedFormat);
       t.minFilter = t.magFilter = THREE.LinearFilter;
       return { t, page: NaN };
     });
@@ -203,13 +218,13 @@ export class Canvas {
     this.scene = new THREE.Scene();
     this.scene.add(this.quad);
     this.cam = new THREE.Camera();
-    this.have = SHEETS.map(() => new Int32Array(ROWS / PART).fill(1 << 30)); // какой кусок дороги лежит в каждой части листа
+    this.have = sheets.map(() => new Int32Array(ROWS / PART).fill(1 << 30)); // какой кусок дороги лежит в каждой части листа
     this.u = {
       tSkin: { value: this.skin.texture },
       tPaint: { value: this.paint.texture },
       tRelief: { value: this.relief.texture },
-      uSheet: { value: SHEETS.map(q => new THREE.Vector4(q.x0, 1 / (q.dx * COLS), 1 / (q.ds * ROWS), 0)) },
-      uSheetOn: { value: new THREE.Vector2(9, 28) },
+      uSheet: { value: sheets.map(q => new THREE.Vector4(q.x0, 1 / (q.dx * COLS), 1 / (q.ds * ROWS), 0)) },
+      uSheetOn: { value: new THREE.Vector2(...on) },
     };
     this.done = 0;
   }
@@ -219,20 +234,20 @@ export class Canvas {
   }
   /** Допечатать куски вокруг метра s. face — куда смотрит машина; all — всё сразу, пока экран тёмный */
   update(s, face = 1, all = false) {
-    const T = this.wear.road;
-    if (this.of !== T.sections) {
-      this.of = T.sections;
+    const of = this.wear.road?.sections ?? this.wear;
+    if (this.of !== of) {
+      this.of = of; // другая трасса или другая ветвь
       this.reset();
       all = true;
     }
     let left = all ? 1e9 : 3;
     {
       // страница, которая понадобится следующей: готовим понемногу
-      const q = SHEETS[1],
+      const q = this.sheets[1],
         len = PART * q.ds;
       this.flood.work(Math.floor((s + face * q.ahead) / len) + face, 5);
     }
-    SHEETS.forEach((q, l) => {
+    this.sheets.forEach((q, l) => {
       const len = ROWS * q.ds,
         step = PART * q.ds,
         ahead = face > 0 ? q.ahead : len - step - q.ahead,
@@ -257,13 +272,12 @@ export class Canvas {
   }
   /** Напечатать кусок k листа l в часть at */
   part(l, k, at) {
-    const q = SHEETS[l],
+    const q = this.sheets[l],
       len = PART * q.ds,
       s0 = k * len,
       row = at * PART,
       r = this.r,
       W = this.wear,
-      T = W.road,
       wide = COLS * q.dx,
       sm = s0 + len / 2,
       box = [q.x0, wide, len, q.dx],
@@ -281,37 +295,41 @@ export class Canvas {
     const clear = r.autoClear;
     r.autoClear = false;
     // высоты: основа
-    const kind = T.int('KIND', sm),
-      rough = kind === KIND.OLD ? 1.5 : T.tunnelAt(sm) ? 0.45 : 1,
-      X0 = q.x0 + T.xoff;
+    const fr = W.frame(sm),
+      X0 = q.x0 + fr.xoff;
     WAVES.forEach(([a, wx, ws, seed], i) => {
       const x = X0 / wx,
         z = s0 / ws;
       u.uI.value.set([Math.floor(x), Math.floor(z), seed, 0], i * 4); // целые числа движок берёт только сплошным массивом
       u.uF.value[i].set(x - Math.floor(x), z - Math.floor(z), 1 / wx, 1 / ws);
-      u.uAmp.value[i] = a * rough;
+      u.uAmp.value[i] = a * fr.rough;
     });
     u.uBox.value.set(...box);
-    [s0, s0 + len].forEach((s, i) => u.uLane.value[i].set(T.val('EL', s), T.val('ER', s), T.val('L0', s), W.rut(s)));
-    u.uLw.value = T.val('LW', sm) || 3.5;
+    [s0, s0 + len].forEach((s, i) => {
+      const f = W.frame(s);
+      u.uLane.value[i].set(f.el, f.er, f.l0, f.rut);
+    });
+    u.uLw.value = fr.lw;
     u.uStage.value = 0;
     into(this.tops[l]);
     draw(this.base);
     // лужи: страница расчёта воды, в которую попал кусок
     const P = this.pond[l],
-      page = Math.floor(sm / PAGE + 1e-6);
+      page = Math.floor(sm / PAGE + 1e-6),
+      wide_ = this.flood.wide;
     if (P.page !== page || l) {
       const F = this.flood,
         g = F.page(page),
         d = P.t.image.data;
-      for (let j = 0, i = 0; j < POND; j++) for (let x = 0; x < WIDE; x++, i++) d[i] = g.deep[i] > 0 ? Math.min(255, (F.cell(g, x, j) / WATER) * 255) : 0;
+      for (let j = 0, i = 0; j < POND; j++)
+        for (let x = 0; x < wide_; x++, i++) d[i] = g.deep[i] > 0 ? Math.min(255, (F.cell(g, x, j) / WATER) * 255) : 0;
       P.t.needsUpdate = true;
       P.page = page;
     }
     u.tPond.value = P.t;
     {
-      const w = WIDE * 0.16; // лужи посчитаны на той же полосе, что и ближний лист
-      u.uPond.value.set(wide / w, (q.x0 - SHEETS[0].x0) / w, len / PAGE, s0 / PAGE - page);
+      const w = wide_ * STEP;
+      u.uPond.value.set(wide / w, (q.x0 - this.flood.left) / w, len / PAGE, s0 / PAGE - page);
     }
     u.uStage.value = 1;
     into(this.skin, l);
@@ -354,10 +372,7 @@ export class Canvas {
       draw(this.slope);
     }
     for (const t of [this.skin, this.paint, this.relief]) t.touched = true;
-    if (!l) {
-      const two = kind === KIND.OLD ? (T.val('EL', sm) + T.val('ER', sm)) / 2 : 1e3;
-      this.flow?.part(row, PART, [T.val('AL', sm), T.val('AR', sm), W.camber(two === 1e3 ? 1 : two + 1, sm), two]);
-    }
+    if (!l) this.flow?.part(row, PART, [fr.al, fr.ar, fr.tilt, fr.mid ?? 1e3]);
     r.autoClear = clear;
     r.setRenderTarget(was);
     this.wrote = true;
@@ -405,8 +420,11 @@ export class Canvas {
     r.autoClear = clear;
     r.setRenderTarget(was);
   }
-  dispose() {
+  /** Отдать память видеокарты. Понадобится снова — полотно напечатается заново */
+  free() {
     for (const t of [this.skin, this.paint, this.relief, ...this.tops]) t.dispose();
+    this.reset();
+    this.done = 0;
   }
 }
 const EMPTY = new THREE.Scene();

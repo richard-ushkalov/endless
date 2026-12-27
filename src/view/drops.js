@@ -70,18 +70,23 @@ export function drops(G, ds, rain) {
     rain,
     zero: sc,
     // в туннеле и под мостом капель нет
-    roof: tun.x < 60 || over.y > 0.5 ? (x, s) => {
-      const d = s - sc;
-      return d > tun.x && d < tun.y ? 99 : over.y > 0.5 && Math.abs(d + over.x) < 5.6 ? 6.3 : -1;
-    } : null,
+    roof:
+      tun.x < 60 || over.y > 0.5
+        ? (x, s) => {
+            const d = s - sc;
+            return d > tun.x && d < tun.y ? 99 : over.y > 0.5 && Math.abs(d + over.x) < 5.6 ? 6.3 : -1;
+          }
+        : null,
     hit: (x, y, s, r, vx, vy, vs) => {
       if (cut || Math.abs(x - c.x) > 3 || Math.abs(s - sc) > 3.4) return false;
       a.set(x - vx * ds, y - vy * ds, -(s - vs * ds)).applyMatrix4(was);
       b.set(x, y, -s).applyMatrix4(now);
-      if (Math.abs(b.x) > 1.1 || Math.min(a.z, b.z) > beads.L / 2 + 0.1 || Math.max(a.z, b.z) < -beads.L / 2 - 0.1) return false;
+      if (Math.abs(b.x) > 1.1 || Math.min(a.z, b.z) > beads.L / 2 + 0.1 || Math.max(a.z, b.z) < -beads.L / 2 - 0.1)
+        return false;
       return beads.catch(a.x, a.y, a.z, b.x, b.y, b.z, r, (u, h, z) => {
         const v = (h - 0.972) / 0.533;
-        if (Math.abs(u) < 0.67 && v > 0.01 && v < 0.71 && Math.abs(z + 0.27 + (1.354 - h) * 1.66) < 0.14) glass.strike(u, v, r);
+        if (Math.abs(u) < 0.67 && v > 0.01 && v < 0.71 && Math.abs(z + 0.27 + (1.354 - h) * 1.66) < 0.14)
+          glass.strike(u, v, r);
       });
     },
     land,

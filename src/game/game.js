@@ -134,7 +134,7 @@ export class Game {
     k.works.reset();
     this.parts.clear(seed);
     k.fx.p.length = 0;
-    k.flood.rain = SOAK; // к началу заезда лужи уже есть, но неполные
+    k.flood.rain = k.lotFlood.rain = SOAK; // к началу заезда лужи уже есть, но неполные
     this.fit.reset(seed + (this.runs = (this.runs || 0) + 1));
     this.impact.reset();
     this.head.reset();
@@ -429,7 +429,7 @@ export class Game {
       }
     }
     this.rain = clamp(T.rainAt(c.s), 0.1 * T.val('WET', c.s), 2);
-    this.kit.flood.rain += this.rain * RAIN * dt;
+    this.kit.lotFlood.rain = this.kit.flood.rain += this.rain * RAIN * dt;
     const kw = sat((c.vS - 9) / 30) * dry,
       w = c.wheels;
     c.wet = Math.max(w[0].wet, w[1].wet) * kw;

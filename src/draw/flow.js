@@ -1,4 +1,4 @@
-// Живая вода на дороге. Настоящий расчёт мелкой воды на видеокарте: у каждой клетки в восемь сантиметров своя глубина и
+// Живая вода на дороге. Настоящий расчёт мелкой воды на видеокарте: у каждой клетки в ладонь шириной своя глубина и
 // свой расход, вода течёт под уклон, наполняет ямы и колеи, расходится волной от колеса и возвращается обратно. Дождь
 // доливает её каплями. Второй расчёт, клетка в сантиметр, ведёт круги от капель у самой машины.
 import * as THREE from 'three';
@@ -7,7 +7,6 @@ import { HEAD, QUAD, rt } from './post/pass.js';
 
 const NX = 256,
   NS = 512,
-  CELL = 0.08,
   RIP = 512, // клеток в окне кругов
   FINE = 0.01, // и их размер, м
   WHEELS = 28;
@@ -16,6 +15,7 @@ export const RING = RIP * FINE;
 
 const COMMON = /* glsl */ `
 uniform sampler2D tBed,tFlow;
+uniform float uCell; // клетка, м
 const ivec2 N=ivec2(${NX},${NS});
 ivec2 at(ivec2 p){ return ivec2(p.x,p.y&${NS - 1}); }
 float bed(ivec2 p){ return texelFetch(tBed,at(p),0).r; }
@@ -25,12 +25,12 @@ vec4 cell(ivec2 p){ return texelFetch(tFlow,at(p),0); }
 const bedFS = /* glsl */ `
 uniform sampler2D tTops;
 uniform vec4 uEdge; // край асфальта слева и справа; уклон к обочине; середина горба (1e3 — наклон в одну сторону)
-uniform float uX0;
+uniform float uX0,uCell;
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy)*4;
   float h=0.;
   for(int j=0;j<4;j++)for(int i=0;i<4;i++)h+=texelFetch(tTops,p+ivec2(i,j),0).r;
-  float x=uX0+(gl_FragCoord.x)*${CELL};
+  float x=uX0+(gl_FragCoord.x)*uCell;
   h=h/16.+uEdge.z*(uEdge.w>500.?x:abs(x-uEdge.w));
   if(x<uEdge.x||x>uEdge.y)h=-.4; // за асфальтом вода уходит в землю
   o=vec4(h,0.,0.,1.);
@@ -57,7 +57,7 @@ uniform int uWn;
 float face(float q,float h0,float z0,float h1,float z1,float slope){
   float d=max(h0,h1)-max(z0,z1);
   if(d<2e-5)return 0.;
-  q+=9.81*d*uDt*((h0-h1)/${CELL}+slope);
+  q+=9.81*d*uDt*((h0-h1)/uCell+slope);
   return q/(1.+9.81*uDt*1.7e-4*abs(q)/pow(d,2.3333));
 }
 void main(){
@@ -75,7 +75,7 @@ void main(){
     q.y=face(c.b,h,z,z1+d1,z1,-uTilt);
   }
   // колесо раздвигает воду: скорость воды у него — вбок от следа и вслед за шиной
-  vec2 w=vec2((float(p.x)+.5)*${CELL},(float(row)+.5)*${CELL});
+  vec2 w=vec2((float(p.x)+.5)*uCell,(float(row)+.5)*uCell);
   float foam=c.a*exp(-uDt*2.2);
   for(int i=0;i<${WHEELS};i++){
     if(i>=uWn)break;
@@ -103,7 +103,7 @@ uniform int uWn;
 // какую долю запрошенного клетка может отдать
 float gives(ivec2 p,vec4 c){
   float o=max(c.g,0.)+max(c.b,0.)+max(-cell(p-ivec2(1,0)).g,0.)*step(1.,float(p.x))+max(-cell(p-ivec2(0,1)).b,0.);
-  return min(1.,c.r*${CELL}/max(o*uDt,1e-9));
+  return min(1.,c.r*uCell/max(o*uDt,1e-9));
 }
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);
@@ -115,9 +115,9 @@ void main(){
   float k=gives(p,c);
   float qr=c.g*(c.g>0.?k:gives(p+ivec2(1,0),r)),qt=c.b*(c.b>0.?k:gives(p+ivec2(0,1),t)),
     ql=l.g*(l.g>0.?gives(p-ivec2(1,0),l):k),qb=b.b*(b.b>0.?gives(p-ivec2(0,1),b):k);
-  float d=c.r+uDt/${CELL}*(ql-qr+qb-qt)+uRain*uDt;
+  float d=c.r+uDt/uCell*(ql-qr+qb-qt)+uRain*uDt;
   // под самой шиной вода уходит в канавки протектора и вверх, брызгами
-  vec2 w=vec2((float(p.x)+.5)*${CELL},(float(row)+.5)*${CELL});
+  vec2 w=vec2((float(p.x)+.5)*uCell,(float(row)+.5)*uCell);
   for(int i=0;i<${WHEELS};i++){
     if(i>=uWn)break;
     vec4 a=uWa[i],e=uWb[i];
@@ -142,7 +142,7 @@ void main(){
     float d=cell(e).r;
     L[i]=d>2e-4?bed(e)+d:bed(p)+c.r; // суша уклона воды не даёт
   }
-  o=vec4(c.r,vec2(L[1]-L[0],L[3]-L[2])/${(2 * CELL).toFixed(2)},c.a);
+  o=vec4(c.r,vec2(L[1]-L[0],L[3]-L[2])/(2.*uCell),c.a);
 }`;
 /** Круги от капель: волновое уравнение. r — высота, g — скорость, ba — уклон */
 const ringFS = /* glsl */ `
@@ -210,9 +210,10 @@ class Dots {
 }
 
 export class Flow {
-  /** @param tarmac полотно (road/canvas.js): вода живёт на его ближнем листе */
-  constructor(r, shared, tarmac, x0) {
-    Object.assign(this, { r, shared, tarmac, x0 });
+  /** @param tarmac полотно (road/canvas.js): вода живёт на его ближнем листе; u — куда отдать картинки: tWater и tRing */
+  constructor(r, tarmac, u) {
+    const q = tarmac.sheets[0];
+    Object.assign(this, { r, shared: u, tarmac, x0: q.x0, cell: q.dx * 4 });
     const near = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter },
       wrap = { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.RepeatWrapping };
     this.bed = rt(NX, NS, { ...near, ...wrap, format: THREE.RedFormat });
@@ -221,9 +222,15 @@ export class Flow {
     this.look = rt(NX, NS, wrap);
     this.ring = [0, 1].map(() => rt(RIP, RIP, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping }));
     const wheels = { uWa: F(V4(WHEELS)), uWb: F(V4(WHEELS)), uWn: F(0) },
-      base = { tBed: F(this.bed.texture), tFlow: F(null), uDt: F(1 / 60), uRow: F(new THREE.Vector2()) };
+      base = {
+        tBed: F(this.bed.texture),
+        tFlow: F(null),
+        uDt: F(1 / 60),
+        uRow: F(new THREE.Vector2()),
+        uCell: F(this.cell),
+      };
     this.u = { ...base, ...wheels, uTilt: F(0), uRain: F(0) };
-    this.mBed = full(bedFS, { tTops: F(null), uEdge: F(new THREE.Vector4()), uX0: F(x0) });
+    this.mBed = full(bedFS, { tTops: F(null), uEdge: F(new THREE.Vector4()), uX0: F(q.x0), uCell: F(this.cell) });
     this.mBorn = full(bornFS, { tSkin: F(tarmac.skin.texture), uDeep: F(0.032) });
     this.mPush = full(pushFS, this.u);
     this.mFill = full(fillFS, this.u);
@@ -238,8 +245,8 @@ export class Flow {
     this.hits = new Dots(900, 5, '-vK*g,0.,0.,0.', RIP, RIP); // удар капли
     this.was = new WeakMap(); // где колёса машины были в прошлом кадре
     this.on = true;
-    shared.tWater.value = this.look.texture;
-    shared.tRing.value = this.ring[0].texture;
+    u.tWater.value = this.look.texture;
+    u.tRing.value = this.ring[0].texture;
   }
   pass(m, t) {
     this.quad.material = m;
@@ -273,7 +280,7 @@ export class Flow {
     at.forEach(([x, s, load], i) => {
       const n = u.uWn.value,
         [px, ps] = p[i];
-      if (n >= WHEELS || Math.abs(s - ps) > 3 || s < s0 || s > s0 + NS * CELL) return;
+      if (n >= WHEELS || Math.abs(s - ps) > 3 || s < s0 || s > s0 + NS * this.cell) return;
       u.uWa.value[n].set(px - this.x0, ps - s0, x - this.x0, s - s0);
       u.uWb.value[n].set(vx, vs, half, load);
       u.uWn.value = n + 1;
@@ -281,12 +288,13 @@ export class Flow {
   }
   /** Начать кадр: s0 — первый метр окна */
   begin(s0) {
-    this.s0 = Math.round(s0 / CELL) * CELL;
+    this.s0 = Math.round(s0 / this.cell) * this.cell;
     this.u.uWn.value = 0;
   }
   /** Вода упала на дорогу: x, s — где, m — сколько метров глубины добавится клетке */
   drop(x, s, m) {
-    if (s > this.s0 && s < this.s0 + NS * CELL) this.back.add((x - this.x0) / CELL, (((s / CELL) % NS) + NS) % NS, m);
+    if (s > this.s0 && s < this.s0 + NS * this.cell)
+      this.back.add((x - this.x0) / this.cell, (((s / this.cell) % NS) + NS) % NS, m);
   }
   /** Капля ударила в воду */
   hit(x, s, m) {
@@ -313,7 +321,7 @@ export class Flow {
       u.uDt.value = Math.min(dt, 0.05) / n;
       u.uTilt.value = tilt;
       u.uRain.value = RAIN * rain;
-      u.uRow.value.set(((Math.round(this.s0 / CELL) % NS) + NS) % NS, NS);
+      u.uRow.value.set(((Math.round(this.s0 / this.cell) % NS) + NS) % NS, NS);
       if (this.back.flush()) {
         r.setRenderTarget(this.s[0]);
         r.render(this.back.scene, this.cam);

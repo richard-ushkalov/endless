@@ -25,6 +25,7 @@ export class World {
   constructor(scene, shared, tex, lite = false) {
     this.scene = scene;
     this.pools = [];
+    this.lotTop = tex.lot; // полотно стартовой площадки: своё, отдельное от дороги
     this.casters = new THREE.Scene(); // кто загораживает свет фар
     this.doubles = [];
     this.forms = {}; // из чего собрана мелочь: сбитая летит отдельным предметом
@@ -174,7 +175,7 @@ export class World {
       g,
       new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
-        uniforms: { ...sh, ...this.road, uYard: F(new THREE.Vector4()) },
+        uniforms: { ...sh, ...this.road, ...this.lotTop, uYard: F(new THREE.Vector4()) },
         vertexShader: roadVS,
         fragmentShader: roadFS,
         defines: { YARD: 1, ...Q.defs },

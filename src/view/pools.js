@@ -2,19 +2,23 @@
 import { GRADE } from '../sim/flood.js';
 import { Q } from '../draw/quality.js';
 import { RING } from '../draw/flow.js';
+import { beyond, lotNear } from '../road/lot.js';
 
 const mod = (a, b) => ((a % b) + b) % b;
 
 export function pools(G, ds, all, rain) {
   const k = G.kit,
-    F = k.flow,
     T = k.track,
     c = G.car,
     sc = c.s,
+    lot = lotNear(sc) && beyond(c.x),
+    top = lot ? k.lot : k.tarmac,
+    F = (k.flow = top.flow),
     on = Q.flow && T.val('WET', sc) > 0.02;
-  k.shared.uPool.value.set(on ? 1 : 0, mod(sc / RING, 1));
+  k.shared.uPool.value.set(on && !lot ? 1 : 0, mod(sc / RING, 1));
+  k.lot.pool.value.set(on && lot ? 1 : 0, mod(sc / RING, 1));
   if (!on) return;
-  F.begin(k.tarmac.from);
+  F.begin(top.from);
   if (!c.wreck || c.v.lengthSq() > 1)
     F.wheels(
       c,

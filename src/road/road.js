@@ -4,6 +4,7 @@ import { BLOCK, LAMP_P } from './plan.js';
 import { PAGE, Path, ROWS } from './path.js';
 import { FORK } from './fork.js';
 import { LOT, lotNear, paved, rim } from './lot.js';
+import { YardWear } from './yard.js';
 import { litter, posts } from './city.js';
 import { decor } from './decor.js';
 import { rainAt, windAt } from './weather.js';
@@ -12,6 +13,9 @@ const WORK_P = 3800; // раз в столько метров попадаетс
 /** Заправка: раз в столько метров, если есть место; откуда начинаются, на сколько может сдвинуться; бетон вокруг колонок */
 const GAS = { step: 4700, from: 1250, play: 3900 };
 export const APRON = { x0: 14.2, x1: 47, half: 28 };
+
+/** Износ стартовой площадки: он у всех трасс один */
+export const YARD = new YardWear();
 
 export class Road extends Path {
   start(seed, only, way) {
@@ -238,6 +242,10 @@ export class Road extends Path {
     if (lotNear(s, 4)) return paved(x, s);
     const g = x > APRON.x0 && this.nearGas(s, APRON.half);
     return !!g && x < APRON.x1;
+  }
+  /** На сколько износ площадки поднимает или опускает асфальт в точке, м */
+  swell(x, s) {
+    return lotNear(s) && x > LOT.left && paved(x, s) ? YARD.height(x, s) : 0;
   }
   /** Где справа нет фонарей шоссе: выезд со стартовой площадки или мост. { s0, s1 } рядом с метром s или null */
   unlit(s) {
