@@ -29,6 +29,7 @@ import { Beads } from './draw/beads.js';
 import { Marks } from './draw/marks.js';
 import { Shafts } from './draw/shafts.js';
 import { Shade } from './draw/shade.js';
+import { paintRoad } from './road/marking.js';
 import { Canvas, LOT_SHEETS } from './road/canvas.js';
 import { YARD } from './road/road.js';
 import { paintYard } from './road/yard.js';
@@ -160,7 +161,7 @@ export async function makeKit(canvas, seed, level) {
   };
   const surface = new Surface(track),
     flood = new Flood(surface),
-    tarmac = new Canvas(renderer, shared, flood),
+    tarmac = new Canvas(renderer, shared, flood, { art: paintRoad(track) }),
     // стартовая площадка: то же самое со своим износом, краской и водой
     left = LOT_SHEETS[0].x0,
     lotFlood = new Flood(surface, YARD, left, Math.round((LOT_SHEETS[0].dx * 1024) / STEP)),

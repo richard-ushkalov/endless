@@ -164,10 +164,10 @@ export class YardWear {
 /** Краска площадки. Красили её не раз: старый слой чуть в стороне, новый поверх, оба вытерты */
 export function paintYard(ink, a, b) {
   const near = (s, r) => s + r > a && s - r < b,
-    old = { color: WHITE, thick: 0.0012, wear: 0.72, id: 0.31 },
-    white = { color: WHITE, thick: 0.0016, wear: 0.34, id: 0.77 },
-    yellow = { color: YELLOW, thick: 0.0015, wear: 0.42, id: 0.52 },
-    blue = { color: BLUE, thick: 0.0012, wear: 0.4, id: 0.13 };
+    old = { color: WHITE, thick: 0.0012, wear: 0.8, id: 0.31 },
+    white = { color: WHITE, thick: 0.0016, wear: 0.28, id: 0.77 },
+    yellow = { color: YELLOW, thick: 0.0015, wear: 0.46, id: 0.52 },
+    blue = { color: BLUE, thick: 0.0012, wear: 0.42, id: 0.13 };
   for (const [n, layer] of [old, white].entries())
     for (const r of ROWS) {
       const dx = n ? 0 : 0.09,

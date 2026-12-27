@@ -141,13 +141,16 @@ const Top BARE=Top(0.,0.,1.,0.,vec4(0.),vec2(0.),0.,0.,1.,vec3(0.));
 float worn(float r,float g,float trk,float as){
   return smoothstep(aH*.86-.13-as,aH*.86+.13+as,.99-.62*smoothstep(.34,.72,r*.45+g*.55)-.22*trk);
 }
+vec3 bead=vec3(1.,.97,.88); // каким светом краска возвращает фары: стеклошарики сидят в ней самой
 // краска, нарисованная кистью
 void inked(Top t,float grit,float keep,float as,inout vec3 alb,inout float mark){
   if(t.paint.a<.02)return;
   float e=mix(.10,.5,sat(as*4.+t.far*.3)),k=smoothstep(.5-e,.5+e,t.paint.a+(grit-.5)*.10)*keep;
   vec3 c=t.paint.rgb/t.paint.a;
   alb=mix(alb,c,k*.92);
-  mark=max(mark*(1.-k),k*smoothstep(.1,.3,c.g)); // стеклошарики есть только в светлой краске
+  float glass=k*smoothstep(.1,.3,c.r); // шариков нет в чёрной замазке и в земле
+  bead=mix(bead,c/max(c.r,.05),glass);
+  mark=max(mark*(1.-k),glass);
 }
 // Поля трещин и битума режем порогом вместе с зерном: край выходит рваным и резким, хотя клетка карты — два сантиметра.
 // Вернёт x — трещина, y — битум
@@ -243,8 +246,10 @@ void main(){
   float near=exp(-dist*.05);
   // вид покрытия меняется по рваной границе
   int kd=opp?0:int(rdi(D+(nB.g-.5)*14.+(nA.r-.5)*5.,8).x+.5);
-  float ragged=kd==0?.4:kd==2?0.:.9;
-  float road=smoothstep(a1+aa,a1-aa,u+ragged*(nA.g-.5))*smoothstep(a0-aa,a0+aa,u+ragged*(nA.r-.5));
+  float ragged=kd==0?.4:kd==2?0.:.9,crumb=kd==1?.26*(nD.g-.5)+.10*(nC.r-.5):0.;
+  float inL=u-a0+ragged*(nA.r-.5)+crumb,inR=a1-u-ragged*(nA.g-.5)+crumb,rim=min(inL,inR); // метров от обломанного края внутрь
+  float road=smoothstep(-aa,aa,rim);
+  if(kd==1)G.x+=(inL<inR?.55:-.55)*exp(-sq((rim-.012)/.022))*smoothstep(.05,.012,aa); // излом: асфальт толще земли на ладонь
   vec3 alb;
   float wet=vF.w*(1.-tun);
   float pud=0.,rough=.9;
@@ -281,10 +286,6 @@ void main(){
     float h=hash2(vec2(cell,lane+31.));
     if(h<.13&&u>e0&&u<e1)a*=.70;
     else if(h>.93)a*=1.20;
-    if(kd==0){
-      float rs=smoothstep(.17+aa,.17-aa,min(abs(u-e0+.26),abs(u-e1-.26)))*smoothstep(.16,.05,as);
-      a*=1.-.62*rs*smoothstep(-.1,.5,cos(s*20.944));
-    } // шумовая полоса
     a*=1.-.10*trk;
     float seam=smoothstep(.035+aa,.0,abs(abs(xl)-lw*.45+.10*(nC.g-.5)))*.5*step(.35,nB.b+.3);
     a*=1.-seam;
@@ -296,7 +297,10 @@ void main(){
       alb=mix(alb,vec3(.036,.044,.018)*(.5+nA.r),ed*.75);
       if(vF.x>.01){
         // листья на асфальте: у края сбились валиком, посередине редкие, из колеи их выдувает
-        float e=max(min(u-a0,a1-u),0.);
+        float e=max(rim,0.);
+        // местами листву намело языками до самой краевой линии и дальше
+        float side_=inL<inR?.21:.73;
+        e=max(e-1.15*smoothstep(.50,.74,textureLod(tNoise,vec2(side_,s/23.),0.).g+.22*(nA.r-.5)),0.);
         float need=vF.x*(1.15*exp(-e/.30)+.34*exp(-e/1.2)+.10+.42*smoothstep(.52,.80,nB.g+.25*(nA.r-.5)))*(1.-.75*trk);
         vec4 F=leaves(q,sat(need),0.,lfN);
         lfA=F.a;
@@ -312,55 +316,37 @@ void main(){
     }
     wear=worn(nC.r,nA.g,trk,as);
     inked(t,nD.r,wear,as,alb,mark);
-    // разметка; на перекрёстке её нет
-    float jn=uJoin.y<.5?1.:smoothstep(4.9,5.2,abs(D-uJoin.x));
-    float ln_=0.,w=kd==0?.085:.065,per=kd==2?8.:16.;
-    float dash=smoothstep(.165+as/per,.165-as/per,abs(fract(s/per)-.5));
-    dash=mix(dash,.33,sat(as/(per*.55)));
-    float bk=floor(u/lw+.5),bu=bk*lw,db=abs(u-bu);
-    if(bu>e0+.4&&bu<e1-.4){
-      float solid=0.;
-      if(!opp){
-        ivec2 mk=ivec2(rdi(D,7).zw+.5);
-        int i=int(bk);
-        solid=float(((mk.y>>(i-1))&1)!=((mk.y>>i)&1));
+    // Вблизи всю разметку кладёт кисть (road/marking.js). Дальше листа линия тоньше пикселя, и хватает формулы
+#ifdef PLAIN
+    const bool off_=false;
+#else
+    bool off_=D>-uSheetOn.z&&D<uSheetOn.w;
+#endif
+    if(!off_){
+      float w=kd==0?.085:.065,per=kd==2?8.:16.,ln_=0.;
+      float dash=mix(smoothstep(.165+as/per,.165-as/per,abs(fract(s/per)-.5)),.33,sat(as/(per*.55)));
+      float bk=floor(u/lw+.5),bu=bk*lw,db=abs(u-bu),thin=min(1.,.17/(aa*1.2)+.15);
+      if(bu>e0+.4&&bu<e1-.4){
+        float solid=0.;
+        if(!opp){
+          ivec2 mk=ivec2(rdi(D,7).zw+.5);
+          int i=int(bk);
+          solid=float(((mk.y>>(i-1))&1)!=((mk.y>>i)&1));
+        }
+        if(solid>.5)alb=mix(alb,vec3(.40,.20,.035),smoothstep(.055+aa,.055-aa,abs(db-.105))*wear*thin*.9);
+        else ln_=smoothstep(w+aa,w-aa,db)*dash;
       }
-      if(solid>.5){
-        ln_=smoothstep(.055+aa,.055-aa,abs(db-.105));
-        alb=mix(alb,vec3(.40,.20,.035),ln_*jn*wear*.9);
-        G.x-=sign(u-bu)*sign(db-.105)*smoothstep(.014,.0,abs(abs(db-.105)-.055))*.12*step(aa,.02);
-        ln_=0.;
-      } else {
-        ln_=smoothstep(w+aa,w-aa,db)*(kd==2&&abs(cz)<34.?1.:dash);
-        G.x-=sign(u-bu)*smoothstep(.014,.0,abs(db-w))*.12*step(aa,.02)*dash; // у краски есть толщина: её край ловит свет
-      }
+      if(kd!=2)ln_=max(ln_,smoothstep(w*1.3+aa,w*1.3-aa,min(abs(u-e0),abs(u-e1))));
+      ln_*=thin;
+#ifdef PLAIN
+      // перекрёсток: на нём линий нет, а на боковой дороге в своём ряду стоп-линия с обеих сторон
+      float o=D-uJoin.x;
+      if(uJoin.y>.5)ln_*=smoothstep(4.9,5.2,abs(o));
+      if(uJoin.y>1.5)ln_=max(ln_,smoothstep(.2+as,.2-as,abs(abs(o)-6.2))*step(sign(o)*p.x,0.)*step(e0,u)*step(u,e1));
+#endif
+      alb=mix(alb,vec3(.46,.45,.41),ln_*wear*.92);
+      mark=max(mark*(1.-ln_),ln_*wear);
     }
-    if(kd!=2)ln_=max(ln_,smoothstep(w*1.3+aa,w*1.3-aa,min(abs(u-e0),abs(u-e1))));
-    if(uFork.y>.5&&!opp){
-      // остров развилки: клин из полос углом навстречу, по краям сплошные; дальше линии идут вдоль стен
-      float gd=D-uFork.x,gx=abs(p.x-9.+uFork.z),h=1.8*sat((gd+100.)/55.);
-      if(gd>-100.&&gd<(uFork.z>0.?0.:300.)&&gx<2.6){
-        float z=smoothstep(.17+as*.35,.17-as*.35,abs(fract((s-gx*1.1)/3.)-.5));
-        z=mix(z,.34,sat(as*.5))*smoothstep(h-.25+aa,h-.25-aa,gx)*step(gd,0.);
-        ln_=max(ln_,max(z,smoothstep(w*1.3+aa,w*1.3-aa,abs(gx-h))));
-      }
-    }
-    ln_*=min(1.,.17/(aa*1.2)+.15)*jn;
-    if(uJoin.y>1.5){
-      // боковая: стоп-линия в своём ряду с обеих сторон
-      float o=D-uJoin.x,sd=sign(o);
-      ln_=max(ln_,smoothstep(.2+as,.2-as,abs(abs(o)-6.2))*step(sd*(p.x),0.)*step(e0,u)*step(u,e1));
-    }
-    if(kd==2&&abs(cz)<20.){
-      // перекрёсток: ни рядов, ни швов; зебра и стоп-линия
-      float ac=abs(cz);
-      ln_*=step(13.4,ac);
-      float in_=step(a0+.15,u)*step(u,a1-.15);
-      ln_=max(ln_,smoothstep(1.7+as,1.7-as,abs(ac-9.6))*smoothstep(.25+aa,.25-aa,abs(fract(u/1.0)-.5))*in_);
-      ln_=max(ln_,smoothstep(.22+as,.22-as,abs(cz+13.1))*in_);
-    }
-    alb=mix(alb,vec3(.46,.45,.41),ln_*wear*.92);
-    mark=max(mark*(1.-ln_),ln_*wear);
     alb*=mix(1.,.56,wet*(1.-mark*.5));
     if(kd==2&&u>e0&&u<e1){
       // люки; из некоторых идёт пар, их места повторяет vents() в road/city.js
@@ -499,7 +485,7 @@ void main(){
         +b.y);
     }
   }
-  for(int j=0;j<m;j++)E+=LE[j]*sh[j];
+  for(int j=0;j<m;j++)E+=LE[j]*sh[j]*clamp(1.+(G.y*LP4[j].z-G.x*LP4[j].x)*(1.-pud)/LP4[j].y,0.,2.); // бок линии и край ямы ловят свет фонаря
   {
     float df=max(p.z+uTun.x,-uTun.y-p.z);
     if(df>0.&&df<60.)E+=vec3(.62,.44,.235)*.62*(1.-df/sqrt(df*df+33.))*smoothstep(13.,6.,abs(u-8.2))*(1.-tun);
@@ -535,12 +521,13 @@ void main(){
       vec3 l=normalize((uHead[i].xyz-vW)*ax);
       float up=l.y/max(length(l.xz),.02),sh=mix(1.,smoothstep(-.035,.035,up-t.hor*max(l.z,0.)),1.-pud);
       hb+=HEAD*e;
-      hd+=HEAD*e*mix(max(l.y,0.)+.13,max(dot(nm,l),0.)*.95+.035,fine*.85+.15*(1.-pud))*sh*(1.-.35*wet);
+      hd+=HEAD*e*mix(max(l.y,0.)+mix(.30,.13,wet), // сухой камень возвращает косой свет назад, мокрый уводит вперёд
+        max(dot(nm,l),0.)*.95+.035,fine*.85+.15*(1.-pud))*sh*(1.-.35*wet);
     }
   }
   E+=hd+shotE(p,vec3(0.,1.,0.))*ao;
   vec3 c=alb*E/PI+sheen*road*mix(ao,1.,.3);
-  c+=vec3(1.,.96,.86)*mark*hb*.055*mix(1.,.45,wet); // стеклошарики разметки
+  c+=bead*mark*hb*mix(.15,.05,wet); // стеклошарики: 150 мкд/м²·лк на сухой разметке, 50 под водой, как в EN 1436
   if(uSpotN>0){
     Lit q;
     q.d=vec3(0.);

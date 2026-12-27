@@ -41,7 +41,7 @@ export function heads(G, all) {
       z: a.z,
       fx: -e[8] / lie,
       fz: -e[10] / lie,
-      tilt: -e[9] / lie - 0.004,
+      tilt: -e[9] / lie,
       rx,
       rz,
       dx: dx / flat,

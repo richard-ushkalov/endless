@@ -16,7 +16,8 @@ in vec4 iA; // место: x и метры от начала листа; пол�
 in vec4 iB; // поворот, что рисуем, номер, сила
 in vec4 iC; // цвет краски и её износ; у заплатки: тон, край в битуме
 uniform vec4 uBox; // левый край и ширина листа, его длина, шаг пикселя
-out vec2 vU;
+uniform float uFrom; // на каком метре дороги начинается лист
+out vec2 vU,vW;
 flat out vec4 vA,vB,vC;
 void main(){
   float c=cos(iB.x),n=sin(iB.x),k=iB.y<.5?2.3:iB.y<1.5?1.4:1.,pad=iB.y<1.5?0.:max(.12,uBox.w*3.);
@@ -25,13 +26,14 @@ void main(){
   vB=iB;
   vC=iC;
   vec2 w=vec2(vU.x*c-vU.y*n,vU.x*n+vU.y*c)+iA.xy;
+  vW=w+vec2(0.,uFrom);
   gl_Position=vec4((w.x-uBox.x)/uBox.y*2.-1.,w.y/uBox.z*2.-1.,0.,1.);
 }`;
 const FS = /* glsl */ `
 precision highp float;
 precision highp int;
 layout(location=0) out vec4 o;
-in vec2 vU;
+in vec2 vU,vW;
 flat in vec4 vA,vB,vC;
 uniform vec4 uBox;
 uniform int uPass;
@@ -84,7 +86,12 @@ void main(){
     float r=length(u)/ragged(atan(u.y,u.x),vB.z);
     pit=smoothstep(1.,.62,r);
     d=(r-1.)*min(R.x,R.y);
+    ink=sat(.5-d/ramp);
   }
+  // износ — какая доля краски осыпалась. Выедает её пятнами; узор стоит на дороге, а не едет с мазком, поэтому линия
+  // из кусков стёрта без швов. Порог берём по распределению самого узора: середина .494, разброс .105
+  float w=clamp(vC.a,.003,.997),chip=texture(tNoise,vW*.5+vB.z*7.).r*.55+texture(tNoise,vW*2.25+vB.z*3.).r*.45,
+    lim=.494+.058*log((1.-w)/w),left=1.-smoothstep(lim-.05,lim+.05,chip);
   if(uPass==${PASS.TOPS}){
     float h=0.;
     if(k==${INK.DIP})h=vB.w*exp(-dot(u,u));
@@ -98,7 +105,7 @@ void main(){
     else if(k==${INK.NET}){
       float e=net(vU,vB.w,vB.z),m=smoothstep(1.,.55,length(u)+.35*(texture(tNoise,vU*.6+vB.z).r-.5));
       h=-m*(.0016+.0035*exp(-e*e/.0004));
-    } else h=vB.w*sat(.5-d/max(.012,px)); // краска: толщина слоя
+    } else h=vB.w*sat(.5-d/max(.012,px))*left; // краска: толщина слоя
     o.r=h;
   } else if(uPass==${PASS.MARKS}){
     // поле: единица внутри, к нулю за ramp. Узкая трещина слабее широкой
@@ -125,13 +132,12 @@ void main(){
     if(k==${INK.PATCH}&&vC.y>.5)o.g=sat(1.-max(abs(d+.01)-.028,0.)/ramp);
     else if(k==${INK.PIT})o.r=.72*sat(1.-abs(d)/ramp); // край ямы надломлен
   } else if(uPass==${PASS.PAINT}){
-    // слой краски поверх прежнего. Износ выедает его пятнами, и под ним виден старый слой
-    float w=vC.a,chip=texture(tNoise,vU*.55+vB.z*7.).r*.55+texture(tNoise,vU*2.3+vB.z*3.).r*.45;
-    float a=ink*(1.-smoothstep(1.05-w*1.05,1.35-w*1.05,chip+.28));
+    // слой краски поверх прежнего: где он стёрт, виден старый
+    float a=ink*left;
     o=vec4(vC.rgb*a,a);
   } else{
-    // яма и заплатка краску не щадят
-    float in_=k==${INK.PIT}?smoothstep(.02,-.02,d):sat(.5-d/max(.02,px));
+    // яма и заплатка краску не щадят, а пологая просадка её только гнёт
+    float in_=k==${INK.PIT}?smoothstep(.02,-.02,d):k==${INK.PATCH}?sat(.5-d/max(.02,px)):0.;
     o=vec4(.5*(1.-in_));
   }
 }`;
@@ -173,7 +179,7 @@ export class Strokes {
       ds = s1 - s0;
     return this.put(kind, (x0 + x1) / 2, (s0 + s1) / 2, Math.hypot(dx, ds) / 2, w, Math.atan2(ds, dx), id, amp, c);
   }
-  /** Ломаная краской: pts — точки [x, s], w — ширина, m; ink — { color, thick, wear } */
+  /** Ломаная краской: pts — точки [x, s], w — ширина, m; ink — { color, thick, wear }: толщина слоя в метрах, износ — доля осыпавшейся краски */
   line(pts, w, ink) {
     for (let i = 1; i < pts.length; i++)
       this.seg(INK.LINE, ...pts[i - 1], ...pts[i], w / 2, ink.id ?? 0.3, ink.thick, [...ink.color, ink.wear]);
@@ -199,7 +205,12 @@ export class Brush {
     this.r = r;
     this.cam = new THREE.Camera();
     this.scene = new THREE.Scene();
-    this.u = { uBox: { value: new THREE.Vector4() }, tNoise: { value: tNoise }, tGlyph: { value: tGlyph ?? tNoise } };
+    this.u = {
+      uBox: { value: new THREE.Vector4() },
+      uFrom: { value: 0 },
+      tNoise: { value: tNoise },
+      tGlyph: { value: tGlyph ?? tNoise },
+    };
     this.mats = BLEND.map(
       ([eq, a, b], i) =>
         new THREE.ShaderMaterial({
@@ -237,8 +248,8 @@ export class Brush {
       this.scene.add(this.mesh);
     }
   }
-  /** Загрузить мазки: после этого их можно печатать в несколько проходов */
-  load(list, box) {
+  /** Загрузить мазки: после этого их можно печатать в несколько проходов. from — на каком метре дороги начинается лист */
+  load(list, box, from = 0) {
     if (list.n > this.cap) this.size(Math.ceil(list.n * 1.5));
     this.buf.array.set(list.a.subarray(0, list.n * 12));
     this.buf.clearUpdateRanges();
@@ -246,6 +257,7 @@ export class Brush {
     this.buf.needsUpdate = true;
     this.mesh.geometry.instanceCount = list.n;
     this.u.uBox.value.set(...box);
+    this.u.uFrom.value = ((from % 8) + 8) % 8; // оба узора износа повторяются на восьми метрах
     this.n = list.n;
   }
   /** Цель рендера уже выбрана, в ней стоит нужное окно */

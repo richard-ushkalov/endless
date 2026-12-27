@@ -17,7 +17,7 @@ const ROWS = 2048,
 /** Листы: шаг пикселя поперёк и вдоль, левый край; сколько метров листа впереди машины */
 export const SHEETS = [
     { dx: 0.02, ds: 0.02, x0: -9.6, ahead: 30.5 },
-    { dx: 0.04, ds: 0.08, x0: -30.08, ahead: 142 },
+    { dx: 0.048, ds: 0.08, x0: -30.08, ahead: 142 },
   ],
   /** То же для стартовой площадки: она шире дороги, и ездят по ней медленно */
   LOT_SHEETS = [
@@ -64,7 +64,8 @@ void main(){
     }
     o=vec4(z,0.,0.,1.);
   } else{
-    float d=texture(tPond,vec2(vQ.x*uPond.x+uPond.y,vQ.y*uPond.z+uPond.w)).r;
+    vec2 w=vec2(vQ.x*uPond.x+uPond.y,vQ.y*uPond.z+uPond.w);
+    float d=texture(tPond,w).r*step(abs(w.x-.5),.5);
     o=vec4(0.,0.,.5,d);
   }
 }`;
@@ -90,7 +91,7 @@ void main(){
 export const TOP = /* glsl */ `
 uniform sampler2DArray tSkin,tPaint,tRelief;
 uniform vec4 uSheet[2]; // левый край, 1/ширина, 1/длина, доля листа, с которой стоит машина
-uniform vec2 uSheetOn; // докуда читать ближний лист: назад и вперёд от машины
+uniform vec4 uSheetOn; // докуда читать ближний лист и докуда дальний: назад и вперёд от машины
 uniform sampler2D tWater,tRing; // вода: глубина, уклон поверхности, пена; круги от капель: высота, скорость, уклон
 uniform vec2 uPool; // идёт ли расчёт воды; с какой доли окна кругов стоит машина
 struct Top{
@@ -107,7 +108,9 @@ struct Top{
 };
 Top top(float x,float D){
   vec2 q=vec2(x,D),dx=dFdx(q),dy=dFdy(q);
-  float k=smoothstep(uSheetOn.y-4.,uSheetOn.y,D)+smoothstep(-uSheetOn.x+2.,-uSheetOn.x,D);
+  // ближний лист уже дороги: за его краями тоже дальний
+  float k=min(smoothstep(uSheetOn.y-4.,uSheetOn.y,D)+smoothstep(-uSheetOn.x+2.,-uSheetOn.x,D)
+    +step(x,uSheet[0].x+.08)+step(uSheet[0].x+1./uSheet[0].y-.08,x),1.);
   vec4 a=vec4(0.),b=vec4(0.),c=vec4(0.),wt=vec4(0.);
   if(k<1.){
     vec2 m=uSheet[0].yz;
@@ -123,13 +126,14 @@ Top top(float x,float D){
       wt.gba*=1.-k;
     }
   }
-  if(k>0.){
+  if(k>0.&&D>-uSheetOn.z&&D<uSheetOn.w){
     vec2 m=uSheet[1].yz;
     vec3 u=vec3((x-uSheet[1].x)*m.x,D*m.y+uSheet[1].w,1.);
     a+=textureGrad(tSkin,u,dx*m,dy*m)*k;
     b+=textureGrad(tPaint,u,dx*m,dy*m)*k;
     c+=textureGrad(tRelief,u,dx*m,dy*m)*k;
   }
+  if(D<-uSheetOn.z||D>uSheetOn.w)return Top(0.,0.,1.,0.,vec4(0.),vec2(0.),0.,0.,1.,vec3(0.));
   return Top(a.r,a.g,a.b*2.,a.a*${WATER},b,(c.rg-.5)*.8,c.b*.25,c.a*${(HIGH - LOW).toFixed(3)}+(${LOW}),k,wt.gba);
 }
 `;
@@ -165,7 +169,7 @@ const array = (mips, o) => {
 export class Canvas {
   /**
    * @param flood расчёт луж: у него же берём износ и поперечник; sheets — два листа; art — что нарисовать краской поверх
-   * изъянов: art(мазки, метр от, метр до, лист)
+   * изъянов: art(мазки, метр от, метр до, лист, мазки поверх ям и заплаток)
    */
   constructor(r, shared, flood, { sheets = SHEETS, art, on = [9, 28] } = {}) {
     this.r = r;
@@ -179,6 +183,7 @@ export class Canvas {
     this.forms = new Strokes(128);
     this.lines = new Strokes(1024);
     this.inks = new Strokes(256);
+    this.dirt = new Strokes(64); // земля: её нанесло поверх всего
     this.skin = array(true);
     this.paint = array(true);
     this.relief = array(true);
@@ -224,7 +229,7 @@ export class Canvas {
       tPaint: { value: this.paint.texture },
       tRelief: { value: this.relief.texture },
       uSheet: { value: sheets.map(q => new THREE.Vector4(q.x0, 1 / (q.dx * COLS), 1 / (q.ds * ROWS), 0)) },
-      uSheetOn: { value: new THREE.Vector2(...on) },
+      uSheetOn: { value: new THREE.Vector4(...on, 0, 0) },
     };
     this.done = 0;
   }
@@ -246,6 +251,12 @@ export class Canvas {
       const q = this.sheets[1],
         len = PART * q.ds;
       this.flood.work(Math.floor((s + face * q.ahead) / len) + face, 5);
+    }
+    {
+      const q = this.sheets[1],
+        back = (ROWS - PART) * q.ds - q.ahead,
+        u = this.u.uSheetOn.value;
+      face > 0 ? ((u.z = back), (u.w = q.ahead)) : ((u.z = q.ahead), (u.w = back));
     }
     this.sheets.forEach((q, l) => {
       const len = ROWS * q.ds,
@@ -340,17 +351,17 @@ export class Canvas {
     into(this.paint, l);
     r.setClearColor(0, 0);
     r.clear(true, false, false);
-    B.load(this.lines, box);
+    B.load(this.lines, box, s0);
     into(this.tops[l]);
     B.print(PASS.TOPS);
     into(this.skin, l);
     B.print(PASS.MARKS);
-    B.load(this.inks, box);
+    B.load(this.inks, box, s0);
     into(this.tops[l]);
     B.print(PASS.TOPS);
     into(this.paint, l);
     B.print(PASS.PAINT);
-    B.load(this.forms, box);
+    B.load(this.forms, box, s0);
     into(this.tops[l]);
     B.print(PASS.TOPS);
     into(this.skin, l);
@@ -358,6 +369,12 @@ export class Canvas {
     B.print(PASS.SEAL);
     into(this.paint, l);
     B.print(PASS.STRIP);
+    if (this.dirt.n) {
+      B.load(this.dirt, box, s0);
+      B.print(PASS.PAINT);
+      into(this.tops[l]);
+      B.print(PASS.TOPS);
+    }
     // рельефу нужны соседние строки: заодно переделываем край куска, напечатанного раньше
     this.slope.uniforms.tTops.value = this.tops[l].texture;
     this.slope.uniforms.uGrid.value.set(q.dx, q.ds, row);
@@ -380,7 +397,8 @@ export class Canvas {
   }
   /** Собрать мазки, которые задевают кусок [a, b] */
   gather(a, b, l) {
-    const { forms, lines, inks, wear } = this;
+    const { forms, lines, inks, dirt, wear } = this;
+    dirt.clear();
     forms.clear();
     lines.clear();
     inks.clear();
@@ -391,6 +409,7 @@ export class Canvas {
         const r = f.rs * 2.4 + f.rx * 0.3;
         if (f.s + r < a || f.s - r > b) continue;
         forms.put(f.form, f.x, f.s - a, f.rx, f.rs, f.rot, f.id, f.amp, [f.tone ?? 1, f.seal ? 1 : 0, 0, 0]);
+        if (f.soil) dirt.put(f.form, f.x, f.s - a, f.rx, f.rs, f.rot, f.id, 0, [...f.soil, 0]);
       }
       for (const q of c.cracks) {
         if (Math.max(q.s0, q.s1) < a - 0.4 || Math.min(q.s0, q.s1) > b + 0.4) continue;
@@ -399,7 +418,7 @@ export class Canvas {
       for (const n of c.nets)
         if (n.s + n.rs > a && n.s - n.rs < b) lines.put(INK.NET, n.x, n.s - a, n.rx, n.rs, n.rot, n.id, n.size);
     }
-    this.art?.(inks, a, b, l);
+    this.art?.(inks, a, b, l, dirt);
   }
   /** Уменьшенные копии считаем один раз после всех кусков */
   finish() {

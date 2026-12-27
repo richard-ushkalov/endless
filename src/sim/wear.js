@@ -157,6 +157,39 @@ export class Wear {
         seal: h(8, 8) < 0.62, // край промазан битумом
       });
     }
+    // край лесной дороги ничем не укреплён: он обламывается кусками, и в выбоину набивается земля
+    if (old && !calm)
+      for (const o of [-1, 1]) {
+        const g = (a, b = 0) => h(30 + a, b + (o > 0 ? 32 : 0)),
+          n = Math.floor(0.6 + (1.5 + 3 * age) * g(0));
+        for (let i = 0; i < n; i++) {
+          const b = i * 6,
+            big = g(1, b) ** 1.6,
+            dark = 0.55 + 0.6 * g(1, b + 1);
+          out.forms.push({
+            form: FORM.PIT,
+            x: (o < 0 ? al : ar) - o * (0.02 + 0.3 * g(1, b + 2) * (0.4 + big)),
+            s: s0 + CELL * g(1, b + 3),
+            rx: 0.13 + 0.34 * big,
+            rs: 0.16 + 0.85 * big * (0.5 + g(1, b + 4)),
+            amp: -(0.016 + 0.022 * g(1, b + 5)),
+            rot: (g(2, b) - 0.5) * 0.5,
+            id: g(2, b + 1),
+            soil: [0.058 * dark, 0.046 * dark, 0.032 * dark],
+          });
+        }
+        // вдоль обломанного края асфальт идёт мелкими плитками
+        if (g(3) < 0.25 + 0.6 * age)
+          out.nets.push({
+            x: (o < 0 ? al : ar) - o * (0.18 + 0.25 * g(3, 1)),
+            s: s0 + CELL * g(3, 2),
+            rx: 0.2 + 0.26 * g(3, 3),
+            rs: 0.9 + 3.2 * g(3, 4),
+            rot: 0,
+            id: g(3, 5),
+            size: 0.07 + 0.06 * g(3, 6),
+          });
+      }
     this.split(out, k, h, age, { al, ar, el, er, lw, lanes, old });
     // сетка: асфальт в колее устал и пошёл мелкими плитками
     if (h(20) < 0.5 * age ** 1.4)
@@ -202,8 +235,9 @@ export class Wear {
     // стык рядов и край колеи: тянутся через много клеток, поэтому форму задаёт сам путь, а не клетка
     for (let i = 0; i <= lanes.length; i++) {
       const j = Math.floor((s0 + 23 * i) / 144),
-        q = hash(seed, 371 + i, j);
-      if (q > 0.16 + 0.62 * age) continue;
+        q = hash(seed, 371 + i, j),
+        rim = old && (!i || i === lanes.length); // у края старой дороги продольная трещина есть почти всегда
+      if (q > (rim ? 0.42 + 0.5 * age : 0.16 + 0.62 * age)) continue;
       const x = el + i * lw + (i && i < lanes.length ? 0.16 : i ? -0.34 : 0.34) * ((q * 37) % 1 < 0.5 ? 1 : -1),
         tar = (q * 91) % 1 < 0.55;
       const run = s => x + 0.17 * noise1(s / 6.1, seed ^ (411 + i)) + 0.05 * noise1(s / 0.9, seed ^ (431 + i));
