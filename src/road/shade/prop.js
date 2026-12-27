@@ -20,7 +20,8 @@ uniform float uBase,uTime;
 uniform vec2 uTun;
 uniform float uClipTun;
 out vec3 vP,vN;
-out vec4 vC,vA,fA,vB,vI;
+out vec4 vC,vA,fA,vB;
+flat out vec4 vI; // одно на весь предмет: из него берут случайные числа, а сглаживание их портит
 out vec2 vUv;
 void main(){
   vec3 p=position;
@@ -75,7 +76,8 @@ export const propFS =
   STROBE +
   /* glsl */ `
 in vec3 vP,vN;
-in vec4 vC,fA,vB,vI;
+in vec4 vC,fA,vB;
+flat in vec4 vI;
 in vec2 vUv;
 uniform sampler2D tSign,tNeon,tAd,tPlate;
 uniform float uHud,uOnc,uAlive; // uOnc — сколько метров до ближайшей встречной; uAlive — горят ли маячки

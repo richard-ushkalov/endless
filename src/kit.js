@@ -81,6 +81,8 @@ export async function makeKit(canvas, seed, level) {
     uRd: F(track.rd),
     uFace: F(1),
     tNoise: F(makeNoise(THREE)),
+    tCube: F(null), // снимок улицы вокруг своей машины, см. around() в render.js
+    uCube: F(0),
     tLamp: F(lampTable()),
     tShop: F(shopTable()),
     uCross: F(new THREE.Vector4()),

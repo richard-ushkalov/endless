@@ -2,6 +2,9 @@
 import * as THREE from 'three';
 import { Q } from './quality.js';
 
+/** Поверхности: плитка повторяется в обе стороны. Остальные картинки — листы с предметами */
+const TILES = ['asphalt'];
+
 const small = img =>
   createImageBitmap(img, {
     resizeWidth: img.width * Q.atlas,
@@ -31,6 +34,10 @@ export async function loadPictures(srgb) {
       t.wrapS = THREE.RepeatWrapping;
       t.minFilter = THREE.LinearMipmapLinearFilter;
       t.anisotropy = 4;
+      if (TILES.some(k => name.startsWith(k + '-'))) {
+        t.wrapT = THREE.RepeatWrapping;
+        t.anisotropy = 8;
+      }
       t.needsUpdate = true;
       out[name] = t;
     }),

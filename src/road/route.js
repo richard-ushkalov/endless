@@ -7,9 +7,9 @@ const PLAIN = ['led', 'half', 'forest', 'mist', 'city'];
 const SPECIAL = ['touge', 'avenue', 'bridge', 'field'];
 const LONG = { avenue: [820, 1240], bridge: [700, 920], field: [720, 1050] };
 
-/** Кривизна и уклон шоссе: пологие дуги от 900 м радиусом */
-const bend = (s, seed) => 0.0008 * noise1(s / 420, seed + 1) + 0.00045 * noise1(s / 170, seed + 2);
-const hill = (s, seed) => 0.021 * noise1(s / 380, seed + 3) + 0.009 * noise1(s / 160, seed + 4);
+/** Кривизна и уклон шоссе: дуги от 560 м радиусом, подъёмы до 6 %. Круче нельзя: на 260 км/ч машина не удержится */
+const bend = (s, seed) => 0.0014 * noise1(s / 300, seed + 1) + 0.0004 * noise1(s / 170, seed + 2);
+const hill = (s, seed) => 0.044 * noise1(s / 260, seed + 3) + 0.012 * noise1(s / 120, seed + 4);
 
 /** Ход одного поворота: плавный вход, дуга, плавный выход */
 const arc = (c, t) =>
@@ -109,8 +109,9 @@ function build(type, mood, s0, seed, i) {
     q.k = () => 0;
     q.g = s => 0.03 * edge(s) * Math.cos(((s - s0) / len) * Math.PI);
   } else {
-    q.k = () => 0;
-    q.g = () => 0;
+    // улица гнётся и идёт в горку: радиус от 240 м, уклон до 7,5 %. Дома, фонари и витрины идут за осью сами
+    q.k = s => edge(s) * 0.0042 * noise1(s / 190, own + 5);
+    q.g = s => edge(s) * 0.075 * noise1(s / 150, own + 6);
     // столбы фонарей стоят через 16 м, перекрёсток ложится ровно между ними
     q.cross = [];
     for (let c = Math.ceil((s0 + 112) / 16) * 16 + 8; c < q.s1 - 90; c += BLOCK) q.cross.push(c);

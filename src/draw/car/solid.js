@@ -119,7 +119,7 @@ void surface(inout Surf m,vec3 v,float dist,vec4 nz,vec4 nf){
     cd*=1.-.55*smoothstep(.66,.90,g2.r)*step(.25,cd);
     vec3 wm=mix(vec3(1.,.86,.62),vec3(.80,.93,1.),step(.5,uSeed));
     q=mix(q,wm*(.10+.13*gy),cd*.82);
-    m.em=q*(1.-F)*.85+env(vP,reflect(-v,m.n),.05,vA,vB)*F;
+    m.em=q*(1.-F)*.85+envC(vP,reflect(-v,m.n),.05,vA,vB)*F;
     m.alb=vec3(0.);
     m.rough=1.;
   }
@@ -265,9 +265,9 @@ void solidPass(vec3 n,vec3 v,float dist,bool back){
     c+=L.s*uColor*step(.93,hash2(id))*3.*smoothstep(9.,3.,dist);
   }
   float fr=pow(1.-sat(dot(n,v)),5.);
-  if(m.coat>0.)c+=env(vP,r,.07+.05*(1.-m.coat),vA,vB)*(.045+.75*fr)*m.coat*mix(.25,1.,m.ao);
-  if(m.metal>.4)c+=env(vP,r,m.rough,vA,vB)*m.alb*m.metal*m.ao;
-  else if(m.coat<=0.)c+=env(vP,r,max(m.rough,.4),vA,vB)*(.02+.18*fr)*m.ao;
+  if(m.coat>0.)c+=envC(vP,r,.07+.05*(1.-m.coat),vA,vB)*(.045+.75*fr)*m.coat*mix(.25,1.,m.ao);
+  if(m.metal>.4)c+=envC(vP,r,m.rough,vA,vB)*m.alb*m.metal*m.ao;
+  else if(m.coat<=0.)c+=envC(vP,r,max(m.rough,.4),vA,vB)*(.02+.18*fr)*m.ao;
   // блики чужих и своих фар на лаке
   float shine=max(m.coat,m.metal*.8);
   c+=gl*(.045+.55*fr)*shine;

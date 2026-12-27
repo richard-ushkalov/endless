@@ -90,6 +90,30 @@ uniform int uCarN;
 uniform float uXoff; // uXoff — у ветвей развилки узор асфальта общий, хотя оси разные
 uniform vec2 uProjK;
 uniform vec4 uCrk[CRACKS],uHol[HOLES];
+// Щебень в битуме: карты строит texture/asphalt.py, квадрат — два метра. Второй слой повёрнут и чуть крупнее,
+// слои сменяют друг друга пятнами, поэтому повтор не читается. На лёгком уровне слой один. Путь берём по модулю
+// 400 м: в нём целое число плиток обоих слоёв, а на десятом километре точности уже не хватило бы на камешек
+uniform sampler2D tAspN,tAspC;
+float aH=.5; // высота: 0 — битум, 1 — верх камня
+vec2 aG=vec2(0.); // уклон поверхности: вправо и вперёд по дороге
+vec3 aC=vec3(1.); // цвет относительно среднего
+void asphalt(vec2 q,float k){
+  vec3 n=texture(tAspN,q*.5).rgb,c=texture(tAspC,q*.5).rgb;
+  vec2 g=(n.gb-.5)*vec2(1.,-1.)/.45;
+#if TAPS>3
+  const vec2 R=vec2(.8,.6);
+  vec2 u=vec2(dot(q,R),dot(q,vec2(-R.y,R.x)))*.4375+vec2(.31,.17);
+  vec3 m=texture(tAspN,u).rgb,d=texture(tAspC,u).rgb;
+  vec2 e=(m.gb-.5)*vec2(1.,-1.)/.45;
+  k=smoothstep(.40,.60,k+(m.r-n.r)*.35);
+  n.r=mix(n.r,m.r,k);
+  g=mix(g,vec2(R.x*e.x-R.y*e.y,R.y*e.x+R.x*e.y),k);
+  c=mix(c,d,k);
+#endif
+  aH=n.r;
+  aG=g;
+  aC=vec3(c.r,(c.r+c.g)*.5,c.g)*4.;
+}
 float bx(vec2 d,vec2 h,float s){
   vec2 q=abs(d)-h;
   return smoothstep(s,-s,max(q.x,q.y));
@@ -146,19 +170,20 @@ void main(){
   float X=p.x,aa=max(fwidth(p.x),.004),as=max(fwidth(p.z),.004);
   vec4 nA=texture(tNoise,q/8.),nB=texture(tNoise,q/64.+vec2(.37+s/512.,.37)),nC=texture(tNoise,vec2(X,s*.125)/2.),
     nD=texture(tNoise,q*1.);
+  asphalt(vec2(X,mod(uS,400.)-p.z),nB.r*.6+nA.g*.4);
   float near=exp(-dist*.05),wear=smoothstep(.14,.44,nA.g*.7+nD.r*.35+nC.r*.12);
   vec3 alb;
   if(uYard.x>.5){
     // стартовая площадка: старый асфальт кусками, полосы машиномест, пятна масла; s здесь — метры от начала трассы
     s=D+uYard.w;
-    float a=.064+(nA.r-.5)*.026+(nD.a-.5)*.045*near+(nB.r-.5)*.026;
+    float a=.064+(nA.r-.5)*.022+(nB.r-.5)*.026;
     vec2 sl=(q+.35*(nB.rg-.5))/vec2(8.6,13.),ce=floor(sl),fe=abs(fract(sl)-.5);
     a*=mix(.80,1.10,hash2(ce+7.));
     float seam=smoothstep(.0045+aa*.12,.0,min((.5-fe.x),(.5-fe.y)*1.5));
     tar=seam*step(.35,hash2(ce+3.))*.85;
     a*=1.-.35*seam;
     a*=1.-.5*smoothstep(.80,.93,nA.b)*near;
-    alb=vec3(a,a*.985,a*.96);
+    alb=vec3(a,a*.985,a*.96)*mix(vec3(1.),aC,.9);
     float m=0.;
     ${BAYS}
     // масло под моторами: пятно ближе к носу каждого места
@@ -195,6 +220,7 @@ void main(){
   float aa=max(fwidth(p.x),.004),as=max(fwidth(p.z),.004);
   vec4 nA=texture(tNoise,q/8.),nB=texture(tNoise,q/64.+vec2(.37+s/512.,.37)),nC=texture(tNoise,vec2(X,s*.125)/2.),
     nD=texture(tNoise,q*1.);
+  asphalt(vec2(X,mod(uS,400.)-p.z),nB.r*.6+nA.g*.4);
   float near=exp(-dist*.05);
   // вид покрытия меняется по рваной границе
   int kd=opp?0:int(rdi(D+(nB.g-.5)*14.+(nA.r-.5)*5.,8).x+.5);
@@ -227,9 +253,9 @@ void main(){
     alb*=mix(1.,.60,wet);
     bump=2.2;
   } else{
-    float a=.074+(nA.r-.5)*.030+(nD.a-.5)*.045*near+(nB.r-.5)*.02;
-    if(kd==1)a=.088+(nA.r-.5)*.034+(nD.a-.5)*.075*near+(nB.r-.5)*.034; // старый асфальт: крупный камень, светлее
-    if(kd==2)a=.060+(nA.r-.5)*.020+(nD.a-.5)*.030*near+(nB.r-.5)*.014;
+    float a=.074+(nA.r-.5)*.022+(nB.r-.5)*.02;
+    if(kd==1)a=.088+(nA.r-.5)*.034+(nB.r-.5)*.034; // старый асфальт: крупный камень, светлее
+    if(kd==2)a=.060+(nA.r-.5)*.016+(nB.r-.5)*.014;
     a*=1.-.20*trk;
     float cell=floor(s/32.);
     float h=hash2(vec2(cell,lane+31.));
@@ -244,7 +270,7 @@ void main(){
     a*=1.-seam;
     float crk=smoothstep(kd==1?.70:.80,kd==1?.86:.93,nA.b)*near;
     a*=1.-.5*crk;
-    alb=vec3(a,a*.985,a*.96);
+    alb=vec3(a,a*.985,a*.96)*mix(vec3(1.),aC,.9);
     if(kd==1){
       // мох и прелые листья сбились к краям
       float ed=smoothstep(1.1,.1,min(u-a0,a1-u)+.9*(nA.g-.5));
@@ -359,6 +385,9 @@ void main(){
   }
   float walk=0.;
 #endif
+  float stone=kd==3?0.:1.; // на грунтовке камня нет
+  pud=mix(pud,sat(pud*1.55-aH*.55*(1.-pud)),stone);
+  float fill=stone*wet*sat(max(pud,smoothstep(aH-.10,aH+.16,.36+.42*(nB.g-.5)+.22*(nA.g-.5)))); // где вода выше камня
   float soil=1.-road;
 #ifndef YARD
   if(kd==2&&!opp){
@@ -478,7 +507,7 @@ void main(){
     Lit q;
     q.d=vec3(0.);
     q.s=vec3(0.);
-    vec3 nq=normalize(vec3((nD.r-.5)*.10+(nA.r-.5)*.05,1.,(nD.a-.5)*.09*near+(nC.r-.5)*.07)*vec3(mix(1.,.15,pud),1.,mix(1.,.15,pud)));
+    vec3 nq=normalize(vec3(-aG.x*stone+(nA.r-.5)*.05,1.,aG.y*stone+(nC.r-.5)*.05)*vec3(mix(1.,.10,fill),1.,mix(1.,.10,fill)));
 #ifdef YARD
     float a2=sq(sq(mix(.36,.12,pud)))+1e-4;
     for(int i=0;i<6;i++){
@@ -513,8 +542,9 @@ void main(){
   rough=mix(.42,rough,sat(wet*1.4));
   wake*=wet;
   k*=1.-.22*wake;
-  float wv=waves(q,as),cut=mix(mix(.10,1.9,smoothstep(.34,.66,wv)),1.,.8*pud*(1.-wake)); // тёмные просветы и яркие гребни
-  sl.y+=(wv-.5)*mix(.20,.02,pud)*(1.+wake);
+  float wv=waves(q,as),cut=mix(mix(.62,1.30,smoothstep(.26,.74,wv))*mix(mix(1.,.70+.60*aH,near),1.,fill),1.,.8*pud*(1.-wake)); // дорожку рвёт камень, а не полосы
+  sl.y+=(wv-.5)*mix(.10,.02,pud)*(1.+wake);
+  sl+=vec2(-aG.x,aG.y)*stone*.22*(1.-.9*fill)*mix(.25,1.,near);
   vec2 rg=vec2(0.);
   if(uCheap<.5&&wet>.05&&dist<24.){
     rg=rings(q,uTime)*sat(uAir.w*1.3)*smoothstep(24.,10.,dist)*(.25+.75*pud)*(1.-tun);
@@ -543,10 +573,9 @@ void main(){
     if(tun>.01)le=env(p,rr,rough,A,vB)*tun*.8;
     c=mix(c,rf+le,sat(F*k*ao));
     c+=le*F*k*.35*ao;
-    vec3 ns=normalize(vec3((nD.r-.5)*.10+(nA.r-.5)*.05,1.,(nD.a-.5)*.09*near+(nC.r-.5)*.07)*vec3(mix(1.,.12,pud),1.,
-      mix(1.,.12,pud)));
-    ns=normalize(ns+vec3(rg.x*.05,0.,rg.y*.05+(wv-.5)*mix(.13,.012,pud)));
-    float al=mix(mix(.155,.10,nA.g)*(1.-.26*trk)*(1.-.45*tar),.022,pud)*(1.+1.1*wake);
+    vec3 ns=normalize(vec3(-aG.x*stone+(nA.r-.5)*.05,1.,aG.y*stone+(nC.r-.5)*.05)*vec3(mix(1.,.10,fill),1.,mix(1.,.10,fill)));
+    ns=normalize(ns+vec3(rg.x*.05,0.,rg.y*.05+(wv-.5)*mix(.07,.012,pud)));
+    float al=mix(mix(mix(.17,.12,nA.g)*(1.-.26*trk)*(1.-.45*tar),.085,fill),.022,pud)*(1.+1.1*wake);
     c+=lampStreaks(p,v,ns,al,on,led)*wet*road*(1.-mark*.25)*mix(.62,1.,pud)*mix(.35,1.,ao)*cut*(1.-.15*wake);
   } else{
     vec3 rr=normalize(r0+vec3(sl.x,0.,sl.y));

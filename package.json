@@ -9,6 +9,7 @@
     "people": "node blender/human/fetch.mjs",
     "models": "node blender/export_all.mjs",
     "sounds": "python3 sound/cut.py",
+    "textures": "python3 texture/asphalt.py",
     "format": "prettier --write \"src/**/*.{js,css}\" \"test/**/*.{js,cjs,mjs}\" \"blender/**/*.mjs\" build.mjs"
   },
   "dependencies": {

@@ -39,6 +39,21 @@ export class Pipeline {
     this.sc.layers.enable(3);
     this.sc.layers.enable(5);
     this.ccam = new THREE.PerspectiveCamera(71.5, 16 / 9, 0.02, 12);
+    this.cube = new THREE.WebGLCubeRenderTarget(256, {
+      type: THREE.HalfFloatType,
+      minFilter: THREE.LinearMipmapLinearFilter,
+      magFilter: THREE.LinearFilter,
+      generateMipmaps: true,
+      depthBuffer: true,
+    });
+    this.cubeCam = new THREE.CubeCamera(0.3, 900, this.cube);
+    this.cubeCam.coordinateSystem = renderer.coordinateSystem;
+    this.cubeCam.updateCoordinateSystem();
+    for (const c of this.cubeCam.children) {
+      c.layers.set(0);
+      c.layers.enable(1);
+    }
+    this.turn = 0; // чья очередь: пять граней по кругу, нижнюю заменяет формула
     // сглаживать HDR умеет не всякая видеокарта: спрашиваем про сам формат, а не про общий предел
     const gl = renderer.getContext();
     this.most = Math.max(0, ...(gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) ?? []));
@@ -301,7 +316,7 @@ export class Pipeline {
     near.u.t.value = this.cel.texture;
     this.pass(near, this.ngb);
   }
-  view(cam, target, mirror, cheap) {
+  view(cam, target, mirror, cheap, face = 0) {
     // один вид на мир
     const k = this.kit,
       s = k.shared,
@@ -320,7 +335,7 @@ export class Pipeline {
     );
     {
       const e = cam.matrixWorld.elements,
-        k0 = (target.height * 0.5) / Math.tan((cam.fov * Math.PI) / 360),
+        k0 = (target.height * 0.5) / Math.tan((Math.abs(cam.fov) * Math.PI) / 360),
         main = target === this.out && this.inside;
       for (const v of k.views)
         if (v.mesh.visible) {
@@ -328,11 +343,34 @@ export class Pipeline {
           v.detail(k0 / Math.max(1, Math.hypot(m[12] - e[12], m[14] - e[14]) - v.L * 0.4), main, cheap || mirror < 0);
         }
     }
-    this.r.setRenderTarget(target);
+    this.r.setRenderTarget(target, face);
     this.r.setClearAlpha(0.5);
     this.r.clear(true, true, false);
     this.r.setClearAlpha(1);
     this.r.render(k.scene, cam);
+  }
+  /** Снимок улицы вокруг машины: по нему отражают кузова и стёкла. Нужен только на проспекте: на шоссе ряд фонарей
+   *  точнее и дешевле даёт формула. Грань за кадр; из салона — через кадр, там своё время берут зеркала */
+  around(f) {
+    const S = this.kit.shared,
+      T = this.kit.track,
+      road = this.kit.world.road,
+      city = T.val('CITY', T.s);
+    S.tCube.value = null; // читать картинку, в которую рисуем, нельзя
+    S.uCube.value = 0;
+    if (city <= 0) return;
+    const q = this.cubeCam,
+      refl = road.tRefl.value;
+    road.tRefl.value = this.ex[0].texture;
+    q.position.set(0, 1, 0).applyMatrix4(f.car);
+    q.updateMatrixWorld(true);
+    for (let i = f.cut ? 5 : f.cabin ? this.frame % 2 : 1; i > 0; i--) {
+      const face = [5, 0, 1, 2, 4][this.turn++ % 5];
+      this.view(q.children[face], this.cube, 1, true, face);
+    }
+    road.tRefl.value = refl;
+    S.tCube.value = this.cube.texture;
+    S.uCube.value = city;
   }
   /** Боковое зеркало. Пока рисуем его, в самих зеркалах машины картинки нет */
   side(f, hu, left) {
@@ -374,6 +412,7 @@ export class Pipeline {
     }
     W.road.tRefl.value = this.refl.texture;
     const hu = f.hero.u;
+    this.around(f);
     if (f.cabin) {
       // зеркала: смотрим назад, при показе переворачиваем
       hu.uHide.value = f.hideMir;

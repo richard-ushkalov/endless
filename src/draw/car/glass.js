@@ -36,9 +36,9 @@ void lampCover(vec3 n,vec3 v,float dist,float on,float led){
   if(br>.5&&vUv.x>.006+.030*hash2(id+uSeed))discard;
   vec3 r=reflect(-v,n);
   float F=.04+.96*pow(1.-sat(dot(n,v)),5.),mk=0.,T=.95;
-  vec3 c=env(vP,r,.05,vA,vB)*F*1.25,gl;
+  vec3 c=envC(vP,r,.05,vA,vB)*F*1.25,gl;
   vec3 bn=dist<16.?beadN(n,uWet,mk):n;
-  if(mk>.5)c=mix(c,env(vP,reflect(-v,bn),.12,vA,vB)*(.10+.6*pow(1.-sat(dot(bn,v)),3.)),smoothstep(16.,5.,dist)*.85);
+  if(mk>.5)c=mix(c,envC(vP,reflect(-v,bn),.12,vA,vB)*(.10+.6*pow(1.-sat(dot(bn,v)),3.)),smoothstep(16.,5.,dist)*.85);
   nearby(vP,n,mk>.5?bn:n,v,900.,gl);
   Lit q;
   q.d=vec3(0.);
@@ -60,7 +60,7 @@ void glassPass(vec3 n,vec3 v,float dist,bool back){
   }
   vec3 r=reflect(-v,n);
   float F=.04+.96*pow(1.-sat(dot(n,v)),5.);
-  vec3 c=env(vP,r,.05,vA,vB)*F*1.25;
+  vec3 c=envC(vP,r,.05,vA,vB)*F*1.25;
   float T=uBig>.5?.035:mix(.46,mix(.34,.12,step(.45,fract(uSeed*6.1))),step(.02,vL.z)*step(.9,vL.y));
   int kind=uBig>.5?3:int(floor(vUv.y*.5+.005));
   vec2 tr=uBig>.5?vec2(0.):glassTrim(kind,T);
@@ -77,7 +77,7 @@ void glassPass(vec3 n,vec3 v,float dist,bool back){
     vec3 nf=normalize(n+vec3(K.y,K.z*.5,K.z)*.42);
     float ff=.04+.96*pow(1.-sat(dot(nf,v)),5.),in_=step(1e-5,abs(K.y)+abs(K.z)),
       lw=K.x*clamp(.0034/(ca+.0009),.30,1.),wh=sat(K.w*.85+in_*.05);
-    c=mix(c,env(vP,reflect(-v,nf),.07,vA,vB)*ff*1.25,in_);
+    c=mix(c,envC(vP,reflect(-v,nf),.07,vA,vB)*ff*1.25,in_);
     Lit q;
     q.d=vec3(0.);
     q.s=vec3(0.);
@@ -95,7 +95,7 @@ void glassPass(vec3 n,vec3 v,float dist,bool back){
   vec3 bn=n;
   if(dist<16.&&!back){
     bn=beadN(n,uWet*(1.-.80*tr.y),mk);
-    if(mk>.5)c=mix(c,env(vP,reflect(-v,bn),.12,vA,vB)*(.10+.6*pow(1.-sat(dot(bn,v)),3.)),smoothstep(16.,5.,dist)*.85);
+    if(mk>.5)c=mix(c,envC(vP,reflect(-v,bn),.12,vA,vB)*(.10+.6*pow(1.-sat(dot(bn,v)),3.)),smoothstep(16.,5.,dist)*.85);
   }
   vec3 gl;
   vec3 nd=nearby(vP,n,mk>.5?bn:n,v,900.,gl);

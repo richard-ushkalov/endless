@@ -30,7 +30,7 @@ export class World {
     this.cross = shared.uCross;
     this.shops = shared.tShop.value;
     paint(this.shops, tex.ad.mean);
-    const sh = { ...shared, uBase: this.base };
+    const sh = { ...shared, uBase: this.base, tAspN: F(tex.pic['asphalt-n']), tAspC: F(tex.pic['asphalt-c']) };
     const prop = (defines, clip = 0, live = 1, sign = tex.sign) =>
       new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,

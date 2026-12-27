@@ -21,6 +21,16 @@ uniform vec4 uNearP[4]; // чужие фары и фонари рядом: ме�
 uniform vec4 uNearD[4]; // куда светят (x, z), полуширина пары, красный ли свет
 uniform int uPane,uNearN;
 uniform float uRev;
+uniform samplerCube tCube;
+uniform float uCube;
+// что отражает лак и стекло: на проспекте — снимок улицы, в остальных местах, в зеркалах и вдали — формула env()
+vec3 envC(vec3 p,vec3 r,float rough,vec4 A,vec4 B){
+  vec3 w=mat3(uFr)*r;
+  float k=uCheap>.5?0.:uCube*smoothstep(45.,18.,length(vV))*smoothstep(-.45,-.10,w.y);
+  if(k<.004)return env(p,r,rough,A,B);
+  vec3 c=textureLod(tCube,w,log2(1.+rough*rough*200.)).rgb;
+  return k>.996?c:mix(env(p,r,rough,A,B),c,k);
+}
 struct Surf{
   vec3 alb;
   vec3 em;
