@@ -1,24 +1,50 @@
 // Шейдер живых растений: кора, листва, хвоя и трава на настоящей сетке. Ветер гнёт ствол, качает ветки и дрожит листом,
-// проехавшая машина прижимает траву и низкие ветки. Свет тот же, что у всего мира.
+// проехавшая машина прижимает траву и низкие ветки. Свет тот же, что у всего мира, но на точку экрана считаются только
+// свои фары: у них резкая граница и тени. Остальное складывают вершины. DIM — дальний лес: по вершинам и свои фары тоже.
 import * as THREE from 'three';
-import { VERT, STAND, FRAG } from '../../draw/glsl.js';
+import { FRAG, GATHER, GATHERED, LIGHT, STAND, VEIL, VERT } from '../../draw/glsl.js';
 
 export const WAKES = 6;
+const OUT = way => /* glsl */ `
+${way} vec3 vP,vN,vO,vU;
+${way} vec3 vC,vD,vAm; // средняя лампа и рассеянный свет
+${way} vec4 vFog;
+${way} float vAo;
+flat ${way} vec2 vI; // видимость и случайное
+`,
+  // всё, что нужно свету, в одном месте: и для леса, и для отдельного листа
+  LIT = /* glsl */ `
+void shine(){
+#ifndef CAST
+  vec4 A=rd(-vP.z,3),B=rd(-vP.z,4);
+  A.w=0.;
+  gather(vP,vW,A.z,B.x,vC,vD);
+#ifdef DIM
+  vec3 own=beamE(vW);
+  float k=dot(vC,vec3(.3,.6,.1)),q=dot(own,vec3(.3,.6,.1));
+  vD=(vD*k+normalize(vH)*q)/max(k+q,1e-6);
+  vC+=own;
+#endif
+  vAm=ambient(normalize(vN),A,B)*1.3;
+  vFog=veil(vP,length(vV),A,B);
+#endif
+}
+`;
 export const woodVS =
   VERT +
   STAND +
+  LIGHT +
+  GATHER +
+  VEIL +
+  OUT('out') +
+  LIT +
   /* glsl */ `
 in vec4 aN,iA,iB; // нормаль и затенение; место; размер, наклон, случайное, поворот
 in vec3 aU,aW; // место в атласе и вид поверхности; своя волна ветки, гибкость, дрожь
-uniform float uBase,uTime;
+uniform float uBase;
 uniform vec2 uMe;
-uniform vec4 uAir,uLod; // uLod: откуда проявляется, где в полную силу, где начинает и где кончает исчезать
+uniform vec4 uLod; // откуда проявляется, где в полную силу, где начинает и где кончает исчезать
 uniform vec4 uWake[${WAKES}]; // машины рядом: x, z, скорость вперёд, половина ширины
-uniform highp sampler2D tNoise;
-out vec3 vP,vN,vO,vU;
-out vec4 vA,vB;
-out float vAo;
-flat out vec2 vI; // видимость и случайное
 void main(){
   vec3 at=vec3(iA.x,iA.y,-(iA.z-uBase));
   float far=length(vec2(at.x-uMe.x,at.z-2.-uMe.y)),fade=(iA.w>.5&&iA.w<1.5?1.:smoothstep(uLod.x,uLod.y,far))*(1.-smoothstep(uLod.z,uLod.w,far)); // iA.w: 1 — дерево в глубине, подробной сетки у него нет; от 2 — его задела машина
@@ -26,6 +52,22 @@ void main(){
     gl_Position=vec4(2.,2.,2.,1.);
     return;
   }
+  // растение, которое целиком за краем кадра, дальше не считаем: ветер и свет — самое дорогое в этом шейдере
+#ifndef CAST
+  {
+    vec3 q=(viewMatrix*vec4(rd(-at.z,0).xyz+rd(-at.z,1).xyz*at.x,1.)).xyz;
+#ifdef SOFT
+    float R=2.4;
+#else
+    float R=6.5;
+#endif
+    float e=1./projectionMatrix[0][0];
+    if(q.z>R||abs(q.x)>e*max(-q.z,0.)+R*sqrt(1.+e*e)){
+      gl_Position=vec4(2.,2.,2.,1.);
+      return;
+    }
+  }
+#endif
   float k=iB.x,rnd=iB.z,c=cos(iB.w),s=sin(iB.w);
   vec3 p=position*k,n=aN.xyz;
   vO=p+vec3(rnd*37.,rnd*11.,0.);
@@ -70,21 +112,17 @@ void main(){
   vU=aU;
   vAo=aN.w;
   vI=vec2(fade,rnd);
-  vA=rd(-vP.z,3);
-  vA.w=0.;
-  vB=rd(-vP.z,4);
   gl_Position=stand(vP);
+  shine();
 }`.replace(
     'void main(){',
     'float sat2(float x){ return x*x/(1.+x*x)*1.6; }\nfloat sq2(float x){ return x*x; }\nvoid main(){',
   );
 export const woodFS =
   FRAG +
+  GATHERED +
+  OUT('in') +
   /* glsl */ `
-in vec3 vP,vN,vO,vU;
-in vec4 vA,vB;
-in float vAo;
-flat in vec2 vI;
 uniform sampler2D tLeaf,tLeafN;
 // узор коры на точку ствола: без шва, с двух сторон, поперёк нормали
 vec4 barkAt(vec3 q,vec3 n,vec2 k){
@@ -124,6 +162,8 @@ void main(){
     cov=mix(cov,sat(t.a*1.25+(dz-.5)*.4),smoothstep(1.6,3.4,lod));
     if(cov<.06)discard;
     alb=t.rgb/max(t.a,.25);
+    bool needle=kind==14||kind==15;
+#ifndef DIM
     // каждый лист на веточке повёрнут по-своему: наклон лежит в карте нормалей
     vec3 m=texture(tLeafN,vU.xy).rgb/max(t.a,.25);
     vec2 e=(m.xy*2.-1.)*.95;
@@ -134,13 +174,18 @@ void main(){
     if(dot(n,v)<0.)n=-n;
     n=normalize(n+(T*e.x+B*e.y)*q*(ux.x*uy.y-ux.y*uy.x<0.?-1.:1.));
     alb*=.55+.45*m.z;
-    bool needle=kind==14||kind==15;
+#endif
     alb*=needle?vec3(.55,.62,.55):vec3(.66,.64,.60);
     trans=needle?.15:.7;
     gloss=needle?.15:.5;
   } else{
     vec3 q=vO;
-    vec4 a=barkAt(q,n,vec2(1.7,.42)),b=barkAt(q,n,vec2(5.2,1.3)),c=barkAt(q,n,vec2(.45,.21));
+    vec4 a=barkAt(q,n,vec2(1.7,.42));
+#ifdef DIM
+    vec4 b=a,c=a;
+#else
+    vec4 b=barkAt(q,n,vec2(5.2,1.3)),c=barkAt(q,n,vec2(.45,.21));
+#endif
     float near=smoothstep(34.,6.,dist);
     float hgt;
     if(kind==1){
@@ -171,27 +216,26 @@ void main(){
       float moss=smoothstep(1.5,.0,vP.y+1.2*(c.g-.5))*.8+smoothstep(.2,.9,n.x*.6+n.z*.5)*.45*smoothstep(5.,1.,vP.y);
       alb=mix(alb,vec3(.046,.053,.024)*(.5+b.r),sat(moss)*smoothstep(.35,.6,c.r+.3*b.g)*(kind==2?.6:.45));
     }
+#ifndef DIM
     // рельеф: уклон высоты по экрану
     vec3 px=dFdx(vP),py=dFdy(vP),r1=cross(py,n),r2=cross(n,px);
     float det=dot(px,r1),hx=dFdx(hgt),hy=dFdy(hgt);
     n=normalize(abs(det)*n-sign(det)*(hx*r1+hy*r2)*.028*near);
     alb*=mix(1.,.55+.6*hgt,near);
+#endif
   }
   alb*=mix(1.,.68,uWet);
-  Lit L;
-  L.d=vec3(0.);
-  L.s=vec3(0.);
-  lamps(vP,n,v,.55,vA.z,vB.x,L);
-  if(uSpotN>0)spots(vW,frameAt(-vP.z),n,v,.55,L);
+  float ao=vAo;
+  vec3 E=(gathered(n,vC,vD)*1.1+vAm)*ao,c;
+#ifdef DIM
+  c=alb*E/PI;
+#else
   vec3 bd=normalize(vH),hb=beamE(vW);
-  float nl=dot(n,bd),ao=vAo;
-  float lit=trans>0.?max(nl,0.)*.82+.18+max(-nl,0.)*trans*.6:max(nl,0.);
-  vec3 E=(L.d*1.1+ambient(n,vA,vB)*1.3)*ao+hb*lit*mix(ao,1.,.15)+shotA(vP)*.6*ao;
-  if(uBmN>0)E+=farE(vW,n,frameAt(-vP.z))*mix(ao,1.,.15);
-  vec3 c=alb*E/PI;
-  float sp=pow(max(dot(n,normalize(bd+v)),0.),22.);
-  c+=(L.s*.05+hb*.045*sp)*ao*max(uWet*.9,gloss*.35);
-  outC=vec4(safe(fog(c,vP,dist,vA,vB)),cov);
+  float nl=dot(n,bd),lit=trans>0.?max(nl,0.)*.82+.18+max(-nl,0.)*trans*.6:max(nl,0.),wet=ao*max(uWet*.9,gloss*.35);
+  c=alb*(E+hb*lit*mix(ao,1.,.15))/PI;
+  c+=(hb*.045*pow(max(dot(n,normalize(bd+v)),0.),22.)+vC*.02*pow(max(dot(n,normalize(vD+v)),0.),12.))*wet;
+#endif
+  outC=vec4(safe(c*vFog.a+vFog.rgb),cov);
 }`.replaceAll('iABase()', '0.');
 
 const COVER = {
@@ -217,13 +261,14 @@ export const wood = (sh, own, defines = {}) =>
 const litterVS =
   VERT +
   STAND +
+  LIGHT +
+  GATHER +
+  VEIL +
+  OUT('out') +
+  LIT +
   /* glsl */ `
 in vec4 iA,iB; // место и номер листа; поворот, вокруг чего наклонён, наклон, длина
 uniform float uBase;
-out vec3 vP,vN,vO,vU;
-out vec4 vA,vB;
-out float vAo;
-flat out vec2 vI;
 vec3 around(vec3 p,vec3 a,float t){ return p*cos(t)+cross(a,p)*sin(t)+a*dot(a,p)*(1.-cos(t)); }
 void main(){
   float c=cos(iB.x),s=sin(iB.x);
@@ -237,10 +282,8 @@ void main(){
   vU=vec3((col+uv.x)/8.,1.-(4.+row+1.-uv.y)/8.,20.);
   vAo=1.;
   vI=vec2(1.,fract(iA.w*.37));
-  vA=rd(-vP.z,3);
-  vA.w=0.;
-  vB=rd(-vP.z,4);
   gl_Position=stand(vP);
+  shine();
 }`;
 export const litterMat = (sh, pic) =>
   new THREE.ShaderMaterial({

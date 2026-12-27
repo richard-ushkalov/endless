@@ -137,8 +137,12 @@ export class Woods {
     this.tris = {};
     const own = { tLeaf: F(pic.leaf), tLeafN: F(pic.leafN), uWake: F(this.wake) };
     for (const [size, list] of Object.entries(LOD))
-      this.mats[size] = list.map(q =>
-        wood(sh, { ...own, uLod: F(new THREE.Vector4(...q)) }, size === 'low' ? { SOFT: 1 } : {}),
+      this.mats[size] = list.map((q, i) =>
+        wood(
+          sh,
+          { ...own, uLod: F(new THREE.Vector4(...q)) },
+          size === 'low' ? { SOFT: 1 } : i === 2 ? { DIM: 1 } : {},
+        ),
       );
     for (const [name, q] of Object.entries(GROW)) {
       const size = q.soft ? 'low' : 'tall';

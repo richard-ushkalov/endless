@@ -91,12 +91,11 @@ run(async p => {
       const layers = [
         ...Object.values(kit.world.woods?.sets ?? {}).flatMap(q => q.map(l => [l.m, 'wood'])),
         [kit.litter?.m, 'leaves'],
-        ...['rain', 'beads', 'splash'].map(n => [kit[n]?.mesh, 'drops']),
+        ...['rain', 'skin', 'beads', 'splash'].map(n => [kit[n]?.mesh, 'drops']),
       ]
         .filter(([m]) => m)
         .map(([m, n]) => [m, n, m.layers.mask]);
-      const water = C.water?.draw.bind(C.water);
-      if (water) C.water.draw = r => off.has('water') || water(r);
+      lazy(kit.panes ?? C.water, 'draw', 'water'); // вода на стёклах
       const pass = P.pass.bind(P),
         view = P.view.bind(P),
         draw = kit.renderer.render.bind(kit.renderer);

@@ -165,7 +165,8 @@ uniform vec4 uBmD[${BEAMS}]; // куда светит: x и z курса, нак
 uniform vec4 uBmK[${BEAMS}]; // полрасстояния между лампами; цела ли левая, правая; номер карты теней, −1 — нет
 uniform vec3 uBmC[${BEAMS}]; // оттенок
 uniform int uBmN;
-// сколько света машины i приходит в точку p. d — от ламп к точке; gap — отступ, чтобы поверхность не затенила сама себя
+// сколько света машины i приходит в точку p. d — от ламп к точке; gap — отступ, чтобы поверхность не затенила сама себя,
+// меньше нуля — без теней
 float beamI(int i,vec3 p,float gap,out vec3 d){
   d=p-uBmP[i].xyz;
   vec4 D=uBmD[i],K=uBmK[i];
@@ -175,7 +176,7 @@ float beamI(int i,vec3 p,float gap,out vec3 d){
   float h=K.x/f,e;
   if(f>24.)e=dot(beamT(q-vec2(0.,D.z)),vec4(1.,D.w,1.,D.w))*(K.y+K.z)*.5; // издали рисунки двух ламп сливаются
   else e=headI(0,q+vec2(h,-D.z),D.w)*K.y+headI(1,q-vec2(h,D.z),D.w)*K.z;
-  if(K.w>-.5&&e>1e-4)e*=shadeOf(floor(K.w),q,f-gap);
+  if(gap>=0.&&K.w>-.5&&e>1e-4)e*=shadeOf(floor(K.w),q,f-gap);
   return e*uBmP[i].w*smoothstep(120.,80.,f)/(dot(d,d)+.5);
 }
 `;
@@ -183,13 +184,14 @@ export const BEAM = /* glsl */ `
 ${TABLE}
 ${SHADE}
 uniform vec4 uHead[2];
-// сила света одной своей лампы в сторону точки, делённая на квадрат расстояния
+// сила света одной своей лампы в сторону точки, делённая на квадрат расстояния. Мимо пучка света почти нет: тень там не ищем
 float headE(int i,vec3 p){
   vec3 d=p-uHead[i].xyz;
   float c=cos(uBeam.w),s=sin(uBeam.w),f=d.x*s-d.z*c;
   if(f<.06||uHead[i].w<.001)return 0.;
   vec2 q=vec2(d.x*c+d.z*s,d.y)/f;
-  return headI(i,q-vec2(0.,uBeamI.z),uBeamI.y)*shadeAt(i,q,f)*uHead[i].w/(dot(d,d)+.6);
+  float e=headI(i,q-vec2(0.,uBeamI.z),uBeamI.y)*uHead[i].w/(dot(d,d)+.6);
+  return e<2e-6?e:e*shadeAt(i,q,f);
 }
 /** Свет обеих своих ламп: p — место в пространстве, а не на дороге, поэтому в повороте он летит прямо */
 vec3 beamE(vec3 p){ return HEAD*(headE(0,p)+headE(1,p)); }

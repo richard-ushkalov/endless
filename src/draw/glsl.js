@@ -310,6 +310,63 @@ vec3 fog(vec3 c,vec3 p,float d,vec4 A,vec4 B){
   return mix(f,c,t)+uFlash*vec3(.20,.24,.32)*(1.-t);
 }
 `;
+/**
+ * Свет по вершинам. Фонари, местные лампы, чужие фары и вспышка складываются в одну среднюю лампу: C — сколько света пришло,
+ * D — откуда (длина 1 — весь с одной стороны, 0 — поровну со всех). Деревьям и мелочи у дороги этого хватает, а тот же счёт
+ * на каждой точке экрана занимал четверть кадра. p — место на дороге, w — в пространстве
+ */
+export const GATHER = /* glsl */ `
+void pour(vec3 l,vec3 E,inout vec3 C,inout vec3 D){
+  C+=E;
+  D+=l*dot(E,vec3(.3,.6,.1));
+}
+void gather(vec3 p,vec3 w,float on,float led,out vec3 C,out vec3 D){
+  C=D=vec3(0.);
+  if(on>.01){
+    float s=uS-p.z;
+    vec3 col=lampCol(led)*on*330.;
+    for(int f=0;f<2;f++){
+      float off=f==0?0.:.5,g=s/LP-off,k=floor(g+.5),sd=g>k?1.:-1.;
+      for(int j=0;j<2;j++){
+        float kk=k+float(j)*sd,lz=uS-(kk+off)*LP;
+        vec2 x=lampX(f,lz);
+        vec3 l=vec3(x.x,10.4,lz)-p;
+        float r2=dot(l,l);
+        l*=inversesqrt(r2);
+        float dn=max(l.y,0.);
+        pour(l,col*(dn*(.45+1.1*(1.-dn))/r2*lampOn(kk*2.+float(f))*x.y*cutoff(x.x-p.x)*brg(p,lz)),C,D);
+      }
+    }
+  }
+  if(uSpotN+uBmN>0){
+    mat3 F=frameAt(-p.z);
+    for(int i=0;i<uSpotN;i++){
+      vec3 l=(uSpot[i].xyz-w)*F;
+      float r2=dot(l,l);
+      l*=inversesqrt(r2);
+      pour(l,uSpotC[i].rgb/(r2+uSpot[i].w)*(uSpotC[i].w>1.5?smoothstep(.950,.985,l.y):mix(1.,smoothstep(.0,.8,l.y),uSpotC[i].w)),C,D);
+    }
+    for(int i=0;i<uBmN;i++){
+      vec3 d;
+      float e=beamI(i,w,-1.,d);
+      if(e>1e-6)pour(-d*F*inversesqrt(dot(d,d)),uBmC[i]*(e*LAMP),C,D);
+    }
+  }
+  if(uShot.w>.001)pour(normalize(uShot.xyz-p),shotA(p),C,D);
+  D/=max(dot(C,vec3(.3,.6,.1)),1e-6);
+}
+`;
+/** Свет средней лампы на поверхность с нормалью n */
+export const GATHERED = /* glsl */ `
+vec3 gathered(vec3 n,vec3 C,vec3 D){ return C*(max(dot(n,D),0.)+.22*(1.-min(length(D),1.))+.05); }
+`;
+// то, что дымка добавляет и сколько оставляет от цвета: для тех, кто считает её по вершинам
+export const VEIL = /* glsl */ `
+vec4 veil(vec3 p,float d,vec4 A,vec4 B){
+  vec3 a=fog(vec3(0.),p,d,A,B);
+  return vec4(a,fog(vec3(1.),p,d,A,B).g-a.g);
+}
+`;
 export const FRAG = `
 precision highp float;
 precision highp int;

@@ -79,7 +79,7 @@ export function lampsInside(carInv, s, over, fork, deck, out) {
     m = 0;
   for (let i = 0; i < n; i++) top = Math.max(top, reach(out[i]));
   for (let i = 0; i < n; i++) {
-    const w = out[i].w * ss(0.025, 0.07, reach(out[i]) / top);
+    const w = out[i].w * ss(0.05, 0.13, reach(out[i]) / top);
     if (w > 0) out[m++].copy(out[i]).setW(w);
   }
   return m;
