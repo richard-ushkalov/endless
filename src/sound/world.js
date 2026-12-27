@@ -470,7 +470,7 @@ export class World {
           const fast = sat(q.v / 40);
           c.hiss.set((700 + 1000 * fast + 600 * q.wet) * q.dop, 0.45);
           c.roar.set((big ? 420 : 330) * q.dop * (1 + 0.6 * fast), 0.8);
-          c.kt = (0.05 + 0.65 * fast) * fast * (1 + 0.8 * q.wet) * (big ? 1.5 : 1);
+          c.kt = (0.05 + 0.65 * fast) * fast * (1 + 0.55 * q.wet) * (big ? 1.5 : 1);
           c.kf = 1 - Math.exp((-TAU * q.air) / sr);
           c.pl = Math.cos(((q.pan + 1) * Math.PI) / 4);
           c.pr = Math.sin(((q.pan + 1) * Math.PI) / 4);

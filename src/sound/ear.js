@@ -225,7 +225,7 @@ export class Ear {
       const gear = o.big ? 9.5 : 11, // м/с на передачу
         rpm = o.big ? 850 + 900 * ((v % gear) / gear) * sat(v / 4) : 900 + 1500 * ((v % gear) / gear) + 22 * v;
       return {
-        g: (1.9 * q.ts) / (1 + (D / 8) ** 1.6),
+        g: (1.25 * q.ts) / (1 + (D / 8) ** 1.6),
         pan,
         dop: SPEED / (SPEED - closing),
         v,

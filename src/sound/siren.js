@@ -63,7 +63,7 @@ export class Sirens {
       z.n.a.frequency.setTargetAtTime(f, t, 0.015);
       z.n.b.frequency.setTargetAtTime(f * 1.004, t, 0.015);
       z.n.l.frequency.setTargetAtTime((cab ? 1500 : 4200) / (1 + D / 260), t, 0.1);
-      z.n.g.setTargetAtTime(((cab ? 0.19 : 0.24) / (1 + (D / 30) ** 1.4)) * (i ? 0.6 : 1), t, 0.06);
+      z.n.g.setTargetAtTime(((cab ? 0.14 : 0.16) / (1 + (D / 34) ** 1.4)) * (i ? 0.6 : 1), t, 0.06);
       z.n.p.setTargetAtTime(clamp((o.x - c.x) * 0.16, -0.8, 0.8), t, 0.1);
     });
   }
