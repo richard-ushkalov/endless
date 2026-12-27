@@ -179,7 +179,7 @@ export class CarView {
       m = ppm / Q.lod,
       k = !glance && (this.metal || m > 62) ? 0 : this.metal || m > 10 ? 1 : m > 4 ? 2 : 3;
     this.lod = k;
-    this.mesh.geometry = cabin && this.nose && !this.metal ? M.nose : M[DETAIL[k]];
+    this.mesh.geometry = cabin && this.nose ? (this.metal ? M.torn : M.nose) : M[DETAIL[k]];
   }
 
   // ---------- огни

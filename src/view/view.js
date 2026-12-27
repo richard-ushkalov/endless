@@ -203,7 +203,8 @@ export function present(G, dt) {
     dt: Math.max(dt, 0.001),
     hero: G.hero,
     near: G.view === HOOD ? 0.07 : mode === WALK ? 0.1 : cabin ? 0.16 : 0.22,
-    hideMain: cabin ? hid | INNER | (1 << BAG) : hid,
+    // мотор под закрытым капотом из-за руля не виден: щель у стекла в модели ничем не прикрыта
+    hideMain: cabin ? hid | INNER | (1 << BAG) | (G.fit.hood.st ? 0 : 1 << PART.ENG) : hid,
     hideMir: hid | INNER | MIRRORS,
     sigma: fog * (1 + 0.5 * rain),
     cut: G.cut || cut,

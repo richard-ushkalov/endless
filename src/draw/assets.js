@@ -93,6 +93,11 @@ export async function loadModels() {
     if (p === PART.FBUMP || p === PART.CABIN || (p >= PART.WFL && p <= PART.WRR) || p >= 26) return false;
     return Math.min(P.getZ(a), P.getZ(b), P.getZ(c)) < -0.62 && Math.max(P.getY(a), P.getY(b), P.getY(c)) > 0.55;
   }); // то, что от своей машины видно из-за руля
+  // то же у мятой: вся машина, но без моторного щита. Из кресла его закрывает торпедо, а он торчал серой полкой под стеклом
+  out.hero.torn = subset(
+    out.hero.geo,
+    (P, I, a, b, c) => I.getY(a) !== PART.ENG || Math.min(P.getZ(a), P.getZ(b), P.getZ(c)) < -1.2,
+  );
   out.cockpit.mask = subset(out.cockpit.geo, (P, I, a, b, c) => area(P, a, b, c) > 9e-5);
   return out;
 }

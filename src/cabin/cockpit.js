@@ -13,7 +13,8 @@ import { clamp, damp, noise1 } from '../rng.js';
 const P = new THREE.Vector3();
 const V3 = THREE.Vector3,
   M4 = THREE.Matrix4,
-  MASK = 'precision highp float; layout(location=0) out vec4 o; void main(){o=vec4(0.,0.,0.,3.);}';
+  MASK = 'precision highp float; layout(location=0) out vec4 o; void main(){o=vec4(0.,0.,0.,3.);}',
+  DARK = 'precision highp float; layout(location=0) out vec4 o; void main(){o=vec4(.0012,.0012,.0013,1.);}';
 const bl = a => new V3(a[0], a[2], -a[1]); // оси Blender -> three
 const MB = r =>
   new M4().set(
@@ -83,6 +84,18 @@ function button() {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setAttribute('ids', new THREE.Uint8BufferAttribute(ids, 4));
   g.setIndex(I);
+  return g;
+}
+
+/** Днище. Между сиденьем и дверью в модели щель, и без него сквозь неё светит разметка под машиной */
+function floor() {
+  const g = new THREE.BufferGeometry(),
+    [x, y, a, b] = [0.76, 0.2, -0.64, 1.1];
+  g.setAttribute('position', new THREE.Float32BufferAttribute([-x, y, a, x, y, a, x, y, b, -x, y, b], 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(8, 2));
+  g.setAttribute('ids', new THREE.Uint8BufferAttribute(16, 4));
+  g.setIndex([0, 2, 1, 0, 3, 2]);
   return g;
 }
 
@@ -183,6 +196,7 @@ export class Cockpit {
       return x;
     };
     this.inner = add(M.geo, mat({}), 1);
+    add(floor(), mat({}, inVS, DARK), 1);
     this.obj = F(new M4());
     this.piece = add(M.piece, mat({ uObj: this.obj, uIsObj: F(1) }), 1);
     add(button(), mat({ uObj: F(place(BUTTON)), uIsObj: F(1) }), 1);
