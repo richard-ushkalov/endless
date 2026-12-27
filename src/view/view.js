@@ -27,7 +27,16 @@ const dq = new THREE.Quaternion(),
   MIRRORS = (1 << PART.MIRL) | (1 << PART.MIRR);
 const two = n => String(n).padStart(2, '0');
 
+/** Кадр рисуется по месту между двумя последними тактами физики, см. game/between.js */
 export function present(G, dt) {
+  G.between.show(G.acc);
+  try {
+    frame(G, dt);
+  } finally {
+    G.between.back();
+  }
+}
+function frame(G, dt) {
   const k = G.kit,
     c = G.car,
     tr = G.tr,

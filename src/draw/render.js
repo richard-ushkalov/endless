@@ -197,35 +197,76 @@ export class Pipeline {
     this.q.material = m;
     this.r.render(this.qs, this.qc);
   }
-  // прогрев: все шейдеры собираются до первого кадра и в фоне, иначе при первом запуске страница стоит секунд пять
-  async warm(step) {
+  /**
+   * Прогрев. Всё, чего коснётся игра, готовится до первого кадра, иначе она спотыкается в самом начале: шейдеры
+   * собираются сразу все и в фоне, картинки и модели заранее уезжают в видеокарту.
+   * shots — кадры, которые вместе проходят через все проходы: вместо рисования движок только собирает их шейдеры
+   */
+  async warm(shots, step) {
     const r = this.r,
-      take = (s, c, t) => {
-        r.setRenderTarget(t);
-        r.compile(s, c);
+      draw = r.render,
+      pics = new Set(),
+      note = o => {
+        for (const m of [o.material].flat())
+          for (const u of Object.values(m?.uniforms ?? {})) if (u.value?.isTexture && u.value.image) pics.add(u.value);
       };
-    take(this.kit.scene, this.cam, this.out);
-    take(this.cabScene, this.ccam, this.cab);
-    for (const p of [
-      this.halo,
-      ...this.motion.passes(),
-      this.inner.pass,
-      this.down,
-      this.up,
-      this.strk,
-      this.opt,
-      this.smear,
-      this.meter,
-      this.expo,
-      this.easu,
-      this.fin,
-      { m: this.fin.fsr },
-    ]) {
-      this.q.material = p.m;
-      take(this.qs, this.qc, this.hal);
+    r.render = (s, c) => {
+      r.compile(s, c);
+      s.traverse(note);
+    };
+    try {
+      for (const f of shots) f();
+    } finally {
+      r.render = draw;
     }
+    await this.ready(k => step?.(0.7 * k));
+    let n = 0;
+    for (const t of pics) {
+      if (!t.isRenderTargetTexture) r.initTexture(t);
+      if (++n % 4) continue;
+      step?.(0.7 + (0.2 * n) / pics.size);
+      await new Promise(f => setTimeout(f));
+    }
+    this.touch();
+    step?.(1);
+  }
+  /** Нарисовать каждую сетку по одному разу в угол: модели уезжают в видеокарту, а драйвер узнаёт все сочетания */
+  touch() {
+    const r = this.r,
+      was = [],
+      { scene, models, views } = this.kit,
+      show = o => {
+        if (!o.isMesh) return;
+        const g = o.geometry;
+        was.push([o, o.visible, o.count, g.instanceCount]);
+        o.visible = true;
+        if (o.isInstancedMesh) o.count = Math.max(1, o.count);
+        if (g.isInstancedBufferGeometry) g.instanceCount = Math.max(1, Math.min(g.instanceCount, 1e5));
+      };
+    scene.traverse(show);
+    this.cabScene.traverse(show);
+    r.setRenderTarget(this.out);
+    r.setScissorTest(true);
+    r.setScissor(0, 0, 2, 2);
+    r.render(scene, this.cam);
+    const m = views[0].mesh,
+      g = m.geometry;
+    for (const q of Object.values(models))
+      for (const k of ['geo', 'lod', 'far', 'tiny', 'nose', 'torn'])
+        if (q[k]?.isBufferGeometry) {
+          m.geometry = q[k];
+          r.render(m, this.cam);
+        }
+    m.geometry = g;
+    r.setRenderTarget(this.cab);
+    r.render(this.cabScene, this.ccam);
+    r.setScissorTest(false);
     r.setRenderTarget(null);
-    await this.ready(step);
+    for (const [o, v, c, n] of was) {
+      o.visible = v;
+      if (o.isInstancedMesh) o.count = c;
+      if (o.geometry.isInstancedBufferGeometry) o.geometry.instanceCount = n;
+    }
   }
   async ready(step) {
     const P = this.r.info.programs,

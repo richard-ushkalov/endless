@@ -25,6 +25,7 @@ import { Street } from '../people/street.js';
 import { Start } from './start.js';
 import { Lessons } from './lessons.js';
 import { Timber } from './timber.js';
+import { Between } from './between.js';
 import { beyond, LOT, lotNear } from '../road/lot.js';
 
 /** Сколько воды, м, выпало до начала заезда */
@@ -94,6 +95,7 @@ export class Game {
     this.use(new Street());
     this.timber = this.use(new Timber(kit));
     this.use(new Forks(kit)); // последним: дорога меняется, когда такт уже посчитан
+    this.between = new Between(this);
     this.reset(store.seed, true);
   }
   emit(n, ...a) {
@@ -198,6 +200,7 @@ export class Game {
     const b = this.store.best;
     k.board.write(b ? `РЕКОРД ${fmt(b.score).replace(/\u2009/g, ' ')} · ${km(b.dist)} КМ` : 'ОТКРЫТО ВСЮ НОЧЬ');
     for (const m of this.mods) m.reset?.(this, seed, !!lot);
+    this.between.reset();
   }
   /** Разбитая машина лучшего заезда стоит там, где он кончился */
   placeGhost() {
@@ -260,6 +263,7 @@ export class Game {
     this.acc = Math.min(this.acc + dt, 0.05);
     while (this.acc >= H) {
       this.acc -= H;
+      if (this.acc < H) this.between.mark();
       this.tick(H, inp);
     }
     if (

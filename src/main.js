@@ -225,6 +225,7 @@ function missing() {
     work = 0; // мс, которые занял на прошлом кадре процессор
   const frame = now => {
     requestAnimationFrame(frame);
+    if (!pace.due(now)) return; // экран быстрее, чем нужно: держим кадр ещё одно обновление
     const raw = now - last;
     last = now;
     if (window.__manual || document.hidden || dead) return;
@@ -286,7 +287,24 @@ function missing() {
   // браузер разрешает звук только из нажатия: любое первое будит стоянку
   for (const e of ['pointerdown', 'pointerup', 'touchend', 'keydown'])
     addEventListener(e, () => snd.start(), { capture: true });
-  await kit.pipe.warm(k => load.at(k));
+  // два кадра вместе проходят через всё, что умеет рисовать игра: стоянка и дорога из салона
+  const still = { steer: 0, thr: 0, brk: 0, hb: 0 },
+    look = () => {
+      G.update(1 / 30, still);
+      present(G, 1 / 30);
+    };
+  await kit.pipe.warm(
+    [
+      look,
+      () => {
+        G.reset(store.seed);
+        G.begin();
+        for (let i = 0; i < 4; i++) look(); // за это время до дороги долетят первые капли и брызги
+      },
+    ],
+    k => load.at(k),
+  );
+  await pace.measure();
   snd.open();
   load.done();
   menu();
