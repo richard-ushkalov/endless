@@ -11,7 +11,7 @@ import { lamps, near, glints } from './light.js';
 import { leaves } from './leaves.js';
 import { douse } from './plumes.js';
 import { spray } from './spray.js';
-import { shafts } from './shafts.js';
+import { heads } from './heads.js';
 import { flats } from './flats.js';
 import { movers } from './motion.js';
 import { mutual } from './mutual.js';
@@ -107,7 +107,9 @@ export function present(G, dt) {
   G.exhaust.draw(G, ds, all, !cabin);
   flats(G, ds, all);
   G.clutter.draw(G, ds);
-  shafts(G, all, mode >= CHASE, rain, fog);
+  heads(G, all);
+  k.shafts.begin((0.1 + 0.34 * rain + 28 * fog) * (1 - 0.6 * tn), 0.9 * rain * (1 - tn));
+  k.shafts.end();
   k.fx.update(ds, sc, sh.uAir.value, G.vel, rain);
   leaves(G, ds);
   k.litter.draw(G, ds);
@@ -274,20 +276,24 @@ function hero(G, sc, t, wreck, ds) {
     fx = u.uFwdX.value,
     fz = u.uFwdZ.value,
     M = H.mesh.matrix.elements;
-  // одна лампа разбита — светит вторая, и пучок выходит из неё
-  const one = (br.x - br.y) * 0.62;
-  sh.uBeam.value.set(
-    M[12] + fx * 2.25 - fz * one,
-    0.64 + c.p.y - c.cy,
-    M[14] + fz * 2.25 + fx * one,
-    Math.atan2(fx, -fz),
-  );
-  sh.uBeamI.value.set(
-    Math.max(0.05, 1 - 0.48 * (br.x + br.y)) * (e[4] < 0.5 ? 0.1 : 1) * Math.max(G.lamps, hi, 0.001),
-    hi,
-    -0.004 - Math.asin(clamp(e[7], -1, 1)) * 0.8,
-    (1 - br.x) * (1 - br.y),
-  );
+  // у модели две точки, где стоят лампы: из них и светит. Разбитая гаснет вместе со своей половиной дороги
+  const power = (e[4] < 0.5 ? 0.1 : 1) * Math.max(G.lamps, hi, 0.001),
+    B = sh.uBeam.value.set(0, 0, 0, Math.atan2(fx, -fz)),
+    Z = -H.L / 2 + 0.1;
+  sh.uHead.value.forEach((v, i) => {
+    const x = (i ? 1 : -1) * H.half,
+      y = H.lampY;
+    v.set(
+      M[0] * x + M[4] * y + M[8] * Z + M[12],
+      M[1] * x + M[5] * y + M[9] * Z + M[13],
+      M[2] * x + M[6] * y + M[10] * Z + M[14],
+      power * (1 - (i ? br.y : br.x)),
+    );
+    B.x += v.x / 2;
+    B.y += v.y / 2;
+    B.z += v.z / 2;
+  });
+  sh.uBeamI.value.set(power, hi, -0.004 - Math.asin(clamp(e[7], -1, 1)) * 0.8, (1 - br.x) * (1 - br.y));
   G.eyeY = damp(G.eyeY, hoodTop(G), 6, 1 / 60);
 }
 /** Дальний включается сам, когда вокруг темно, впереди никого не слепит и воздух чист: в тумане он бьёт в глаза самому водителю */

@@ -1,6 +1,7 @@
 // Общие куски GLSL: изгиб дороги, фонари, фары, небо, туман.
 import { LAMPX } from '../road/fork.js';
 import { AIR } from '../road/plan.js';
+import { BEAM } from './beam.js';
 import { STREET } from './street.js';
 
 const ROAD = /* glsl */ `
@@ -63,8 +64,9 @@ export const LIGHT = /* glsl */ `
 uniform sampler2D tNoise, tLamp;
 uniform float uS, uTime, uWet;
 uniform vec2 uRes, uTun;
-uniform vec4 uBeamI; // яркость, дальний, наклон, обе ли лампы целы
+uniform vec4 uBeamI; // горят ли, дальний, наклон, обе ли лампы целы
 uniform float uFlash,uFill;
+uniform float uShade; // 1 — рисуем карту теней: нужна только глубина
 uniform float uCheap; // 1 — вид для зеркала или мокрой дороги: он мелкий и размытый, подробности там не видны
 uniform vec4 uShot;
 uniform vec4 uShotC;
@@ -229,38 +231,16 @@ vec3 env(vec3 p,vec3 r,float rough,vec4 A,vec4 B){
   }
   return c;
 }
-// ближний свет своих фар: асимметричная граница, вправо выше
 // сглаживание тянет данные за край грани: режем минус и NaN. Проверка по битам: от isnan() Metal отключает быструю математику во всём шейдере, кадр дорожает вдвое
 vec3 safe(vec3 c){
   uvec3 b=floatBitsToUint(c)&0x7fffffffu;
   return clamp(mix(c,vec3(0.),greaterThan(b,uvec3(0x7f800000u))),vec3(0.),vec3(420.));
 }
-float beamPattern(vec3 p,out float reach){
-  vec3 d=p-uBeam.xyz;
-  float c=cos(uBeam.w),s=sin(uBeam.w),f=d.x*s-d.z*c;
-  reach=0.;
-  if(f<.15)return 0.;
-  float a=(d.x*c+d.z*s)/f,e=d.y/f-uBeamI.z;
-  reach=dot(d,d);
-  float ec=-.011+.085*smoothstep(.0,.30,a)*smoothstep(.75,.35,a);
-  float v=smoothstep(ec+.020,ec-.018,e)*(exp(-sq((e-ec)/.055))+.42*exp(-sq((e-ec)/.20)));
-  float lo=v*(exp(-sq((a-.02)/.15))+.38*exp(-sq(a/.52))+.12*exp(-sq(a/1.2)))+.014*exp(-sq(a/.7)-sq(e/.4));
-  float hi=exp(-sq(a/.19)-sq((e-.008)/.062))*2.6+exp(-sq(a/.5)-sq((e-.03)/.19))*.62;
-  // рифление стекла и отражателя: пятна неподвижны относительно машины. Вблизи видно, что ламп две
-  float uneven=.72+.56*texture(tNoise,vec2(a*.62+.31,e*3.1+.17)).g;
-  uneven*=1.-.42*uBeamI.w*exp(-sq(a*f/.40)-f*.16);
-  return (lo*uneven+hi*uBeamI.y)*uBeamI.x;
-}
+${BEAM}
 // катафот шлёт свет туда, откуда он пришёл, в конус около градуса. Издали глаз почти там же, где фара, а в семи метрах
 // уже в стороне: поэтому знаки горят одинаково со ста метров и с двадцати, а корма вплотную не слепит. l — к фаре, v — к глазу
 float retroK(vec3 l,vec3 v){
   return .04+.96/(1.+(1.-dot(l,v))*4000.);
-}
-// p — место в пространстве, а не на дороге: свет фар летит прямо и в повороте
-vec3 beamE(vec3 p){
-  float r2;
-  float b=beamPattern(p,r2);
-  return vec3(1.,.90,.74)*(b*560./(r2+40.));
 }
 // один яркий местный источник: вспышка камеры, фары свидетеля, шар дорожников или навес заправки
 vec3 shotE(vec3 p,vec3 n){

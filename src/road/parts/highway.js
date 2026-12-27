@@ -36,7 +36,7 @@ export function highway(W) {
     [x - 0.055 * s, 0.67, c],
     [x, 0.745, c],
   ];
-  W.add(strip(wave(0.12, 1), { to: TO.WALL_R, sides: 1 << SIDE.RAIL }), W.mStrip, 1);
+  W.cast(W.add(strip(wave(0.12, 1), { to: TO.WALL_R, sides: 1 << SIDE.RAIL }), W.mStrip, 1));
   W.add(strip(wave(-18.75, -1).reverse(), { to: TO.OPP, sides: 1 << SIDE.MEDIAN }), W.mStrip, 1);
   const G = [0.33, 0.34, 0.35, 1],
     H = [1, 1, 1, 2];
@@ -99,7 +99,7 @@ export function highway(W) {
   const post = new Build()
     .box(0.22, 0.3, 0, 0.1, 0.82, 0.16, [0.36, 0.37, 0.38, 1])
     .box(0.06, 0.6, 0.0, 0.02, 0.06, 0.12, [1, 0.3, 0.05, 5]);
-  const nearby = (geo, ahead, fn) => W.near(W.pool(geo, W.mInst, 4, ahead, 40, fn));
+  const nearby = (geo, ahead, fn) => W.near(W.cast(W.pool(geo, W.mInst, 4, ahead, 40, fn)));
   nearby(post.geo(), 330, (t, k) => {
     const s = k * 4;
     return t.int('TR', s) === SIDE.RAIL && !t.tunnelAt(s) && [t.wallR(s), 0, s, 0, 1, 1, 0, 0];
@@ -117,12 +117,14 @@ export function highway(W) {
       .box(0, 0.72, -0.035, 0.07, 0.13, 0.012, [1, 0.35, 0.08, 5]);
   for (const side of [-1, 1])
     W.near(
-      W.pool(stub.geo(), W.mInst, 48, 380, 60, (t, k) => {
-        const s = k * 48 + 11;
-        if (!old(t, s) || (t.join && Math.abs(s - t.join.s) < 12)) return null;
-        const x = side > 0 ? t.val('BR', s) + 0.55 : t.val('BL', s) - 0.55;
-        return [x, t.ground(x, s), s, 0, 1, 1, 0, side < 0 ? -1 : 0];
-      }),
+      W.cast(
+        W.pool(stub.geo(), W.mInst, 48, 380, 60, (t, k) => {
+          const s = k * 48 + 11;
+          if (!old(t, s) || (t.join && Math.abs(s - t.join.s) < 12)) return null;
+          const x = side > 0 ? t.val('BR', s) + 0.55 : t.val('BL', s) - 0.55;
+          return [x, t.ground(x, s), s, 0, 1, 1, 0, side < 0 ? -1 : 0];
+        }),
+      ),
     );
   const eye = new Build().box(0, 0, 0, 0.1, 0.018, 0.1, [1, 0.72, 0.12, 5]);
   W.pool(eye.geo(), W.mInst, 12, 300, 30, (t, k) => {

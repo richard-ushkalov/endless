@@ -13,6 +13,10 @@ import { SOLID } from './solid.js';
 
 const MAIN = pass => /* glsl */ `
 void main(){
+  if(uShade>.5){
+    outC=vec4(1.);
+    return;
+  }
   vec3 n=normalize(vN),v=vV;
   float dist=length(v);
   v/=dist;

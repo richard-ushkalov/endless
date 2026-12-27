@@ -46,12 +46,6 @@ export function lamps(G, ds, rain, all) {
         d: Math.abs(d),
       });
     }
-  for (const o of tr.cars) {
-    const d = o.s - sc;
-    if (o.state === 'off' || o.dir > 0 || d < -5 || d > 330) continue;
-    T.place(o.x, 0.7, d - o.L / 2, bd);
-    li.push({ x: bd.x, y: bd.y, z: bd.z, k: 2, r: 210, g: 190, b: 150, d: d + 26 });
-  }
   const S1 = sh.uShot.value;
   S1.w = 0;
   k.spots.begin();

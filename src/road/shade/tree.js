@@ -133,6 +133,7 @@ void main(){
   shut=mix(.12,1.,vHt*vHt);
 #endif
   vec3 E=L.d*1.15+ambient(n,vA,vB)*1.4*shut+hb*(.16+.84*max(dot(n,bd),0.))+shotA(vP)*.6;
+  if(uCarL[0].w>0.)E+=farE(vW,n,frameAt(-vP.z))*shut;
   vec3 c=alb*E/PI*mix(1.,.72,uWet);
   c+=(L.s*.05+hb*.05*pow(max(dot(n,normalize(bd+v)),0.),18.))*uWet*(.4+.6*vHt); // мокрый лист блестит
   outC=vec4(safe(fog(c,vP,dist,vA,vB)),cov);

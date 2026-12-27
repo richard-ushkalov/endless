@@ -115,7 +115,7 @@ vec3 nearby(vec3 p,vec3 n,vec3 nb,vec3 v,float k,out vec3 gl){
     for(int j=0;j<2;j++){
       vec3 h=normalize(q+(j==0?side:-side));
       float a=max(1.-dot(r,h),0.);
-      gl+=E*(exp(-a*k)*.9+.06*exp(-a*k*.06));
+      gl+=E*(exp(-a*k*9.)*3.2+.10*exp(-a*k*.6)+.03*exp(-a*k*.05)); // лак зеркален: лампа в нём — точка, вокруг неё слабый ореол грязи
     }
   }
   return d;

@@ -144,6 +144,7 @@ void main(){
   if(uSpotN>0)spots(vW,frameAt(D),nn,v,max(rough,.2),L);
   vec3 bd=normalize(vH),hb=beamE(vW);
   vec3 E=L.d+ambient(nn,vA,vB)*1.7+hb*max(dot(nn,bd)*.9+.1,0.)+shotE(vP,nn)+crossE(vP,nn)*vL.x;
+  if(uCarL[0].w>0.)E+=farE(vW,nn,frameAt(D));
   vec3 c=alb*E/PI*mix(1.,.62,wet);
   if(wet>.01){
     vec3 r=reflect(-v,nn);

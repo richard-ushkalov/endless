@@ -25,8 +25,10 @@ import { shapeOf } from './sim/shape.js';
 import { Fx } from './draw/fx.js';
 import { Marks } from './draw/marks.js';
 import { Shafts } from './draw/shafts.js';
+import { Shade } from './draw/shade.js';
 import { addBags } from './cabin/bag.js';
 import { lampTable } from './draw/lamps.js';
+import { beamTable, CARS_FAR } from './draw/beam.js';
 import { shopTable } from './draw/street.js';
 import { plateAtlas } from './draw/plates.js';
 import { Board, cafeAtlas } from './draw/cafe.js';
@@ -94,6 +96,8 @@ export async function makeKit(canvas, seed, level) {
     uTime: F(0),
     uMirror: F(1),
     uCheap: F(0),
+    uShade: F(0),
+    tShade: F(null),
     uWet: F(1),
     uRes: F(new THREE.Vector2(1, 1)),
     uTun: F(new THREE.Vector2(1e6, 1e6)),
@@ -103,6 +107,10 @@ export async function makeKit(canvas, seed, level) {
     uXoff: F(0),
     uBeam: F(new THREE.Vector4(0, 0.65, -2.2, 0)),
     uBeamI: F(new THREE.Vector4(1, 0, 0)),
+    uHead: F([new THREE.Vector4(-0.62, 0.65, -2.2, 1), new THREE.Vector4(0.62, 0.65, -2.2, 1)]), // лампы: место и сила
+    tBeam: F(beamTable()),
+    uCarL: F(Array.from({ length: CARS_FAR }, () => new THREE.Vector4())),
+    uCarF: F(Array.from({ length: CARS_FAR }, () => new THREE.Vector4(0, 1, 0, 0))),
     uFlash: F(0),
     uShot: F(new THREE.Vector4(0, 6, 0, 0)),
     uShotC: F(new THREE.Vector4(1, 1, 1, 9)),
@@ -160,6 +168,7 @@ export async function makeKit(canvas, seed, level) {
   kit.crowd = new Crowd(scene, shared, models, pic.people);
   kit.plain.push(on => kit.crowd.plain(on));
   kit.plain.push(on => kit.world.woods.plain(on));
+  kit.shade = new Shade(kit);
   kit.pipe = new Pipeline(renderer, kit);
   kit.cockpit = new Cockpit(models, shared, kit.pipe.cabScene, scene);
   return kit;

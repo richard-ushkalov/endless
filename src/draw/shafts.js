@@ -1,4 +1,4 @@
-// Лучи фар в дожде и дымке: вытянутые прозрачные клинья, в которых вспыхивают капли.
+// Луч прожектора в дожде и дымке: вытянутый прозрачный клин, в котором вспыхивают капли. Фары считает post/halo.js.
 import * as THREE from 'three';
 import { FRAG, STAND, VERT } from './glsl.js';
 import { KEEP_ALPHA } from './car/index.js';

@@ -36,7 +36,9 @@ const LOD = {
   ],
 };
 const STEP = 4, // через сколько метров списки пересобираются
-  AFT = 26; // сколько леса остаётся позади: его видно в зеркалах
+  AFT = 26, // сколько леса остаётся позади: его видно в зеркалах
+  CAST = { tall: 62, low: 34 }, // до скольких метров растения дают тень от фар
+  SHY = ['fern', 'turf', 'reed']; // а эти тени не дают вовсе: слишком мелкие
 
 /** Картинки листвы и ковры: рисуются один раз при запуске */
 export function foliage(aniso = 8) {
@@ -100,6 +102,21 @@ export function foliage(aniso = 8) {
   return { leaf: tex(c, true), leafN: tex(n, false), carpet: car };
 }
 
+/** Записать растение в список уровня */
+function put(q, e, base, deep) {
+  const o = q.n++ * 4,
+    A = q.a.array,
+    B = q.b.array;
+  A[o] = e.x;
+  A[o + 1] = e.y;
+  A[o + 2] = e.s - base;
+  A[o + 3] = deep;
+  B[o] = e.size;
+  B[o + 1] = e.lean;
+  B[o + 2] = e.r;
+  B[o + 3] = e.rot;
+}
+
 /** Та же сетка, но со своим списком мест */
 function share(g) {
   const o = new THREE.InstancedBufferGeometry();
@@ -138,7 +155,32 @@ export class Woods {
           this.tris[name + i + ':' + lod] = geo.userData.tris;
           return { m: W.add(geo, this.mats[size][lod], 2), a, b, n: 0, cap, from: LOD[size][lod][0], to: end };
         });
+      if (!from && !SHY.includes(name))
+        for (let i = 0; i < KINDS[name]; i++) this.shadow(W, sh, own, name + i, size, q.per);
     }
+  }
+  /** Тень от фар: самая простая сетка породы и свой список мест */
+  shadow(W, sh, own, kind, size, per) {
+    const end = CAST[size],
+      geo = share(this.sets[kind][LOD[size].length - 1].m.geometry),
+      cap = Math.ceil((per * (end + STEP * 2)) / CELL) + 4,
+      [a, b] = ['iA', 'iB'].map(k => {
+        const t = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
+        t.setUsage(THREE.DynamicDrawUsage);
+        geo.setAttribute(k, t);
+        return t;
+      });
+    geo.instanceCount = 0;
+    this.dim ??= {};
+    this.dim[size] ??= wood(
+      sh,
+      { ...own, uLod: F(new THREE.Vector4(-2, -1, end - 4, end)) },
+      size === 'low' ? { SOFT: 1, CAST: 1 } : { CAST: 1 },
+    );
+    const m = new THREE.Mesh(geo, this.dim[size]);
+    m.frustumCulled = false;
+    W.casters.add(m);
+    (this.casts ??= {})[kind] = { m, a, b, n: 0, cap, end };
   }
   reset() {
     this.at = NaN;
@@ -150,37 +192,29 @@ export class Woods {
     this.at = s;
     this.b = base;
     for (const k in this.sets) for (const q of this.sets[k]) q.n = 0;
+    for (const k in this.casts) this.casts[k].n = 0;
     const back = Math.abs(x) < 20 ? AFT : 172; // на боковую дорогу смотрим сбоку: лес нужен в обе стороны
     for (let k = Math.floor((s - back) / CELL); k <= Math.floor((s + 172) / CELL); k++)
       for (const e of plants(t, k).all) {
         const ds = e.s - s;
         if (ds < -AFT && Math.abs(x) < 20) continue;
         const d = Math.hypot(ds, e.x - x),
-          L = this.sets[e.kind];
+          L = this.sets[e.kind],
+          c = this.casts?.[e.kind];
+        if (c && ds > -1 && d < c.end + STEP && c.n < c.cap) put(c, e, base, 0);
         for (let i = 0; i < L.length; i++) {
           const q = L[i];
           // подробная сетка — только у ближних рядов; тем, кто в глубине, хватает второй
           if (d > q.to + STEP || (d < q.from - STEP && !(i === 1 && e.far)) || (i === 0 && e.far) || q.n >= q.cap)
             continue;
-          const o = q.n++ * 4,
-            A = q.a.array,
-            B = q.b.array;
-          A[o] = e.x;
-          A[o + 1] = e.y;
-          A[o + 2] = e.s - base;
-          A[o + 3] = e.far && i === 1 ? 1 : 0;
-          B[o] = e.size;
-          B[o + 1] = e.lean;
-          B[o + 2] = e.r;
-          B[o + 3] = e.rot;
+          put(q, e, base, e.far && i === 1 ? 1 : 0);
         }
       }
-    for (const k in this.sets)
-      for (const q of this.sets[k]) {
-        q.m.geometry.instanceCount = q.n;
-        q.m.visible = q.n > 0;
-        q.a.needsUpdate = q.b.needsUpdate = true;
-      }
+    for (const q of [...Object.values(this.sets).flat(), ...Object.values(this.casts ?? {})]) {
+      q.m.geometry.instanceCount = q.n;
+      q.m.visible = q.n > 0;
+      q.a.needsUpdate = q.b.needsUpdate = true;
+    }
   }
   /** В зеркалах и в отражении подробная сетка не нужна: вторая стоит с самого начала */
   plain(on) {

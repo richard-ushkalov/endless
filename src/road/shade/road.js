@@ -495,7 +495,7 @@ void main(){
   for(int i=0;i<uCarN;i++){
     vec4 a=uCarA[i],b=uCarB[i];
     vec2 d=p.xz-a.xy;
-    if(abs(d.x)>11.||abs(d.y)>a.w+38.)continue;
+    if(abs(d.x)>14.||abs(d.y)>a.w+70.)continue;
     float cy=cos(b.x),sy=sin(b.x);
     vec2 dl=vec2(d.x*cy+d.y*sy,-d.x*sy+d.y*cy);
     if(abs(dl.y)<a.w+9.){
@@ -517,7 +517,15 @@ void main(){
 #endif
     }
     float f=-dl.y-a.w,bk=dl.y-a.w;
-    if(f>0.&&f<38.)pool+=vec3(1.,.88,.68)*b.z*46.*exp(-sq(dl.x/(.27*f+.75)))/(f*f+16.)*smoothstep(.1,2.2,f);
+    if(b.z>.01&&f>.05&&f<70.){
+      // две лампы машины, каждая своим пучком: у бампера видны два пятна, дальше они сходятся в одно
+      vec2 e=vec2(-.62,.62)*a.z/.9;
+      for(int j=0;j<2;j++){
+        vec2 h=vec2(dl.x-e[j],-.66);
+        float r2=dot(h,h)+f*f;
+        pool+=HEAD*(headI(j,h/f,0.)*b.z/(r2+.3)*(.66*inversesqrt(r2)+.06))*smoothstep(70.,45.,f);
+      }
+    }
     if(bk>-1.&&uCarV[i]>5.){
       // колесо отжало воду: секунду за ним тянется матовая рябь, потом плёнка смыкается
       float far=bk/(uCarV[i]*.55);

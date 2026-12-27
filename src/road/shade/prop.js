@@ -94,6 +94,10 @@ vec3 advert(vec2 u,vec2 sz,float h){
   return a*(1.-.8*smoothstep(.006,.0,abs(q.x-.5-S.z*1.02+.5))*step(S.z,.97));
 }
 void main(){
+  if(uShade>.5){
+    outC=vec4(1.);
+    return;
+  }
   vec4 vA=fA;
   vec3 glow=vec3(0.);
   vec3 n=normalize(vN),v=vV;

@@ -159,11 +159,12 @@ void main(){
     run=smoothstep(2.,6.,max(l0,ln*sat(A*4.)));
   }
   // ореол посчитан в четверть размера: поднимаем с оглядкой на глубину, чтобы не было квадратов по краям машин
-  vec2 hr=vec2(textureSize(tHalo,0)),g=vQ*hr-.5,b=floor(g),f=g-b;
+  // каждая из четырёх проб — среднее по квадрату 2×2, вместе они накрывают 4×4: ровно столько занимает узор проб луча
+  vec2 hr=vec2(textureSize(tHalo,0)),g=vQ*hr*.5-.5,b=floor(g),f=g-b;
   vec3 hs=vec3(0.);
   float hw=0.;
   for(int i=0;i<4;i++){
-    vec2 q2=vec2(i&1,i>>1),u2=(b+q2+.5)/hr;
+    vec2 q2=vec2(i&1,i>>1),u2=(b+q2+.5)*2./hr;
     float dl=abs(min(dist(u2,textureLod(tDepth,u2,0.).r),600.)-min(zl,600.)); // без производных: Direct3D не любит их в цикле
     float k=(q2.x>.5?f.x:1.-f.x)*(q2.y>.5?f.y:1.-f.y)+.02;
     k/=.02+dl/(zl*.06+.4);

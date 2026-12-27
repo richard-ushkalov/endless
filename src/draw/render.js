@@ -63,7 +63,7 @@ export class Pipeline {
     ];
     this.met = rt(...GRID, { mips: true });
     const N = kit.shared.tNoise.value;
-    this.halo = haloPass(N);
+    this.halo = haloPass(kit.shared);
     this.motion = new Motion();
     this.inner = new Inner(N);
     this.shutter = 1 / 60; // сколько секунд открыт затвор: ночью дешёвая камера держит его, пока идёт кадр
@@ -253,7 +253,7 @@ export class Pipeline {
         next.set(m, q);
       };
     this.kit.scene.traverse(o => o.material && [o.material].flat().forEach(look));
-    for (const p of this.motion.passes()) look(p.m);
+    for (const p of [this.halo, ...this.motion.passes()]) look(p.m);
     if (!next.size) return;
     const r = this.r,
       was = r.getRenderTarget();
@@ -403,6 +403,7 @@ export class Pipeline {
     for (const v of k.views) if (v.metal) r.initTexture(v.metal.tex);
     const F = this.frame;
     W.road.tRefl.value = null;
+    k.shade.draw(r, k.hero ?? f.hero);
     // чем дальше ближняя граница, тем точнее глубина вдали: щит в полукилометре не мерцает своей обратной стороной
     for (const c of [this.cam, this.rcam, this.ccam]) {
       const near = c === this.ccam ? c.near : f.near;
@@ -467,8 +468,7 @@ export class Pipeline {
       u.uInvP.value.copy(inv);
       u.uCam.value.copy(this.cam.position);
       u.uSig.value = f.sigma;
-      u.uBm.value.copy(k.shared.uBeam.value);
-      u.uBi.value.copy(k.shared.uBeamI.value);
+      u.uPix.value = (F * 0.618) % 1;
       const air = k.shared.uAir.value,
         at = k.shared.uTime.value;
       u.uDrift.value.set(air.x * at * 0.6, 0, -k.shared.uS.value - air.y * at * 0.4);

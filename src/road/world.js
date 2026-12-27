@@ -25,6 +25,8 @@ export class World {
   constructor(scene, shared, tex, lite = false) {
     this.scene = scene;
     this.pools = [];
+    this.casters = new THREE.Scene(); // кто загораживает свет фар
+    this.doubles = [];
     this.forms = {}; // из чего собрана мелочь: сбитая летит отдельным предметом
     this.base = F(0);
     this.onc = F(1e4);
@@ -81,6 +83,14 @@ export class World {
     fork(this);
     forest(this, sh, tex); // дальняя стена леса; домов пока нет
     this.woods = new Woods(this, sh, tex.wood);
+  }
+  /** Этот предмет загораживает свет фар: в карту теней идёт та же сетка с тем же материалом */
+  cast(m) {
+    const q = new THREE.Mesh(m.geometry, m.material);
+    q.frustumCulled = false;
+    this.casters.add(q);
+    this.doubles.push([m, q]);
+    return m;
   }
   /** Слой 0 — везде, слой 1 — только прямой вид (полотно, дождь) */
   add(geo, mat, order = 0, layer = 0) {
