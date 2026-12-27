@@ -219,9 +219,9 @@ void main(){
     rc=t;
     em=t*.05;
     rough=.4;
-  } else if(k==4){
+  } else if(k==4){ // короб с трубками внутри: напротив трубки светлее. Ярче нельзя — жёлтый выгорит в зелень, и слов не прочесть
     vec3 t=texture(tSign,vUv).rgb;
-    em=t*t*2.3*(.9+.2*hash1(vI.y));
+    em=t*t*.85*(.9+.2*hash1(vI.y))*(.87+.13*cos(vP.y*5.03));
     alb=vec3(.03);
   } else if(k==5){
     rc=alb;

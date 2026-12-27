@@ -328,7 +328,7 @@ export function signAtlas() {
   vms('v1', 1024, 680, 'ТУМАН  34 КМ', 'СБАВЬ СКОРОСТЬ');
   const ads = [
     n => {
-      g.fillStyle = '#f0c419';
+      g.fillStyle = '#eda013';
       g.fillRect(0, 0, 682, 340);
       g.fillStyle = '#141414';
       fit(g, 'ШИНОМОНТАЖ', 620, 124, DASH);
