@@ -24,6 +24,7 @@ import { chassis } from './sim/specs.js';
 import { shapeOf } from './sim/shape.js';
 import { Fx } from './draw/fx.js';
 import { Rain } from './draw/rain.js';
+import { Splash } from './draw/splash.js';
 import { Beads } from './draw/beads.js';
 import { Marks } from './draw/marks.js';
 import { Shafts } from './draw/shafts.js';
@@ -49,6 +50,16 @@ const puddles = (flood, lot, spots) => {
   const T = flood.surface.road;
   return (x, s) =>
     x > 10.7 && T.paved(x, s) ? (lotNear(s) ? lot.under(x, s) : spots(x, s)) : flood.under(x, s) * T.val('WET', s);
+};
+/** То же в метрах: сколько воды выдавит шина */
+const depths = (flood, lot, spots) => {
+  const T = flood.surface.road;
+  return (x, s) =>
+    x > 10.7 && T.paved(x, s)
+      ? lotNear(s)
+        ? lot.depth(x, s)
+        : spots(x, s) * 0.009
+      : flood.depth(x, s) * T.val('WET', s);
 };
 /** level(gl) — на каком уровне качества собирать картинку */
 export async function makeKit(canvas, seed, level) {
@@ -156,6 +167,7 @@ export async function makeKit(canvas, seed, level) {
   lot.flow = new Flow(renderer, lot, lotTop);
   lot.pool = lotTop.uPool;
   Object.assign(shared, tarmac.u); // полотно дороги: его читает шейдер асфальта
+  const spill = makePuddles(shared.tNoise.value, track); // пятна воды там, где расчёта нет: на заправках
   const green = foliage();
   shared.tCarpet.value = green.carpet;
   const scene = new THREE.Scene(),
@@ -174,7 +186,8 @@ export async function makeKit(canvas, seed, level) {
       lot,
       lotFlood,
       flow: tarmac.flow, // та вода, в которой сейчас едем: дороги или площадки
-      pud: puddles(flood, lotFlood, makePuddles(shared.tNoise.value, track)),
+      pud: puddles(flood, lotFlood, spill),
+      deep: depths(flood, lotFlood, spill),
       board: new Board(), // строка с рекордом над входом в кафе
     };
   const tex = {
@@ -195,6 +208,7 @@ export async function makeKit(canvas, seed, level) {
   kit.spots = new Spots(shared);
   kit.fx = new Fx(scene, shared);
   kit.rain = new Rain(scene, shared);
+  kit.splash = new Splash(scene, shared);
   kit.beads = new Beads(scene, shared, models);
   kit.marks = new Marks(scene, shared);
   kit.shafts = new Shafts(scene, shared);

@@ -241,7 +241,7 @@ export class Flow {
     this.scene = new THREE.Scene();
     this.scene.add(this.quad);
     this.cam = new THREE.Camera();
-    this.back = new Dots(400, 3, 'vK*g,0.,0.,vK*40.*g', NX, NS); // упавшая вода возвращается в лужу
+    this.back = new Dots(700, 3, 'vK*g,0.,0.,vK*40.*g', NX, NS); // упавшая вода возвращается в лужу
     this.hits = new Dots(900, 5, '-vK*g,0.,0.,0.', RIP, RIP); // удар капли
     this.was = new WeakMap(); // где колёса машины были в прошлом кадре
     this.on = true;

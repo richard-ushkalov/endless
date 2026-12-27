@@ -116,7 +116,8 @@ export function present(G, dt) {
   heads(G, all);
   k.shafts.begin((0.1 + 0.34 * rain + 28 * fog) * (1 - 0.6 * tn), 0.9 * rain * (1 - tn));
   k.shafts.end();
-  k.fx.update(ds, sc, G.vel, p => k.flow.drop(p.x, -p.z, p.vol));
+  k.fx.update(ds, sc, G.vel);
+  k.splash.update(ds, { zero: sc, vel: G.vel, wind: k.shared.uAir.value }, (x, s, m) => k.flow.drop(x, s, m));
   drops(G, ds, rain);
   leaves(G, ds);
   k.litter.draw(G, ds);

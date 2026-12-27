@@ -142,6 +142,7 @@ export class Game {
     this.trample.reset(this);
     k.world.reset();
     k.litter.reset();
+    k.splash.reset();
     this.exhaust.reset();
     this.clutter.reset();
     this.hero.repair();

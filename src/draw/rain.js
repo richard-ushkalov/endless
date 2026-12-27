@@ -12,9 +12,39 @@ const FAR = { box: [18, 9, 34], n: 5200, r: [0.0009, 0.0018], lead: 11 },
   SPLASH = 700, // всплесков на дороге разом
   LIFE = 0.085; // секунд живёт всплеск
 
+/** Сколько света капля бросает в глаз. p — место на дороге, q — в пространстве, v — к камере */
+export const LENS = /* glsl */ `
+vec3 lens(vec3 p,vec3 q,vec3 v){
+  vec4 A=tubed(p,rd(-p.z,3)),B=rd(-p.z,4);
+  vec3 E=vec3(0.);
+  float s=uS-p.z;
+  if(A.z>.01)for(int f=0;f<2;f++){
+    float off=f==0?0.:.5,k=floor(s/LP-off+.5);
+    for(int j=-1;j<=1;j++){
+      float lz=uS-(k+float(j)+off)*LP;
+      vec2 lx=lampX(f,lz);
+      vec3 l=vec3(lx.x,10.4,lz)-p;
+      float r2=dot(l,l);
+      l*=inversesqrt(r2);
+      // капля — линза: вперёд по лучу она бросает света в десять раз больше, чем назад
+      E+=lampCol(B.x)*A.z*lampOn((k+float(j))*2.+float(f))*lx.y*330.*max(l.y,0.)*.8/r2*(.30+2.8*pow(max(dot(-l,v),0.),6.));
+    }
+  }
+  E+=(beamE(q)+shotA(p)+spotA(q))*.55;
+  if(uCarL[0].w>0.)for(int i=0;i<2;i++){
+    vec3 d=q-uCarL[i].xyz;
+    float f=dot(d.xz,uCarF[i].xy);
+    if(uCarL[i].w<.001||f<.3)continue;
+    float r2=dot(d,d);
+    E+=HEAD*(headI(i,vec2(d.z*uCarF[i].x-d.x*uCarF[i].y,d.y)/f-vec2(0.,uCarF[i].z),uCarF[i].w)*uCarL[i].w*2./(r2+1.)
+      *(.3+4.*pow(max(dot(d*inversesqrt(r2),v),0.),6.)));
+  }
+  return E;
+}`;
 const VS =
   VERT +
   LIGHT +
+  LENS +
   /* glsl */ `
 in vec4 iR; // место: x, y, −метры от машины; радиус, у всплеска — минус возраст
 uniform vec3 uRel; // сколько капля проходит в кадре за выдержку
@@ -54,31 +84,7 @@ void main(){
     vC=vec3(0.);
     return;
   }
-  vec4 A=tubed(p,rd(-p.z,3)),B=rd(-p.z,4);
-  vec3 v=(uCam-q)/max(far,.1),E=vec3(0.);
-  float s=uS-p.z;
-  if(A.z>.01)for(int f=0;f<2;f++){
-    float off=f==0?0.:.5,k=floor(s/LP-off+.5);
-    for(int j=-1;j<=1;j++){
-      float lz=uS-(k+float(j)+off)*LP;
-      vec2 lx=lampX(f,lz);
-      vec3 l=vec3(lx.x,10.4,lz)-p;
-      float r2=dot(l,l);
-      l*=inversesqrt(r2);
-      // капля — линза: вперёд по лучу она бросает света в десять раз больше, чем назад
-      E+=lampCol(B.x)*A.z*lampOn((k+float(j))*2.+float(f))*lx.y*330.*max(l.y,0.)*.8/r2*(.30+2.8*pow(max(dot(-l,v),0.),6.));
-    }
-  }
-  E+=(beamE(q)+shotA(p)+spotA(q))*.55;
-  if(uCarL[0].w>0.)for(int i=0;i<2;i++){
-    vec3 d=q-uCarL[i].xyz;
-    float f=dot(d.xz,uCarF[i].xy);
-    if(uCarL[i].w<.001||f<.3)continue;
-    float r2=dot(d,d);
-    E+=HEAD*(headI(i,vec2(d.z*uCarF[i].x-d.x*uCarF[i].y,d.y)/f-vec2(0.,uCarF[i].z),uCarF[i].w)*uCarL[i].w*2./(r2+1.)
-      *(.3+4.*pow(max(dot(d*inversesqrt(r2),v),0.),6.)));
-  }
-  vC=(E*.55+vec3(.006))*dim;
+  vC=(lens(p,q,(uCam-q)/max(far,.1))*.55+vec3(.006))*dim;
 }`;
 const FS = /* glsl */ `precision highp float;
 layout(location=0) out vec4 outC;

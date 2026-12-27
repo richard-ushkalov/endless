@@ -285,8 +285,7 @@ export class Fx {
       });
   }
   // z частиц хранится как -s: камера едет, база вычитается при загрузке
-  /** land(частица) — струя воды упала на дорогу */
-  update(dt, s, vel, land) {
+  update(dt, s, vel) {
     const P = this.p,
       A = this.at;
     let n = 0;
@@ -308,10 +307,6 @@ export class Fx {
         p.vy = Math.abs(p.vy) * 0.32;
         p.vx *= 0.7;
         p.vz *= 0.7;
-      }
-      if (p.vol && p.y < 0.02 && p.vy < 0) {
-        land?.(p);
-        continue;
       }
       P[n++] = p;
     }

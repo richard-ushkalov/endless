@@ -65,50 +65,31 @@ function wheels(k, o, X, S, v, L, big, near, rate, ds, dry, ad) {
     h = big ? 1.35 : 1,
     far = ad < 28 ? 1 : 1.4,
     fast = sat(v / 20) ** 0.7;
-  // литров в секунду из-под одного колеса: глубина на ширину шины на скорость
-  const flow = (0.0008 + 0.0085 * pm) * (big ? 0.34 : 0.2) * v * 1000,
-    many = Math.min(ad < 28 ? 300 : 70, flow * 9) * sat((v - 1.5) / 9);
+  // само колесо в луже: капли считает draw/splash.js, здесь только облачко самой мелкой пыли над ними
+  if (v > 1.5 && dry > 0.05) jets(k, o, X, S, v, big, ad, ds, dry);
   if (pm > 0.1 && near > 0.5)
-    for (let j = ds * many + R(); j >= 1; j--) {
-      // колесо въехало в лужу: струи и облако
+    for (
+      let j = ds * Math.min(90, 1000 * (0.0008 + 0.0085 * pm) * 0.2 * v * 2.6) * sat((v - 1.5) / 9) + R();
+      j >= 1;
+      j--
+    ) {
       const sd = R() * (pL + pR) < pL ? -1 : 1,
-        u = R(),
-        w = R(),
-        z = -(zf - R() * v * ds * 0.5);
-      F.add(
-        w < 0.72
-          ? {
-              kind: 5,
-              x: X + sd * (big ? 1.24 : 0.95),
-              y: 0.05 + 0.08 * u,
-              z,
-              vol: Math.min(0.0035, flow / Math.max(many, 1) / 1000 / 0.022), // метров глубины, когда упадёт
-              vx: sd * (0.5 + 1.1 * u + 6.2 * u * u * fast) * h,
-              vy: (0.5 + 0.5 * fast + 4.2 * w * (1 - 0.45 * u) * fast) * h,
-              vz: -v * (0.35 + 0.45 * R()),
-              size: 0.06 + 0.1 * u,
-              grow: 1.1 + 1.5 * u,
-              life: 0.28 + 0.4 * R(),
-              a: (0.2 + 0.25 * pm) * far * (0.4 + 0.6 * fast),
-              drag: 1.3,
-              grav: 8.5,
-            }
-          : {
-              kind: 4,
-              x: X + sd * (big ? 1.4 : 1.1),
-              y: 0.15 + 0.2 * u,
-              z,
-              vx: sd * (0.4 + 3.6 * u * fast) * h,
-              vy: (0.3 + 2.0 * R() * fast) * h,
-              vz: -v * (0.35 + 0.35 * R()),
-              size: 0.25,
-              grow: 2.3,
-              life: 0.5 + 0.6 * R(),
-              a: 0.1 * far * fast,
-              drag: 1.5,
-              grav: 2.4,
-            },
-      );
+        u = R();
+      F.add({
+        kind: 4,
+        x: X + sd * (big ? 1.4 : 1.1),
+        y: 0.15 + 0.2 * u,
+        z: -(zf - R() * v * ds * 0.5),
+        vx: sd * (0.4 + 3.6 * u * fast) * h,
+        vy: (0.3 + 2.0 * R() * fast) * h,
+        vz: -v * (0.35 + 0.35 * R()),
+        size: 0.25,
+        grow: 2.3,
+        life: 0.5 + 0.6 * R(),
+        a: 0.1 * far * fast,
+        drag: 1.5,
+        grav: 2.4,
+      });
     }
   const lit = ((o.brk || 0) > 0.1 ? 0.75 : 0.16) * (big ? 0.8 : 1);
   for (let q = sat((v - 11) / 26) * rate * (big ? 1.5 : 0.85) * near * (0.8 + 1.3 * pm) + R(); q >= 1; q--) {
@@ -134,6 +115,24 @@ function wheels(k, o, X, S, v, L, big, near, rate, ds, dry, ad) {
       drag: 1.15,
       grav: low ? 1.2 : 0.35,
     });
+  }
+}
+/** Четыре колеса по отдельности: у каждого своя глубина воды */
+function jets(k, o, X, S, v, big, ad, ds, dry) {
+  if (ad > 60) return;
+  const thin = ad < 24 ? 1 : 24 / ad,
+    way = o.dir < 0 ? -1 : 1,
+    width = big ? 0.42 : 0.22,
+    own = o === k.car,
+    at = own
+      ? o.wheels.map(w => [o.p.x + w.rx, -(o.p.z + w.rz), w.load > 0, w.rx > 0 ? 1 : -1, !w.front])
+      : [0.3, -0.29].flatMap(e =>
+          [-1, 1].map(sd => [X + sd * (big ? 1.02 : 0.76), S + way * e * o.L, true, sd, e < 0]),
+        );
+  for (const [x, s, on, sd, back] of at) {
+    if (!on) continue;
+    const deep = k.deep(x, s) * dry;
+    if (deep > 0.0012) k.splash.wheel(x, s, sd, v * way, deep, width, back, ds, thin);
   }
 }
 function steam(G, F, ds) {
