@@ -1,4 +1,5 @@
-// Вода из-под колёс и пар из-под капота.
+// Вода из-под колёс и пар из-под капота. Сколько воды стояло перед шиной, столько она и выбросит: объём струй берётся из
+// глубины лужи, ширины колеса и скорости, а упавшая струя возвращается в расчёт воды (draw/flow.js).
 import * as THREE from 'three';
 import { KIND } from '../road/plan.js';
 import { sat } from '../rng.js';
@@ -57,14 +58,18 @@ function lumps(G, o, ds, dry, soil) {
 function wheels(k, o, X, S, v, L, big, near, rate, ds, dry, ad) {
   const F = k.fx,
     zf = S + L * 0.3,
-    wet = x => (v > 9 ? k.pud(x, zf) * dry : 0),
+    wet = x => (v > 1.5 ? k.pud(x, zf) * dry : 0),
     pL = wet(X - 0.8),
     pR = wet(X + 0.8),
     pm = Math.max(pL, pR),
     h = big ? 1.35 : 1,
-    far = ad < 28 ? 1 : 1.4;
-  if (pm > 0.4 && near > 0.5)
-    for (let j = ds * (ad < 28 ? 260 : 65) * pm * sat((v - 12) / 26) * h + R(); j >= 1; j--) {
+    far = ad < 28 ? 1 : 1.4,
+    fast = sat(v / 20) ** 0.7;
+  // литров в секунду из-под одного колеса: глубина на ширину шины на скорость
+  const flow = (0.0008 + 0.0085 * pm) * (big ? 0.34 : 0.2) * v * 1000,
+    many = Math.min(ad < 28 ? 300 : 70, flow * 9) * sat((v - 1.5) / 9);
+  if (pm > 0.1 && near > 0.5)
+    for (let j = ds * many + R(); j >= 1; j--) {
       // колесо въехало в лужу: струи и облако
       const sd = R() * (pL + pR) < pL ? -1 : 1,
         u = R(),
@@ -77,13 +82,14 @@ function wheels(k, o, X, S, v, L, big, near, rate, ds, dry, ad) {
               x: X + sd * (big ? 1.24 : 0.95),
               y: 0.05 + 0.08 * u,
               z,
-              vx: sd * (1.6 + 6.2 * u * u) * h,
-              vy: (1.0 + 4.2 * w * (1 - 0.45 * u)) * h,
+              vol: Math.min(0.0035, flow / Math.max(many, 1) / 1000 / 0.022), // метров глубины, когда упадёт
+              vx: sd * (0.5 + 1.1 * u + 6.2 * u * u * fast) * h,
+              vy: (0.5 + 0.5 * fast + 4.2 * w * (1 - 0.45 * u) * fast) * h,
               vz: -v * (0.35 + 0.45 * R()),
               size: 0.06 + 0.1 * u,
               grow: 1.1 + 1.5 * u,
               life: 0.28 + 0.4 * R(),
-              a: (0.25 + 0.2 * pm) * far,
+              a: (0.2 + 0.25 * pm) * far * (0.4 + 0.6 * fast),
               drag: 1.3,
               grav: 8.5,
             }
@@ -92,13 +98,13 @@ function wheels(k, o, X, S, v, L, big, near, rate, ds, dry, ad) {
               x: X + sd * (big ? 1.4 : 1.1),
               y: 0.15 + 0.2 * u,
               z,
-              vx: sd * (1.2 + 3.2 * u) * h,
-              vy: (0.8 + 1.6 * R()) * h,
+              vx: sd * (0.4 + 3.6 * u * fast) * h,
+              vy: (0.3 + 2.0 * R() * fast) * h,
               vz: -v * (0.35 + 0.35 * R()),
               size: 0.25,
               grow: 2.3,
               life: 0.5 + 0.6 * R(),
-              a: 0.1 * far,
+              a: 0.1 * far * fast,
               drag: 1.5,
               grav: 2.4,
             },

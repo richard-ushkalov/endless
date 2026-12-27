@@ -23,9 +23,14 @@ import { Surface } from './sim/surface.js';
 import { chassis } from './sim/specs.js';
 import { shapeOf } from './sim/shape.js';
 import { Fx } from './draw/fx.js';
+import { Rain } from './draw/rain.js';
+import { Beads } from './draw/beads.js';
 import { Marks } from './draw/marks.js';
 import { Shafts } from './draw/shafts.js';
 import { Shade } from './draw/shade.js';
+import { Canvas, SHEETS } from './road/canvas.js';
+import { Flow } from './draw/flow.js';
+import { Flood } from './sim/flood.js';
 import { addBags } from './cabin/bag.js';
 import { lampTable } from './draw/lamps.js';
 import { beamTable, CARS_FAR } from './draw/beam.js';
@@ -36,6 +41,11 @@ import { SPOTS, Spots } from './view/spots.js';
 import { Crowd } from './people/crowd.js';
 import { loadFonts } from './ui/font.js';
 
+/** Глубина лужи под колесом, 0…1. На дороге её даёт расчёт воды, на стоянках и заправках — рисунок пятен */
+const puddles = (flood, spots) => {
+  const T = flood.surface.road;
+  return (x, s) => (x > 10.7 && T.paved(x, s) ? spots(x, s) : flood.under(x, s) * T.val('WET', s));
+};
 /** level(gl) — на каком уровне качества собирать картинку */
 export async function makeKit(canvas, seed, level) {
   const renderer = new THREE.WebGLRenderer({
@@ -98,6 +108,9 @@ export async function makeKit(canvas, seed, level) {
     uCheap: F(0),
     uShade: F(0),
     tShade: F(null),
+    tWater: F(null),
+    tRing: F(null),
+    uPool: F(new THREE.Vector2()),
     uWet: F(1),
     uRes: F(new THREE.Vector2(1, 1)),
     uTun: F(new THREE.Vector2(1e6, 1e6)),
@@ -127,6 +140,11 @@ export async function makeKit(canvas, seed, level) {
     uFill: F(0),
     uAir: F(new THREE.Vector4(0, 0, 0, 1)), // ветер: вправо и назад по дороге, м/с; порыв 0…1; сила дождя
   };
+  const surface = new Surface(track),
+    flood = new Flood(surface),
+    tarmac = new Canvas(renderer, shared, flood);
+  tarmac.flow = new Flow(renderer, shared, tarmac, SHEETS[0].x0);
+  Object.assign(shared, tarmac.u); // полотно дороги: его читает шейдер асфальта
   const green = foliage();
   shared.tCarpet.value = green.carpet;
   const scene = new THREE.Scene(),
@@ -139,8 +157,11 @@ export async function makeKit(canvas, seed, level) {
       views: [],
       plain: [], // f(on): перейти на модели попроще, пока рисуем зеркало или отражение, и вернуться
       decal: decalAtlas(),
-      surface: new Surface(track),
-      pud: makePuddles(shared.tNoise.value, track),
+      surface,
+      flood,
+      tarmac,
+      flow: tarmac.flow,
+      pud: puddles(flood, makePuddles(shared.tNoise.value, track)),
       board: new Board(), // строка с рекордом над входом в кафе
     };
   const tex = {
@@ -159,6 +180,8 @@ export async function makeKit(canvas, seed, level) {
   kit.plate = new OwnPlate(renderer, kit.decal);
   kit.spots = new Spots(shared);
   kit.fx = new Fx(scene, shared);
+  kit.rain = new Rain(scene, shared);
+  kit.beads = new Beads(scene, shared, models);
   kit.marks = new Marks(scene, shared);
   kit.shafts = new Shafts(scene, shared);
   kit.works = new Works(kit);

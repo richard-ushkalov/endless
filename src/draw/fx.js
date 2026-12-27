@@ -1,8 +1,7 @@
-// Дождь и частицы: водяная пыль из-под колёс, искры, стёкла, пар.
+// Частицы: водяная пыль и струи из-под колёс, искры, стёкла, пар. Дождь — в rain.js.
 import * as THREE from 'three';
 import { FRAG, LIGHT, VERT } from './glsl.js';
 import { KEEP_ALPHA } from './car/index.js';
-import { Q } from './quality.js';
 
 const quad = () => {
   const g = new THREE.InstancedBufferGeometry();
@@ -11,72 +10,6 @@ const quad = () => {
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
   return g;
 };
-
-const rainVS =
-  VERT +
-  LIGHT +
-  /* glsl */ `
-in vec4 iR;
-uniform vec3 uOff,uRel;
-uniform float uAmt;
-const vec3 B=vec3(17.,8.5,30.);
-out vec2 vQ;
-out vec3 vC;
-out float vK;
-void main(){
-  vec3 q=fract(iR.xyz+uOff/B)*B-B*.5;
-  vec3 p=vec3(uCam.x,0.,uCam.z-9.)+q;
-  p.y=q.y+B.y*.5+.02;
-  float dk=1.;
-  if(uOver.y>.5&&abs(p.z-uOver.x)<5.5){
-    dk=step(iR.x,.26)*step(p.y,6.25)*4.;
-    p.z=uOver.x+(iR.y>.5?5.62:-5.62);
-  }
-  vec4 A=tubed(p,rd(-p.z,3)),Bb=rd(-p.z,4);
-  vec3 a=p,b=p+uRel*(.55+.6*fract(iR.w*37.))*(1.+.35*max(uAmt-1.,0.));
-  vec4 ca=screen(a),cb=screen(b); // дождь падает рядом с камерой и прямо, дорога ему не указ
-  vec2 sa=ca.xy/max(ca.w,.05),sb=cb.xy/max(cb.w,.05),d=(sb-sa)*uRes;
-  float L=length(d);
-  d=L>1e-3?d/L:vec2(0.,1.);
-  vec2 n=vec2(-d.y,d.x);
-  float t=position.y*.5+.5;
-  vec4 c=mix(ca,cb,t);
-  float w0=.0011*uRes.y/max(c.w,.3),w=max(w0,1.05);
-  c.xy+=n*position.x*w/uRes*2.*c.w;
-  if(ca.w<.25||cb.w<.25||iR.w>uAmt*.44*dk||A.w>.5)c=vec4(2.,2.,2.,0.);
-  gl_Position=c;
-  vec3 v=normalize(uCam-p);
-  Lit o;
-  o.d=vec3(0.);
-  o.s=vec3(0.);
-  vec3 E=vec3(0.);
-  float s=uS-p.z;
-  for(int f=0;f<2;f++){
-    float off=f==0?0.:.5,k=floor(s/LP-off+.5);
-    for(int j=-1;j<=1;j++){
-      float lz=uS-(k+float(j)+off)*LP;
-      vec2 lx=lampX(f,lz);
-      vec3 l=vec3(lx.x,10.4,lz)-p;
-      float r2=dot(l,l);
-      l*=inversesqrt(r2);
-      float ph=.35+2.6*pow(max(dot(-l,v),0.),6.);
-      E+=lampCol(Bb.x)*A.z*lampOn((k+float(j))*2.+float(f))*lx.y*330.*l.y*.8/r2*ph;
-    }
-  }
-  E+=(beamE(p)+shotA(p)+spotA(p))*.7;
-  vC=(E*.55+vec3(.01))*min(1.,w0/.80)*min(1.,14./max(L,1.)+.12);
-  vK=smoothstep(26.,9.,length(p-uCam))*smoothstep(.5,1.6,length(p-uCam));
-  vQ=position.xy;
-}`;
-const rainFS = /* glsl */ `precision highp float;
-layout(location=0) out vec4 outC;
-in vec2 vQ;
-in vec3 vC;
-in float vK;
-void main(){
-  float a=(1.-vQ.x*vQ.x)*smoothstep(1.,.5,abs(vQ.y))*vK;
-  outC=vec4(clamp(vC*a*.30,0.,80.),1.-a*.05);
-}`;
 
 const pVS =
   VERT +
@@ -127,6 +60,11 @@ void main(){
       vC.a*=smoothstep(.6,1.2+iP.w*1.6,D);
     }
     c.xy+=q*iP.w*vec2(projectionMatrix[0][0],projectionMatrix[1][1]*1.);
+  }
+  if(iK.x<.5||iK.x>3.5){
+    // облако объёмное, а рисуется плоско: сдвигаем его глубину к камере на полразмера, иначе кузов режет его по прямой
+    vec4 q=screen(w+v*min(iP.w*.9,.75*length(uCam-w)));
+    if(q.w>.05)c.z=q.z/q.w*c.w;
   }
   gl_Position=c;
   vec3 E=vec3(0.);
@@ -208,30 +146,7 @@ void main(){
 }`;
 
 export class Fx {
-  constructor(scene, shared, rainN = 3400, N = 1400) {
-    const g = quad(),
-      a = new Float32Array(rainN * 4);
-    let s = 1;
-    const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
-    for (let i = 0; i < a.length; i++) a[i] = r();
-    g.setAttribute('iR', new THREE.InstancedBufferAttribute(a, 4));
-    this.streaks = rainN;
-    this.ru = { uOff: { value: new THREE.Vector3() }, uRel: { value: new THREE.Vector3() }, uAmt: { value: 0.8 } };
-    this.rain = new THREE.Mesh(
-      g,
-      new THREE.ShaderMaterial({
-        glslVersion: THREE.GLSL3,
-        uniforms: { ...shared, ...this.ru },
-        vertexShader: rainVS,
-        fragmentShader: rainFS,
-        ...KEEP_ALPHA,
-        side: THREE.DoubleSide,
-      }),
-    );
-    this.rain.frustumCulled = false;
-    this.rain.renderOrder = 90;
-    this.rain.layers.set(1);
-    scene.add(this.rain);
+  constructor(scene, shared, N = 1400) {
     const h = quad();
     this.N = N;
     this.at = {};
@@ -257,7 +172,6 @@ export class Fx {
     this.pm.renderOrder = 80;
     scene.add(this.pm);
     this.p = [];
-    this.off = [0, 0, 0];
   }
   add(o) {
     if (this.p.length >= this.N) this.p.shift();
@@ -371,9 +285,8 @@ export class Fx {
       });
   }
   // z частиц хранится как -s: камера едет, база вычитается при загрузке
-  /** air — ветер: x — вправо, y — назад по дороге */
-  update(dt, s, air, vel, rain) {
-    this.rain.geometry.instanceCount = this.streaks * Q.rain;
+  /** land(частица) — струя воды упала на дорогу */
+  update(dt, s, vel, land) {
     const P = this.p,
       A = this.at;
     let n = 0;
@@ -395,6 +308,10 @@ export class Fx {
         p.vy = Math.abs(p.vy) * 0.32;
         p.vx *= 0.7;
         p.vz *= 0.7;
+      }
+      if (p.vol && p.y < 0.02 && p.vy < 0) {
+        land?.(p);
+        continue;
       }
       P[n++] = p;
     }
@@ -426,19 +343,5 @@ export class Fx {
     }
     this.pm.geometry.instanceCount = n;
     this.pm.visible = n > 0;
-    // дождь стоит в мире, коробка едет вместе с камерой
-    const wx = air.x * 0.75 - 0.3,
-      wy = -8.6,
-      wz = air.y * 0.75,
-      o = this.off,
-      B = [17, 8.5, 30];
-    o[0] = (o[0] + (wx - vel.x) * dt) % B[0];
-    o[1] = (o[1] + wy * dt) % B[1];
-    o[2] = (o[2] + (wz - vel.z) * dt) % B[2];
-    this.ru.uOff.value.set(...o);
-    const e = 1 / 75;
-    this.ru.uRel.value.set((wx - vel.x) * e, wy * e, (wz - vel.z) * e);
-    this.ru.uAmt.value = rain;
-    this.rain.visible = rain > 0.02;
   }
 }

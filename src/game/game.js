@@ -9,6 +9,7 @@ import { Wreckage } from './wreckage.js';
 import { Fittings, PART } from '../sim/fittings.js';
 import { Vehicle } from '../sim/vehicle.js';
 import { advance, near } from '../sim/arena.js';
+import { RAIN } from '../sim/flood.js';
 import { packWreck, unpackWreck, oldDents } from './save.js';
 import { points, photo, zero } from './score.js';
 import { BAG } from '../cabin/bag.js';
@@ -25,6 +26,8 @@ import { Start } from './start.js';
 import { Lessons } from './lessons.js';
 import { beyond, LOT, lotNear } from '../road/lot.js';
 
+/** Сколько воды, м, выпало до начала заезда */
+const SOAK = 4e-4;
 const V = () => new THREE.Vector3(),
   H = 1 / 120,
   ARMS = 16,
@@ -49,6 +52,7 @@ export class Game {
     h.u.uHero.value = 1;
     h.u.uCrk.value = kit.cockpit.g.uCrack.value;
     h.mesh.visible = true;
+    kit.beads.wear(h);
     this.tr = kit.tr = new Traffic(kit, store.seed);
     this.parts = new Wreckage(kit);
     this.impact = new Impact(this);
@@ -130,6 +134,7 @@ export class Game {
     k.works.reset();
     this.parts.clear(seed);
     k.fx.p.length = 0;
+    k.flood.rain = SOAK; // к началу заезда лужи уже есть, но неполные
     this.fit.reset(seed + (this.runs = (this.runs || 0) + 1));
     this.impact.reset();
     this.head.reset();
@@ -424,6 +429,7 @@ export class Game {
       }
     }
     this.rain = clamp(T.rainAt(c.s), 0.1 * T.val('WET', c.s), 2);
+    this.kit.flood.rain += this.rain * RAIN * dt;
     const kw = sat((c.vS - 9) / 30) * dry,
       w = c.wheels;
     c.wet = Math.max(w[0].wet, w[1].wet) * kw;

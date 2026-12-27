@@ -35,11 +35,9 @@ void lampCover(vec3 n,vec3 v,float dist,float on,float led){
   float sh=br>.5?voro(vec2(vL.x+vL.z*.7,vL.y)*32.,id):1.;
   if(br>.5&&vUv.x>.006+.030*hash2(id+uSeed))discard;
   vec3 r=reflect(-v,n);
-  float F=.04+.96*pow(1.-sat(dot(n,v)),5.),mk=0.,T=.95;
+  float F=.04+.96*pow(1.-sat(dot(n,v)),5.),T=.95;
   vec3 c=envC(vP,r,.05,vA,vB)*F*1.25,gl;
-  vec3 bn=dist<16.?beadN(n,uWet,mk):n;
-  if(mk>.5)c=mix(c,envC(vP,reflect(-v,bn),.12,vA,vB)*(.10+.6*pow(1.-sat(dot(bn,v)),3.)),smoothstep(16.,5.,dist)*.85);
-  nearby(vP,n,mk>.5?bn:n,v,900.,gl);
+  nearby(vP,n,n,v,900.,gl);
   Lit q;
   q.d=vec3(0.);
   q.s=vec3(0.);
@@ -91,14 +89,8 @@ void glassPass(vec3 n,vec3 v,float dist,bool back){
       +vec3(.02,.05,.055)*smoothstep(.5,.0,abs(vL.x+.55))*smoothstep(2.12,2.0,vL.y);
   }
   T*=1.-tr.x;
-  float mk=0.;
-  vec3 bn=n;
-  if(dist<16.&&!back){
-    bn=beadN(n,uWet*(1.-.80*tr.y),mk);
-    if(mk>.5)c=mix(c,envC(vP,reflect(-v,bn),.12,vA,vB)*(.10+.6*pow(1.-sat(dot(bn,v)),3.)),smoothstep(16.,5.,dist)*.85);
-  }
   vec3 gl;
-  vec3 nd=nearby(vP,n,mk>.5?bn:n,v,900.,gl);
+  vec3 nd=nearby(vP,n,n,v,900.,gl);
   c+=gl*.05;
   int pane=kind==0?0:kind==1?1:vPart>=17?vPart-13:vL.x<0.?2:3;
   bool shed=((uPane>>pane)&1)==1;

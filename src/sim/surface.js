@@ -2,9 +2,15 @@
 // поэтому на одной и той же кочке вздрагивают все. Спектр неровностей — дорога класса B по ISO 8608.
 import { hash, sat, smooth } from '../rng.js';
 import { KIND } from '../road/plan.js';
+import { Wear } from './wear.js';
 
-const CRACK_STEP = 21; // в среднем один поперечный шов на столько метров
-const HOLE_STEP = 90; // в среднем одна выбоина на столько метров
+/** Неровности подстилки: высота, м; длина волны поперёк и вдоль дороги, м; зерно. Те же числа у кисти полотна */
+export const WAVES = [
+  [0.0095, 9, 31, 1],
+  [0.006, 3.2, 11.5, 2],
+  [0.0036, 1.5, 4.3, 3],
+  [0.0018, 0.8, 1.7, 4],
+];
 
 /** Гладкий двумерный шум, −1…1 */
 function noise2(x, y, seed) {
@@ -25,6 +31,7 @@ export class Surface {
   /** @param road дорога: ряды, стены, покрытие, туннели (road/road.js) */
   constructor(road) {
     this.road = road;
+    this.wear = new Wear(road); // колеи, ямы, заплатки, трещины
   }
   // ---------- поперёк дороги
   /** Стены у точки x: за развилкой дорог две, и у каждой они свои */
@@ -75,99 +82,16 @@ export class Surface {
     return Math.max(T.val('EL', s) - x, x - T.val('ER', s)) > 1 && !T.paved(x, s) ? 0.022 : 0.011;
   }
 
-  /** Поперечный шов номер k: место, высота валика и глубина просадки */
-  crack(k) {
-    const seed = this.road.seed;
-    if (hash(seed, 301, k) > 0.72) return null;
-    const s = (k + hash(seed, 302, k)) * CRACK_STEP;
-    if (this.road.int('KIND', s) === KIND.DIRT) return null;
-    return {
-      s,
-      h: 0.004 + 0.006 * hash(seed, 303, k),
-      skew: (hash(seed, 304, k) - 0.5) * 0.5,
-      tar: hash(seed, 305, k) < 0.55 ? 1 : 0,
-      id: hash(seed, 306, k),
-    };
-  }
-
-  /** Выбоина номер k: центр, глубина, полуоси. Их же рисует шейдер дороги */
-  hole(k) {
-    const T = this.road,
-      seed = T.seed;
-    if (hash(seed, 311, k) > 0.62) return null;
-    const s = (k + hash(seed, 314, k)) * HOLE_STEP;
-    if (s < 250 || T.tunnelAt(s) || T.forkNear(s, 330)) return null;
-    const lanes = T.lanes(s),
-      lane = lanes[(hash(seed, 312, k) * lanes.length) | 0] ?? 2,
-      side = hash(seed, 313, k) < 0.5 ? -1 : 1;
-    return {
-      x: T.laneX(lane, s) + side * (0.55 + 0.5 * hash(seed, 315, k)),
-      s,
-      depth: 0.014 + 0.02 * hash(seed, 316, k),
-      rx: 0.2 + 0.22 * hash(seed, 317, k),
-      rs: 0.28 + 0.4 * hash(seed, 318, k),
-    };
-  }
-  /** Швы и выбоины спрашивают тысячи раз в секунду, а меняются они раз в полминуты */
-  keep(name, k) {
-    const m = (this.memo ??= { crack: new Map(), hole: new Map() });
-    if (this.of !== this.road.sections) {
-      this.of = this.road.sections; // другая трасса или другая ветвь
-      m.crack.clear();
-      m.hole.clear();
-    }
-    let v = m[name].get(k);
-    if (v === undefined) {
-      if (m[name].size > 400) m[name].clear();
-      m[name].set(k, (v = this[name](k)));
-    }
-    return v;
-  }
-
-  /** Швы и выбоины на участке — для шейдера дороги: он рисует ровно те, на которых трясёт */
-  between(s0, s1) {
-    const cracks = [],
-      holes = [];
-    for (let k = Math.floor(s0 / CRACK_STEP) - 1; k * CRACK_STEP < s1; k++) {
-      const c = this.keep('crack', k);
-      if (c && c.s > s0 && c.s < s1) cracks.push(c);
-    }
-    for (let k = Math.floor(s0 / HOLE_STEP) - 1; k * HOLE_STEP < s1; k++) {
-      const o = this.keep('hole', k);
-      if (o && o.s > s0 && o.s < s1) holes.push(o);
-    }
-    return { cracks, holes };
-  }
-
   /** Высота полотна в точке: x поперёк дороги, s вдоль */
   height(x, s) {
     const T = this.road,
       kind = T.int('KIND', s),
       rough = kind === KIND.DIRT ? 2.6 : kind === KIND.OLD ? 1.5 : T.tunnelAt(s) ? 0.45 : 1;
     const X = x + T.xoff; // неровности у обеих ветвей развилки общие
-    let h =
-      0.0095 * noise2(X / 9, s / 31, 1) +
-      0.006 * noise2(X / 3.2, s / 11.5, 2) +
-      0.0036 * noise2(X / 1.5, s / 4.3, 3) +
-      0.0018 * noise2(X / 0.8, s / 1.7, 4);
+    let h = 0;
+    for (const [a, wx, ws, k] of WAVES) h += a * noise2(X / wx, s / ws, k);
     h *= rough;
-    const k = Math.floor(s / CRACK_STEP);
-    for (let i = k - 1; i <= k + 1; i++) {
-      const c = this.keep('crack', i);
-      if (!c) continue;
-      const d = (s - c.s - c.skew * X) / 0.16;
-      if (d > 2.5 || d < -2.5) continue;
-      h += c.h * Math.min(rough, 1) * Math.exp(-d * d);
-    }
-    const j = Math.floor(s / HOLE_STEP);
-    for (let i = j - 1; i <= j + 1; i++) {
-      const o = this.keep('hole', i);
-      if (!o) continue;
-      const dx = (x - o.x) / o.rx,
-        ds = (s - o.s) / o.rs,
-        q = dx * dx + ds * ds;
-      if (q < 1) h -= o.depth * smooth(1, 0.45, q);
-    }
+    if (kind !== KIND.DIRT) h += this.wear.height(x, s);
     const kerb = T.val('KERB', s);
     if (kerb > 0) {
       const out = Math.max(T.val('AL', s) - x, x - T.val('AR', s));

@@ -89,11 +89,4 @@ void paint(inout Surf m,float dmg,vec4 nz,vec4 nf){
   m.rough=mix(m.rough,.75,d);
   if(dmg>.03)wounds(m,dmg,nz,nf);
 }
-// вода бежит по кузову: вниз на стоянке, назад на ходу
-vec3 rills(){
-  bool top=abs(vNl.y)>.6;
-  vec2 q=top?vec2(vL.x*5.,vL.z*.45-uFlow.y):vec2(vL.z*4.6-uFlow.y*.35,vL.y*.4+uFlow.x+vL.z*.12);
-  float a=texture(tNoise,q).r,b=texture(tNoise,q+vec2(.012,0.)).r;
-  return (top?vec3(1.,0.,0.):vec3(0.,0.,1.))*(a-b)*3.*smoothstep(.60,.78,a)*uWet;
-}
 `;

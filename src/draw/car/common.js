@@ -1,4 +1,4 @@
-// Что общего у кузова и стёкол: входы шейдера, поверхность, капли, битое стекло и чужие фары рядом.
+// Что общего у кузова и стёкол: входы шейдера, поверхность, битое стекло и чужие фары рядом.
 export const COMMON = /* glsl */ `
 in vec3 vP,vN,vL,vNl;
 in vec2 vUv;
@@ -59,40 +59,7 @@ float voro(vec2 p,out vec2 id){
   }
   return b-a;
 }
-// капли на кузове: круглые линзы, у каждой свой наклон нормали
-vec3 bead1(vec2 p,float dens){
-  vec2 i=floor(p),f=fract(p);
-  if(hash2(i)>dens)return vec3(0.);
-  float h=hash2(i+31.7),r=.12+.27*h*h;
-  vec2 c=.5+(vec2(hash2(i+7.3),hash2(i+13.1))-.5)*(.94-2.*r),d=(f-c)/r;
-  float l=dot(d,d);
-  return l<1.?vec3(d*(.35+.65*l),1.):vec3(0.);
-}
-vec3 beadN(vec3 n,float wet,out float mask){
-  vec3 an=abs(vNl);
-  vec2 q;
-  vec3 a,b;
-  if(an.y>.55){
-    q=vL.xz;
-    a=vec3(1.,0.,0.);
-    b=vec3(0.,0.,1.);
-  } else if(an.x>an.z){
-    q=vL.zy;
-    a=vec3(0.,0.,1.);
-    b=vec3(0.,1.,0.);
-  } else{
-    q=vL.xy;
-    a=vec3(1.,0.,0.);
-    b=vec3(0.,1.,0.);
-  }
-  vec3 k=bead1(q*vec2(58.,52.),.62*wet);
-  if(k.z<.5)k=bead1(q*131.+7.,.55*wet);
-  mask=k.z;
-  vec3 t=a*k.x+b*k.y;
-  float c=-uFwdZ,s=uFwdX;
-  t=vec3(c*t.x-s*t.z,t.y,s*t.x+c*t.z);
-  return normalize(n+t*.95);
-}vec3 bump(vec3 n,float h){
+vec3 bump(vec3 n,float h){
   vec3 X=dFdx(vP),Y=dFdy(vP),R1=cross(Y,n),R2=cross(n,X);
   float D=dot(X,R1);
   return normalize(abs(D)*n-sign(D)*(dFdx(h)*R1+dFdy(h)*R2));

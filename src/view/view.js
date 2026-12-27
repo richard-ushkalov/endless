@@ -12,6 +12,8 @@ import { leaves } from './leaves.js';
 import { douse } from './plumes.js';
 import { spray } from './spray.js';
 import { heads } from './heads.js';
+import { pools } from './pools.js';
+import { drops } from './drops.js';
 import { flats } from './flats.js';
 import { movers } from './motion.js';
 import { mutual } from './mutual.js';
@@ -64,7 +66,7 @@ export function present(G, dt) {
   sh.uWet.value = T.val('WET', sc);
   k.pipe.wet = Math.max(sh.uWet.value, T.val('WET', sc - 40), T.val('WET', sc + 220)); // мокро ли хоть где-то на виду
   k.net.update(T, sc);
-  W.wear(k.surface, sc);
+  k.tarmac.update(sc, G.face, G.cut);
   const lit = T.lampNear(0),
     tn = T.tunNear(0),
     led = T.ledNear(0),
@@ -80,6 +82,7 @@ export function present(G, dt) {
   if (ds > 0) G.sc = Math.max(0, G.sc - ds);
   const all = tr.all.filter(o => o.state !== 'off').sort((p, q) => Math.abs(p.s - sc) - Math.abs(q.s - sc));
   shadows(G, all, sc);
+  pools(G, ds, all, rain);
   k.taxi.draw(all, sc);
 
   const cut = G.cut;
@@ -110,7 +113,8 @@ export function present(G, dt) {
   heads(G, all);
   k.shafts.begin((0.1 + 0.34 * rain + 28 * fog) * (1 - 0.6 * tn), 0.9 * rain * (1 - tn));
   k.shafts.end();
-  k.fx.update(ds, sc, sh.uAir.value, G.vel, rain);
+  k.fx.update(ds, sc, G.vel, p => k.flow.drop(p.x, -p.z, p.vol));
+  drops(G, ds, rain);
   leaves(G, ds);
   k.litter.draw(G, ds);
   if (cabin) near(G, all, Math.min(1, lit + tn));

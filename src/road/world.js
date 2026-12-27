@@ -6,7 +6,7 @@ import { BLOCK } from './plan.js';
 import { dress, paint } from '../draw/street.js';
 import { Q } from '../draw/quality.js';
 import { propVS, propFS } from './shade/prop.js';
-import { roadVS, roadFS, CRACKS, HOLES } from './shade/road.js';
+import { roadVS, roadFS } from './shade/road.js';
 import { skyFS } from './shade/sky.js';
 import { tunnel } from './parts/tunnel.js';
 import { highway } from './parts/highway.js';
@@ -139,8 +139,6 @@ export class World {
       uCarV: F(new Float32Array(16)),
       uCarN: F(0),
       uProjK: F(new THREE.Vector2(1, 1)),
-      uCrk: F(Array.from({ length: CRACKS }, () => new THREE.Vector4(1e4, 0, 0, 0))),
-      uHol: F(Array.from({ length: HOLES }, () => new THREE.Vector4(0, 1e4, 1, 1))),
     };
     this.add(
       sheet(pts),
@@ -149,7 +147,7 @@ export class World {
         uniforms: { ...sh, ...this.road },
         vertexShader: roadVS,
         fragmentShader: roadFS,
-        defines: { ...Q.defs },
+        defines: lite ? { PLAIN: 1, ...Q.defs } : { ...Q.defs },
         side: THREE.DoubleSide,
       }),
       10,
@@ -247,24 +245,6 @@ export class World {
   /** Что-то сбили: расставить мелочь заново */
   refresh() {
     for (const p of this.pools) if (p.m.userData.thing) p.k0 = NaN;
-  }
-  /** Швы и выбоины вокруг камеры: те же, что в sim/surface.js трясут машину */
-  wear(surface, s) {
-    const { cracks, holes } = surface.between(s - 24, s + 130),
-      { uCrk, uHol } = this.road,
-      near = q => Math.abs(q.s - s - 12);
-    cracks.sort((a, b) => near(a) - near(b));
-    holes.sort((a, b) => near(a) - near(b));
-    uCrk.value.forEach((v, i) => {
-      const c = cracks[i];
-      if (c) v.set(c.s - s, c.skew, c.id, c.tar);
-      else v.set(1e4, 0, 0, 0);
-    });
-    uHol.value.forEach((v, i) => {
-      const o = holes[i];
-      if (o) v.set(o.x, o.s - s, o.rx, o.rs);
-      else v.set(0, 1e4, 1, 1);
-    });
   }
   reset() {
     this._b = NaN; // другая трасса: расставить всё заново

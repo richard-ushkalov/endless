@@ -229,15 +229,8 @@ void solidPass(vec3 n,vec3 v,float dist,bool back){
     m.rough=.9;
   }
   n=m.n;
-  // капли на кузове дают мелкие искры, между ними бегут струйки
-  vec3 nb=n;
-  if(m.coat>.3&&dist<13.&&!back){
-    float mk,k=smoothstep(13.,3.5,dist);
-    vec3 bn=beadN(n,uWet,mk),rl=rills();
-    float c=-uFwdZ,s=uFwdX;
-    rl=vec3(c*rl.x-s*rl.z,rl.y,s*rl.x+c*rl.z);
-    nb=normalize(mix(normalize(n+rl*k),bn,mk*k));
-  }
+  // мокрый лак чуть рябит. Сами капли на своей машине живут отдельно, в draw/beads.js
+  vec3 nb=m.coat>.3&&!back?normalize(n+(nz.rgb-.5)*.012*uWet):n;
   Lit L;
   L.d=vec3(0.);
   L.s=vec3(0.);
