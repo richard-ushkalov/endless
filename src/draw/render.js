@@ -126,6 +126,7 @@ export class Pipeline {
       'rv1',
       'hal',
       'scn',
+      'raw',
       'cab',
       'glo',
       'sme',
@@ -153,6 +154,7 @@ export class Pipeline {
     this.rv0 = rt(W / 4, Hh / 8);
     this.rv1 = rt(W / 4, Hh / 8);
     this.hal = rt(W / 4, Hh / 4);
+    this.raw = rt(W, Hh);
     this.scn = rt(W, Hh, { mips: true });
     this.cab = rt(W, Hh, { depthBuffer: true, samples: this.samples });
     this.cbl = rt(W, Hh);
@@ -287,7 +289,9 @@ export class Pipeline {
     g.uInvP.value.copy(inv);
     g.uFrame.value = this.frame % 64;
     g.uRes.value.set(this.w, this.h);
-    this.pass(this.motion.gather, this.scn);
+    this.pass(this.motion.gather, this.raw);
+    this.motion.comb.u.t.value = this.raw.texture;
+    this.pass(this.motion.comb, this.scn);
   }
   /** Скорость каждого пикселя за выдержку и самая быстрая рядом с ним */
   speeds(f, inv, R3) {
@@ -439,8 +443,9 @@ export class Pipeline {
     hu.uHide.value = f.hideMain;
     f.cabin ? this.rcam.layers.disable(3) : this.rcam.layers.enable(3);
     f.cabin ? this.cam.layers.enable(4) : this.cam.layers.disable(4);
-    this.view(this.rcam, this.refl, -1, false);
-    {
+    // сухая дорога ничего не отражает: весь второй вид на мир можно не рисовать
+    if (this.wet > 0.03 || f.cut) {
+      this.view(this.rcam, this.refl, -1, false);
       const u = this.strk.u;
       u.t.value = this.refl.texture;
       u.uLod.value = 1;

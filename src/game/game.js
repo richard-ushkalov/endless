@@ -135,6 +135,8 @@ export class Game {
     this.head.reset();
     this.tracks.reset(this);
     this.trample.reset(this);
+    k.world.reset();
+    k.litter.reset();
     this.exhaust.reset();
     this.clutter.reset();
     this.hero.repair();
@@ -155,6 +157,8 @@ export class Game {
       crashT: 0,
       over: false,
       busted: false,
+      turned: 0, // сколько раз свернул на перекрёстке
+      past: 0, // метров проехано до последнего поворота: на новой дороге счёт s свой
       cut: true,
       bag: -1,
       flashT: 0,
@@ -419,7 +423,7 @@ export class Game {
         if (q > 0.45) sp = Math.max(sp, q);
       }
     }
-    this.rain = clamp(T.rainAt(c.s), 0.1, 2);
+    this.rain = clamp(T.rainAt(c.s), 0.1 * T.val('WET', c.s), 2);
     const kw = sat((c.vS - 9) / 30) * dry,
       w = c.wheels;
     c.wet = Math.max(w[0].wet, w[1].wet) * kw;
@@ -509,7 +513,7 @@ export class Game {
     this.over = true;
     const c = this.car,
       st = this.store,
-      dist = Math.max(0, c.s),
+      dist = Math.max(0, c.s + this.past),
       prev = st.best,
       r = {
         score: Math.round(this.score),

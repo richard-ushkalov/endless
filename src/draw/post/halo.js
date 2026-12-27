@@ -58,7 +58,7 @@ void main(){
   }
   c*=uAirK;
   {
-    float s=0.,t0=1.5,Tm=min(T,90.);
+    float s=0.,t0=1.5,Tm=max(min(T,90.),t0); // капот ближе полутора метров: без max свет выходил отрицательным и сбивал экспозицию
     for(int i=0;i<9;i++){
       float k=(float(i)+.5)/9.,t=t0+(Tm-t0)*k*k,dt=(Tm-t0)*2.*k/9.;
       vec3 g=uCam+d*t;

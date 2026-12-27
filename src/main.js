@@ -5,6 +5,8 @@ import { Game } from './game/game.js';
 import { present } from './view/view.js';
 import { onDoor } from './view/walk.js';
 import { Pace } from './view/pace.js';
+import { chart } from './ui/map.js';
+import { crossing, hop, Joins, swing } from './road/join.js';
 import { Store, SEEDS, HOME_SEED } from './game/store.js';
 import { Settings } from './game/settings.js';
 import { auto, lower, Q, remember } from './draw/quality.js';
@@ -194,7 +196,7 @@ function missing() {
       score: G.score,
       best: store.best?.score || 0,
       kmh: Math.abs(c.wreck ? c.wreck.v.z : c.vS) * 3.6,
-      dist: Math.max(0, c.s),
+      dist: Math.max(0, c.s + G.past),
       dmg: c.dmg,
       sore: c.dmg > 0.5 && (now < sore || c.dmg > 45 || G.hud === 'full'),
       combo: G.combo,
@@ -207,6 +209,7 @@ function missing() {
       dials: G.hud === 'full' || G.view !== 0 || inp.isTouch,
       rec: G.state !== 'menu',
       hide: G.hideHud,
+      map: G.state === 'run' ? chart(G) : null,
     };
     for (const m of G.mods) m.hud?.(h, G);
     return h;
@@ -262,6 +265,10 @@ function missing() {
     Object.assign(window, { __G: G, __kit: kit, __present: present, __hud: hud, __store: store, __ui: ui, __snd: snd });
     window.__go = go;
     window.__knot = (g, at) => knot(kit, g, at); // проба развязки, см. road/second.js
+    window.__hop = hop;
+    window.__swing = swing;
+    window.__joins = G.use(new Joins(kit));
+    window.__cross = (g, at, kind) => crossing(kit, g, at, kind); // проба перекрёстка, см. road/join.js
     window.__resize = (w, h, k) => {
       kit.pipe.size(w, h, k);
       G.osd.size(w / h);

@@ -23,8 +23,9 @@ const MIX = {
   field: { old: 60, suv: 25, van: 15 },
 };
 MIX.bridge = MIX.fork = MIX.ramp = MIX.hw;
+MIX.grove = MIX.alley = MIX.touge;
 /** Насколько гуще или реже поток на участке: рядов меньше — машин меньше */
-const DENSE = { hw: 1, fork: 1, bridge: 1, avenue: 0.85, ramp: 0.5, touge: 0.2, field: 0.07 };
+const DENSE = { hw: 1, fork: 1, bridge: 1, avenue: 0.85, ramp: 0.5, touge: 0.2, field: 0.07, grove: 0.2, alley: 0.2 };
 const still = {
   v: 0,
   a: 0,

@@ -45,7 +45,8 @@ export function makePuddles(tex, road) {
       e1 = opp ? 14.4 : road.val('ER', s) - L0,
       a0 = opp ? -1.4 : road.val('AL', s) - L0,
       a1 = opp ? 17.8 : road.val('AR', s) - L0;
-    if (u > a1 - 0.2 || u < a0 + 0.1) return 0;
+    const wet = road.val('WET', s);
+    if (u > a1 - 0.2 || u < a0 + 0.1 || wet < 0.02) return 0;
     s = ((s % 4096) + 4096) % 4096;
     const xl = (((u % lw) + lw) % lw) - lw / 2,
       X = x + road.xoff,
@@ -53,20 +54,23 @@ export function makePuddles(tex, road) {
       fine = g(X / 8, s / 8) - 0.5;
     if (kind === KIND.DIRT) {
       const rut = Math.exp(-(((Math.abs(xl) - 0.82) / 0.36) ** 2));
-      return smooth(0.5, 0.66, rut * 0.42 + wide * 0.62 + fine * 0.3);
+      return wet * smooth(0.5, 0.66, rut * 0.42 + wide * 0.62 + fine * 0.3);
     }
     const tr = u > e0 && u < e1 ? Math.exp(-(((Math.abs(xl) - 0.8) / 0.27) ** 2)) : 0,
       edge = Math.min(u - a0, a1 - u);
-    return smooth(
-      0.5,
-      0.7,
-      wide * 0.8 +
-        (g(X / 96 + 0.13, s / 409.6) - 0.5) * 0.62 +
-        tr * 0.13 +
-        fine * 0.3 +
-        smooth(e1 - 0.3, e1 + 2.4, u) * 0.12 +
-        (kind === KIND.OLD ? 0.1 * smooth(1.4, 0.4, edge) : kind === KIND.CITY ? 0.13 * smooth(1.3, 0.2, edge) : 0) -
-        0.12,
+    return (
+      wet *
+      smooth(
+        0.5,
+        0.7,
+        wide * 0.8 +
+          (g(X / 96 + 0.13, s / 409.6) - 0.5) * 0.62 +
+          tr * 0.13 +
+          fine * 0.3 +
+          smooth(e1 - 0.3, e1 + 2.4, u) * 0.12 +
+          (kind === KIND.OLD ? 0.1 * smooth(1.4, 0.4, edge) : kind === KIND.CITY ? 0.13 * smooth(1.3, 0.2, edge) : 0) -
+          0.12,
+      )
     );
   };
 }

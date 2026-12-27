@@ -95,8 +95,8 @@ float brg(vec3 p,float lz){
 
 vec3 sky(vec3 d,float town){
   float h=max(d.y,0.);
-  vec3 hor=mix(vec3(.0013,.0015,.0019),vec3(.0052,.0036,.0026),town),
-    zen=mix(vec3(.0006,.0007,.0009),vec3(.0015,.0013,.0013),town);
+  vec3 hor=mix(vec3(.00034,.00040,.00052),vec3(.0052,.0036,.0026),town),
+    zen=mix(vec3(.00022,.00026,.00034),vec3(.0015,.0013,.0013),town);
   vec3 c=mix(zen,hor,exp(-h*4.2));
   float ch=cos(uRd.w),sh=sin(uRd.w);
   vec2 q=vec2(d.x*ch-d.z*sh,d.x*sh+d.z*ch)/(d.y+.16);
@@ -310,7 +310,7 @@ void spots(vec3 w,mat3 F,vec3 n,vec3 v,float rough,inout Lit o){
   }
 }
 vec3 ambient(vec3 n,vec4 A,vec4 B){
-  vec3 up=mix(vec3(.0036,.0044,.0060),vec3(.0085,.0063,.0048),B.z),dn=lampCol(B.x)*.105*A.z+vec3(.004);
+  vec3 up=mix(vec3(.0011,.0013,.0018),vec3(.0085,.0063,.0048),B.z),dn=lampCol(B.x)*.105*A.z+vec3(.0010,.0010,.0010)+vec3(.003)*B.z;
   vec3 a=mix(dn,up,n.y*.5+.5);
   return a+vec3(.62,.44,.235)*A.w*(.75+.35*n.y);
 }

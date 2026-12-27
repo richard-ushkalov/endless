@@ -82,6 +82,41 @@ export const SHAPE = {
     pace: 0.6,
     lanes1: true, // попутный ряд один
   },
+  // роща и аллея: старая двухрядная дорога без отбойников, лес начинается сразу за обочиной
+  grove: {
+    lw: 3.5,
+    l0: -7,
+    open: 0b0110,
+    op: 0b0010,
+    al: 0.45,
+    ar: 0.45,
+    wl: 2.1,
+    wr: 2.1,
+    tl: SIDE.OPEN,
+    tr: SIDE.OPEN,
+    kind: KIND.OLD,
+    grip: 0.97,
+    opp: 0,
+    pace: 0.72,
+    lanes1: true,
+  },
+  alley: {
+    lw: 3.3,
+    l0: -6.6,
+    open: 0b0110,
+    op: 0b0010,
+    al: 0.35,
+    ar: 0.35,
+    wl: 1.7,
+    wr: 1.7,
+    tl: SIDE.OPEN,
+    tr: SIDE.OPEN,
+    kind: KIND.OLD,
+    grip: 0.96,
+    opp: 0,
+    pace: 0.66,
+    lanes1: true,
+  },
   // фигура: любая линия в пространстве, без встречного полотна
   knot: {
     lw: 3.6,
@@ -160,6 +195,9 @@ export const MOOD = {
   avenue: { lamp: 1, led: 0.25, fog: 1 / 520, town: 1, wood: 0 },
   touge: { lamp: 0, led: 0, fog: 1 / 260, town: 0.03, wood: 1 },
   field: { lamp: 0, led: 0, fog: 1 / 480, town: 0.05, wood: 0 },
+  // leaf — сколько опавших листьев, pine — хвоя вместо них, dry — дождя здесь не было
+  grove: { lamp: 0, led: 0, fog: 1 / 620, town: 0, wood: 1, leaf: 0.16, pine: 1, dry: 1 },
+  alley: { lamp: 0, led: 0, fog: 1 / 560, town: 0, wood: 1, leaf: 0.62, pine: 0, dry: 1 },
   bridge: { lamp: 1, led: 1, fog: 1 / 700, town: 1, wood: 0 },
   fork: { lamp: 1, led: 1, fog: 1 / 620, town: 0.3, wood: 0.45 },
   ramp: { lamp: 0, led: 1, fog: 1 / 620, town: 0.2, wood: 0.8 },
@@ -169,4 +207,4 @@ export const MOOD = {
 
 /** Как светится сам воздух: вдали от города, над городом и под фонарями. Считают двое: дымку вдоль дороги — track.js,
     дымку рядом — glsl.js. Заметно темнее асфальта под фонарём: иначе ночь серая, а фонари и небо почти одной яркости */
-export const AIR = { dark: [0.0012, 0.0014, 0.0018], town: [0.0032, 0.0023, 0.0017], lamp: 0.0026 };
+export const AIR = { dark: [0.0003, 0.00035, 0.00045], town: [0.0032, 0.0023, 0.0017], lamp: 0.0026 };

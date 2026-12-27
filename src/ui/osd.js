@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { CAM, DASH } from './font.js';
 import { setting } from '../game/settings.js';
+import { map } from './map.js';
 
 setting({
   id: 'game.hud',
@@ -146,7 +147,9 @@ export class Osd {
     this.tex.needsUpdate = true;
     if (h.hide) return;
     this.up = h.play && h.dials && this.W < 760 ? 86 : 0; // узкий кадр: всё, что по центру внизу, встаёт над скоростью
-    this.stamp(h);
+    if (h.map)
+      map(this.g, h.map, this.W - this.pad[1] - 92, this.pad[0] + 176); // на месте даты и REC
+    else this.stamp(h);
     if (h.play) this.ride(h);
     if (h.line)
       this.text(h.line, this.W / 2, this.H - this.pad[2] - this.up - (h.combo > 0 ? 72 : 26), 25, {

@@ -5,8 +5,8 @@ import { FORK } from './fork.js';
 import { FIGURES, figure } from './figure.js';
 
 const PLAIN = ['led', 'half', 'forest', 'mist', 'city'];
-const SPECIAL = ['touge', 'avenue', 'bridge', 'field'];
-const LONG = { avenue: [820, 1240], bridge: [700, 920], field: [720, 1050] };
+const SPECIAL = ['grove', 'alley', 'bridge']; // touge, avenue и field живы: впиши их сюда, и они снова попадутся на трассе
+const LONG = { avenue: [820, 1240], bridge: [700, 920], field: [720, 1050], grove: [1500, 2300], alley: [700, 1100] };
 
 /** Кривизна и уклон шоссе: дуги от 560 м радиусом, подъёмы до 6 %. Круче нельзя: на 260 км/ч машина не удержится */
 const bend = (s, seed) => 0.0014 * noise1(s / 300, seed + 1) + 0.0004 * noise1(s / 170, seed + 2);
@@ -110,7 +110,15 @@ function build(type, mood, s0, seed, i, list) {
     len = Math.round(a + (b - a) * hash(own, 1));
   q.s1 = s0 + len;
   const edge = s => smooth(0, 90, s - s0) * smooth(0, 90, q.s1 - s);
-  if (type === 'field') {
+  if (type === 'grove' || type === 'alley') {
+    // лесная дорога петляет: радиусы от 110 м, холмы до 5 %. Аллея почти прямая
+    const m = type === 'alley' ? 0.0016 : 0.0078;
+    q.k = s => {
+      const n = noise1(s / (type === 'alley' ? 170 : 96), own + 7);
+      return edge(s) * m * Math.sign(n) * smooth(0.08, 0.75, Math.abs(n));
+    };
+    q.g = s => edge(s) * (0.036 * noise1(s / 120, own + 8) + 0.014 * noise1(s / 47, own + 9));
+  } else if (type === 'field') {
     q.k = s => edge(s) * (0.0085 * noise1(s / 74, own) + 0.004 * noise1(s / 31, own + 1));
     q.g = s => edge(s) * (0.052 * noise1(s / 66, own + 2) + 0.02 * noise1(s / 27, own + 3));
   } else if (type === 'bridge') {
@@ -157,7 +165,7 @@ export function* route(seed, only = null, way = '') {
     return bag.splice(find(), 1)[0];
   };
   if (only?.list) {
-    const q = put(only.shape || 'knot', 'line', 0, only.list);
+    const q = put(only.shape || 'knot', only.mood || 'line', 0, only.list);
     q.fig.lift = only.lift || 0;
     yield q;
     only = 'hw';

@@ -1,7 +1,7 @@
 // Шейдер земли по сторонам дороги: обочина и трава, скала над серпантином, поле, вода под мостом, улицы города.
 import { VERT, STAND, FRAG } from '../../draw/glsl.js';
 import { SKYLINE } from '../../draw/skyline.js';
-import { ANCHOR } from './road.js';
+import { ANCHOR, CARPET } from './road.js';
 
 export const landVS =
   VERT +
@@ -11,7 +11,7 @@ export const landVS =
 uniform sampler2D tRel;
 in vec4 aS;
 out vec3 vP,vN;
-out vec4 vA,vB,vL;
+out vec4 vA,vB,vL,vF;
 out float vD; // метры от края полотна
 out float vTop; // земля поднята до колосьев: вдали отдельные стебли уже не видны
 vec2 rel(int k,float d){
@@ -39,18 +39,26 @@ void main(){
   vA=rd(d,3);
   vA.w=0.;
   vB=rd(d,4);
+  vF=rd(d,11);
   gl_Position=stand(p);
 }`;
 export const landFS =
   FRAG +
+  CARPET +
   /* glsl */ `
 in vec3 vP,vN;
-in vec4 vA,vB,vL;
+in vec4 vA,vB,vL,vF;
 in float vD,vTop;
 ` +
   SKYLINE +
   /* glsl */ `
+uniform vec2 uJoin;
 void main(){
+  if(uJoin.y>.5){
+    // у перекрёстка земля поделена: квадрат посередине — у главной, полосы вдоль боковой — у неё
+    float a=abs(-vP.z-uJoin.x),b=abs(vP.x);
+    if(uJoin.y>1.5?(a<15.||(b>15.&&a<230.)):(a<15.&&b>15.&&b<230.))discard;
+  }
   if(uMirror<0.&&vP.y<-.03)discard; // из лужи не видно того, что ниже неё; под площадкой земля лежит чуть глубже асфальта
   vec3 n=normalize(vN),v=vV;
   float dist=length(v),s=uS-vP.z,D=-vP.z;
@@ -96,6 +104,16 @@ void main(){
       alb=mix(alb,top,vTop);
       nn=normalize(mix(nn,normalize(normalize(vH)*.55+vec3((e1.r-.5)*.7,.75,(e1.b-.5)*.7)),vTop));
     }
+  }
+  if(vF.z>.02&&steep<.99){
+    // лесная подстилка: хвоя или листва, поверх — свежие листья, у самой дороги — земля под травой
+    float near=1.-smoothstep(.9,2.4,vD+.8*(g1.r-.5));
+    vec3 nl;
+    vec4 F=forestFloor(q,vF.x,vF.y,g2.g,nl);
+    vec3 sod=mix(vec3(.030,.028,.014),vec3(.050,.038,.022),g1.g)*(.6+.7*g3.r);
+    float k=vF.z*(1.-steep)*mix(1.,.45+.55*step(.62,g3.r*.6+F.a*.5),near);
+    alb=mix(mix(alb,sod,vF.z*near),F.rgb,k);
+    nn=normalize(mix(nn,normalize(n+nl),k));
   }
   if(vL.x>.01){
     // двор между домами: асфальт поперечных улиц и плитка

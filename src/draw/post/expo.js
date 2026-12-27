@@ -17,7 +17,7 @@ void main(){
   vec3 s=vec3(0.);
   for(int i=0;i<4;i++){
     vec3 c=textureLod(t,vQ+px*(vec2(i&1,i>>1)*2.-1.),3.).rgb;
-    float y=luma(c),q=step(1e-5,y); // ровный ноль — это салон поверх улицы, его камера не меряет
+    float y=max(luma(c),0.),q=step(1e-5,y); // ровный ноль — это салон поверх улицы, его камера не меряет
     l+=log(min(y,cap)+.0002)*q;
     s+=c*min(1.,cap/max(y,1e-5))*q;
     w+=q;
@@ -54,7 +54,7 @@ export const expoPass = () =>
     uBase: 6,
     uNight: 0.8,
     uMin: 1.2,
-    uMax: 16,
+    uMax: 12,
     uWarm: 0.2,
     uK: new THREE.Vector3(1, 1, 1),
   });

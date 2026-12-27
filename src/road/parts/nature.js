@@ -115,10 +115,38 @@ const TALL = {
   };
 
 export function forest(W, sh, tex) {
-  const mt = plants(sh, tex.pic);
+  const mt = plants(sh, tex.pic),
+    mf = plants(sh, tex.pic, { FAR: 1 });
   /** Край полотна со стороны side, за которым начинается земля */
   const brim = (t, side, s) => (side > 0 ? t.val('BR', s) : -t.val('BL', s)),
-    grow = (...a) => W.near(W.pool(cross(), mt, ...a));
+    grow = (gap, ahead, aft, fn, layer, per) => {
+      // у шоссе вблизи стоят настоящие деревья, карточки начинаются там, где те кончаются
+      W.near(
+        W.pool(
+          cross(),
+          mt,
+          gap,
+          ahead,
+          aft,
+          (t, k, j) => t.on((k + 0.5) * gap).type !== 'hw' && fn(t, k, j),
+          layer,
+          per,
+        ),
+      );
+      if (gap > 5)
+        W.near(
+          W.pool(
+            cross(),
+            mf,
+            gap,
+            ahead,
+            aft,
+            (t, k, j) => t.on((k + 0.5) * gap).type === 'hw' && fn(t, k, j),
+            layer,
+            per,
+          ),
+        );
+    };
   grow(
     9,
     620,
@@ -127,7 +155,8 @@ export function forest(W, sh, tex) {
       const h = a => hash(t.seed, 180 + j * 11 + a, k),
         s = (k + h(0)) * 9,
         type = t.on(s).type;
-      if (type === 'avenue' || type === 'bridge' || type === 'field') return null;
+      if (type === 'avenue' || type === 'bridge' || type === 'field' || type === 'grove' || type === 'alley')
+        return null;
       const right = j % 2 === 0,
         side = right ? 1 : -1,
         row = j >> 1,
@@ -169,7 +198,15 @@ export function forest(W, sh, tex) {
       const h = a => hash(t.seed, 420 + j * 9 + a, k),
         s = (k + h(0)) * 3,
         type = t.on(s).type;
-      if (type === 'avenue' || type === 'bridge' || t.val('RYE', s) > 0.5 || t.val('WATER', s) > 0.2) return null;
+      if (
+        type === 'avenue' ||
+        type === 'bridge' ||
+        type === 'grove' ||
+        type === 'alley' ||
+        t.val('RYE', s) > 0.5 ||
+        t.val('WATER', s) > 0.2
+      )
+        return null;
       const side = j % 2 ? 1 : -1,
         steep = type === 'touge',
         r = h(3),

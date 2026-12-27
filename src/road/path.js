@@ -15,6 +15,9 @@ const F32 = [
   ...['L0', 'LW', 'EL', 'ER', 'AL', 'AR', 'WL', 'WR', 'OX', 'GRIP', 'PACE'], // ряды, краевые линии, асфальт, стены, встречная
   ...['BL', 'BR', 'KERB'], // край полотна, за которым начинается земля; высота тротуара
   ...['lamp', 'led', 'fog', 'town', 'wood', 'CITY', 'RYE', 'WATER', 'HILLS'], // настроение и земля вокруг
+  'LEAF', // сколько на земле листьев, 0…1
+  'PINE', // земля в хвое: 1 — сосновая роща, 0 — лиственный ковёр
+  'WET', // мокрая ли дорога: 0 — дождя здесь не было
   'HAIR', // подход к шпильке и она сама: там цветной асфальт и полосы торможения
 ];
 const U8 = ['M', 'O', 'KIND', 'TL', 'TR'];
@@ -158,8 +161,9 @@ export class Path {
     for (let j = 0; j <= PAGE; j++) {
       const s = p.s0 + j,
         q = this.on(s),
-        k = q.k(s),
-        g = q.g(s);
+        still = this.join ? smooth(25, 130, Math.abs(s - this.join.s)) : 1,
+        k = q.k(s) * still,
+        g = q.g(s) * still;
       if (j === PAGE) p.end = [h, x, y, z];
       const c = Math.cos(h),
         n = Math.sin(h);
@@ -184,8 +188,8 @@ export class Path {
       if (this.range && (s < this.range[0] || s > this.range[1]))
         for (const e of ['NX', 'NZ', 'UX', 'UY', 'UZ']) p[e][j] = 0;
       const m = s + 0.5,
-        km = this.on(m).k(m),
-        gm = this.on(m).g(m),
+        km = this.on(m).k(m) * still,
+        gm = this.on(m).g(m) * still,
         hm = h + km / 2;
       p.VK[j] = q.g(s + 0.5) - q.g(s - 0.5);
       x += Math.sin(hm);
@@ -253,9 +257,10 @@ export class Path {
     p.OX[j] = p.WL[j] - 1 - 62 * ox * ox;
     const land = T => (q.type === T ? smooth(0, 60, s - q.s0) * smooth(0, 60, q.s1 - s) : 0);
     // в поле стена далеко, а земля начинается сразу за колеёй
-    const rye = land('field');
-    p.BL[j] = lerp(Math.min(p.AL[j] - 0.02, p.WL[j] - 0.15), p.AL[j] - 0.02, rye);
-    p.BR[j] = lerp(Math.max(p.AR[j] + 0.02, p.WR[j] + 0.15), p.AR[j] + 0.02, rye);
+    const rye = land('field'),
+      soft = Math.max(rye, land('grove'), land('alley'));
+    p.BL[j] = lerp(Math.min(p.AL[j] - 0.02, p.WL[j] - 0.15), p.AL[j] - 0.02, soft);
+    p.BR[j] = lerp(Math.max(p.AR[j] + 0.02, p.WR[j] + 0.15), p.AR[j] + 0.02, soft);
     p.KERB[j] = 0.15 * ((S.tl === SIDE.KERB) * smooth(0, 14, s - q.s0) * smooth(0, 14, q.s1 - s) * this.dip(q, s));
     p.GRIP[j] = mix('grip');
     p.PACE[j] = mix('pace');
@@ -267,6 +272,11 @@ export class Path {
       w = smooth(0, 160, s - q.s0),
       wl = smooth(0, 50, s - q.s0);
     for (const k of ['led', 'fog', 'town', 'wood']) p[k][j] = lerp(pr.amb[k], q.amb[k], w);
+    p.LEAF[j] =
+      lerp(pr.amb.leaf ?? pr.amb.wood * 0.22, q.amb.leaf ?? q.amb.wood * 0.22, w) *
+      (0.75 + 0.5 * noise1(s / 37, this.seed + 41));
+    p.PINE[j] = lerp(pr.amb.pine ?? 0.5, q.amb.pine ?? 0.5, w);
+    p.WET[j] = lerp(pr.amb.dry ? 0 : 1, q.amb.dry ? 0 : 1, w);
     p.lamp[j] =
       lerp(pr.amb.lamp, q.amb.lamp, wl) *
       (q.fig && q.fig.roof[Math.max(0, s - q.s0)] < 13 ? 0 : 1) *
@@ -427,10 +437,12 @@ export class Path {
   /** Стены в точке x. За развилкой между дорогами стоит остров, и у каждой стена своя; без x — у главной.
    *  Так же и у стартовой площадки: пока не кончился остров, у неё и у шоссе свои стены */
   wallL(s, x) {
+    if (this.join && Math.abs(s - this.join.s) < 4.6) return -1e3; // перекрёсток: стены нет
     if (beyond(x) && isle(s)) return LOT.back;
     return x > FORK.gap && this.isle(s) ? FORK.axis - FORK.half : this.val('WL', s);
   }
   wallR(s, x) {
+    if (this.join && Math.abs(s - this.join.s) < 4.6) return 1e3;
     if (x !== undefined && lotNear(s) && (beyond(x) || !isle(s))) return rim(s);
     return !(x > FORK.gap) && this.isle(s) ? FORK.axis - FORK.half - 1.4 : this.val('WR', s);
   }
@@ -477,7 +489,7 @@ export class Path {
       near = [];
     let cr = 400,
       cl = 400;
-    if (q.type === 'touge' || q.type === 'field') {
+    if (q.type === 'touge' || q.type === 'field' || q.type === 'grove' || q.type === 'alley') {
       // срединная линия между ветвями: земля каждой ветви кончается там, где ближе уже другая
       for (let d = 6; d < 620; d += 6)
         for (const g of [-1, 1]) {
@@ -500,6 +512,7 @@ export class Path {
       rye = this.val('RYE', s),
       opp = ox > BL - 40,
       pipe = (q.type === 'fork' && this.cut?.s !== q.nose) || q.type === 'ramp' ? q : null;
+    const S0 = { grove: q.type === 'grove' || q.type === 'alley' };
     for (let side = 0; side < 2; side++) {
       const c = side ? cr : cl,
         e = side ? BR : opp ? ox - 19.6 : BL,
@@ -552,6 +565,18 @@ export class Path {
         if (pipe && (side || pipe.type === 'ramp')) {
           const d = s - pipe.nose;
           y += 7.4 * mound(d) * smooth(0, 1.2, w) + 5.6 * tail(d) * smooth(0, 11, w) * (1 - smooth(20, 90, w));
+        }
+        if (S0.grove) {
+          // лесная обочина: неглубокая канава, за ней земля волнами, местами откос
+          const bank = 1.5 * noise1(s / 64, this.seed + 51 + side) + 0.35;
+          const own = q.fig ? 1 - smooth(8, 15, w) : 1, // у боковой дороги своя земля только вдоль неё
+            cross = this.join ? smooth(9, 24, Math.abs(s - this.join.s)) : 1;
+          y =
+            -0.1 * smooth(0, 0.8, w) -
+            0.32 * smooth(1, 2.3, w) +
+            0.3 * smooth(2.3, 4, w) +
+            (bank * smooth(3, 11, w) + 0.5 * rough * smooth(3, 9, w)) * own * cross -
+            0.2 * (1 - cross) * smooth(0, 2, w);
         }
         if (city > 0) y = lerp(y, kerb, city);
         if (wtr > 0) y = lerp(y, -16 - (py - this.val('Y', q.s0)), smooth(0.05, 0.6, wtr) * smooth(0, 1, w));

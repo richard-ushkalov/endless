@@ -103,13 +103,13 @@ float dist(vec2 u,float z){
 void main(){
   vec4 c0=texelFetch(tCol,ivec2(gl_FragCoord.xy),0);
   if(c0.a>1.){
-    o=vec4(c0.a>1.6?vec3(0.):c0.rgb,1.);
+    o=vec4(c0.a>1.6?vec3(0.):c0.rgb,0.);
     return;
   }
   // узор из рядов, а не белый шум: соседние пиксели берут разные пробы, и штрих не рассыпается на песок
   vec2 g0=gl_FragCoord.xy+uFrame*5.588238;
   float jt=fract(52.9829189*fract(dot(g0,vec2(.06711056,.00583715))));
-  float zl=dist(vQ,texelFetch(tDepth,ivec2(gl_FragCoord.xy),0).r);
+  float zl=dist(vQ,texelFetch(tDepth,ivec2(gl_FragCoord.xy),0).r),run=0.;
   vec3 c=c0.rgb;
   // клетки не должны быть видны: край клетки размыт
   vec2 vn=texelFetch(tMax,clamp(ivec2(gl_FragCoord.xy/(2.*float(${TILE}))+(vec2(jt,fract(jt*7.31+.5))-.5)*.5),ivec2(0),textureSize(tMax,0)-1),0).xy;
@@ -127,7 +127,7 @@ void main(){
     vec2 v0=q0.xy;
     float l0=length(v0),W=.001,A=0.;
     vec3 B=c*W,F=vec3(0.);
-    int N=ln>30.?PAIRS:ln>12.?PAIRS*2/3:PAIRS/3;
+    int N=ln>12.?PAIRS:ln>5.?PAIRS*2/3:PAIRS/3;
     for(int i=0;i<N;i++){
       float t=(float(i)+jt)/float(N)-.5;
       // то, что пролетело перед пикселем: закрывало его, пока было не дальше половины своего пути
@@ -156,6 +156,7 @@ void main(){
     }
     A/=float(N);
     c=B/W*(1.-A)+F/float(N);
+    run=smoothstep(2.,6.,max(l0,ln*sat(A*4.)));
   }
   // ореол посчитан в четверть размера: поднимаем с оглядкой на глубину, чтобы не было квадратов по краям машин
   vec2 hr=vec2(textureSize(tHalo,0)),g=vQ*hr-.5,b=floor(g),f=g-b;
@@ -170,7 +171,20 @@ void main(){
     hw+=k;
   }
   c+=hs/hw;
-  o=vec4(c,1.);
+  o=vec4(c,run); // насколько пиксель смазан: по этому числу следующий проход убирает узор проб
+}`;
+// Узор проб. В квадрате 3×3 у этого узора девять разных сдвигов, и среднее по нему — как вдевятеро больше проб.
+// Без него на тонких светлых стволах видна гребёнка. Резкие места не трогаем
+const combFS = /* glsl */ `
+uniform sampler2D t;
+void main(){
+  vec2 e=1./vec2(textureSize(t,0));
+  vec4 c=texelFetch(t,ivec2(gl_FragCoord.xy),0);
+  if(c.a>.01){
+    vec4 s=texture(t,vQ+e*vec2(.5,.5))+texture(t,vQ+e*vec2(-.5,.5))+texture(t,vQ+e*vec2(.5,-.5))+texture(t,vQ-e*.5);
+    c.rgb=mix(c.rgb,s.rgb*.25,c.a);
+  }
+  o=vec4(c.rgb,1.);
 }`;
 
 const V4 = n => Array.from({ length: n }, () => new THREE.Vector4());
@@ -205,9 +219,10 @@ export class Motion {
       uRes: new THREE.Vector2(),
     });
     this.gather.m.defines = { PAIRS: Q.defs.PAIRS };
+    this.comb = new Pass(combFS, { t: null });
     this.cap = 0.09; // длиннее этой доли высоты кадра штрих не бывает
   }
   passes() {
-    return [this.vel, this.row, this.near, this.gather];
+    return [this.vel, this.row, this.near, this.gather, this.comb];
   }
 }

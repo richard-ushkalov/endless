@@ -34,7 +34,7 @@ export function rainAt(road, s) {
   const hills = road.val('HILLS', s);
   let r = sky(road.seed, s, 'rain') * (0.93 + 0.14 * noise1(s / 210, road.seed + 9));
   if (hills > 0) r = lerp(r, 0.75 + 0.85 * tempest(road.on(s)), hills);
-  return r;
+  return r * road.val('WET', s);
 }
 
 /**

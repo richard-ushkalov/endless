@@ -57,17 +57,17 @@ export class Net {
     return hit;
   }
   /** Лента из кусков list; pose — курс и место её начала */
-  add({ list, shape = 'knot', pose, lift = 0, open, half = 9, fade = [0, 0] }) {
+  add({ list, shape = 'knot', mood, pose, lift = 0, open, half = 9, fade = [0, 0], wood = false, join }) {
     const own = this.ribbons.length + 1,
-      T = new Track(this.kit.track.seed, { list, shape, lift });
+      T = new Track(this.kit.track.seed, { list, shape, mood, lift });
     T.origin = pose;
     T.open = open;
-    T.start(this.kit.track.seed, { list, shape, lift });
+    T.start(this.kit.track.seed, { list, shape, mood, lift });
     const len = T.sections[0].fig.len,
       a = -1024,
       b = a + len;
     T.range = [a, b];
-    T.start(this.kit.track.seed, { list, shape, lift });
+    T.start(this.kit.track.seed, { list, shape, mood, lift });
     this.put(own, T, a, b, half);
     T.roofAt = s => this.level(own, T, s, 1, half + 2);
     T.over = s => this.level(own, T, s, -1, half + 5);
@@ -85,7 +85,15 @@ export class Net {
       uOver: F(new THREE.Vector2(1e6, 0)),
       uCross: F(new THREE.Vector4()),
     };
-    const W = new World(this.kit.scene, sh, this.tex, true);
+    sh.uJoin = F(new THREE.Vector2(0, 0));
+    sh.uMe = F(new THREE.Vector2());
+    T.join = join;
+    const W = new World(
+      this.kit.scene,
+      sh,
+      wood ? { ...this.tex, woods: this.kit.world.woods } : this.tex,
+      wood ? 'wood' : true,
+    );
     W.sky.visible = false;
     const q = { own, T, W, sh, a, b, len };
     this.ribbons.push(q);
@@ -110,7 +118,12 @@ export class Net {
           s = t;
         }
       }
+      const near = s,
+        lx = (x - q.T.val('X', near)) * q.T.val('NX', near) + (z - q.T.val('Z', near)) * q.T.val('NZ', near);
       s = Math.min(s, q.a + 150);
+      q.W.me = { s: near, x: lx };
+      q.sh.uMe.value.set(lx, s - near);
+      q.sh.uJoin.value.set(q.T.join ? q.T.join.s - s : 0, q.T.join ? (q.T.join.main ? 1 : 2) : 0);
       q.T.update(s, A, sc);
       q.sh.uS.value = ((s % 4096) + 4096) % 4096;
       q.W.update(q.T, s, 1);

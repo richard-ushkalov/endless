@@ -20,6 +20,9 @@ out vec4 vA,vB;
 flat out vec4 vRect;
 flat out vec2 vAx; // куда смотрит правый край карточки
 out float vHt;
+#ifdef FAR
+flat out float vFar;
+#endif
 #ifdef RYE
 uniform sampler2D tTramp;
 uniform float uS;
@@ -34,6 +37,9 @@ void main(){
   vP=at+vec3(position.x*iB.x,position.y*iB.y,0.);
   vUv=vec2(iB.z+position.x*iB.x/64.,mix(vRect.y,vRect.w-.006,position.y));
 #else
+#ifdef FAR
+  vFar=smoothstep(135.,160.,length(vec2(at.x-uBeam.x,at.z)));
+#endif
   float a=iB.w*6.283,c=cos(a),s=sin(a);
   vRect=uCell[int(iA.w+.5)];
   vAx=position.z<.5?vec2(c,s):vec2(-s,c);
@@ -78,11 +84,17 @@ in vec4 vA,vB;
 flat in vec4 vRect;
 flat in vec2 vAx;
 in float vHt;
+#ifdef FAR
+flat in float vFar;
+#endif
 #ifdef RYE
 flat in float vDeep;
 #endif
 uniform sampler2D tFlora,tFloraN;
 void main(){
+#ifdef FAR
+  if(texelFetch(tNoise,ivec2(mod(gl_FragCoord.xy,256.)),0).a>=vFar)discard;
+#endif
   vec2 size=vec2(textureSize(tFlora,0)),dx=dFdx(vUv)*size,dy=dFdy(vUv)*size;
   float lod=max(.5*log2(max(max(dot(dx,dx),dot(dy,dy)),1e-6)),0.);
   vec2 m=.6*exp2(min(lod,6.))/size; // уменьшенные копии не должны захватывать соседние клетки

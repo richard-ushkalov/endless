@@ -24,6 +24,31 @@ float anchor(float c,float x,vec4 W,vec4 K,float ox){
 uniform float uFace;
 float line(float z,float st){ return -z*uFace-mod(uRd.z,st); }
 `;
+/** Ковёр: слои 0–1 — листва и её нормали, 2–3 — хвоя. В альфе цвета очередь листа: покажи столько, сколько просят */
+export const CARPET = /* glsl */ `
+precision highp sampler2DArray;
+uniform sampler2DArray tCarpet;
+const float TILE=1.6; // м в плитке
+vec4 leaves(vec2 q,float need,float k,out vec3 n){
+  vec2 u=q/TILE;
+  vec4 c=texture(tCarpet,vec3(u,k)),m=texture(tCarpet,vec3(u,k+1.));
+  float blur=smoothstep(.004,.03,max(fwidth(u.x),fwidth(u.y)));
+  float on=smoothstep(1.-need-.015,1.-need+.015,c.a)*step(.01,c.a);
+  n=vec3((m.x-.5)*1.9,m.z,-(m.y-.5)*1.9);
+  return vec4(c.rgb*c.rgb*(.35+.65*m.z),mix(on,sat(need*.95),blur));
+}
+vec4 forestFloor(vec2 q,float leaf,float pine,float patch_,out vec3 n){
+  vec3 n0,n1,n2;
+  vec4 a=leaves(q,1.,0.,n0),b=leaves(q*mat2(.8,.6,-.6,.8)+.7,1.,2.,n1);
+  vec4 d=leaves(q*mat2(.6,-.8,.8,.6)+.31,sat(leaf*(.45+1.3*patch_)),0.,n2);
+  float k=smoothstep(.35,.65,pine+.5*(patch_-.5));
+  vec3 c=mix(a.rgb,b.rgb*1.25,k);
+  n=mix(n0,n1,k);
+  c=mix(c,d.rgb,d.a*k);
+  n=mix(n,n2,d.a*k);
+  n=vec3(n.x,0.,n.z)*.8;
+  return vec4(c,max(d.a,1.-k));
+}`;
 const f = x => (Number.isInteger(x) ? x + '.' : String(x));
 /** Правый край стартовой площадки: то же, что rim() в lot.js */
 const RIM = `float rimAt(float s){ return ${f(LOT.wall)}+${f(LOT.right - LOT.wall)}*smoothstep(${f(LOT.in[0])},${f(LOT.in[1])},s)*(1.-smoothstep(${f(LOT.out[0])},${f(LOT.out[1])},s)); }`;
@@ -40,7 +65,7 @@ export const roadVS =
 in vec4 col,aS;
 out vec3 vP;
 out vec2 vOpp; // встречное ли полотно; близость шпильки
-out vec4 vA,vB,vL,vE,vR,vQ;
+out vec4 vA,vB,vL,vE,vR,vQ,vF;
 #ifdef YARD
 ${RIM}
 uniform vec4 uYard; // стартовая ли это площадка; её начало и конец, метров от машины; на каком метре машина
@@ -52,7 +77,7 @@ void main(){
   vA=rd(d,3);
   vB=rd(d,4);
   vL=rd(d,9);
-  vE=vR=vQ=vec4(0.);
+  vE=vR=vQ=vF=vec4(0.);
   gl_Position=stand(p);
 }
 #else
@@ -72,6 +97,7 @@ void main(){
   vE=vec4(A.xy,E.xy);
   vR=W;
   vQ=vec4(K.xyz,S.w);
+  vF=rd(d,11);
   gl_Position=stand(p);
 }
 #endif
@@ -79,14 +105,16 @@ void main(){
 export const roadFS =
   FRAG +
   `const int CRACKS=${CRACKS},HOLES=${HOLES};` +
+  CARPET +
   /* glsl */ `
 in vec3 vP;
 in vec2 vOpp;
-in vec4 vA,vB,vL,vE,vR,vQ;
+in vec4 vA,vB,vL,vE,vR,vQ,vF;
 uniform sampler2D tRefl,tReflV;
 uniform vec4 uCarA[16],uCarB[16];
 uniform float uCarV[16]; // скорость: по ней тянется след колёс в воде
 uniform int uCarN;
+uniform vec2 uJoin;
 uniform float uXoff; // uXoff — у ветвей развилки узор асфальта общий, хотя оси разные
 uniform vec2 uProjK;
 uniform vec4 uCrk[CRACKS],uHol[HOLES];
@@ -227,7 +255,7 @@ void main(){
   float ragged=kd==0?.4:kd==2?0.:.9;
   float road=smoothstep(a1+aa,a1-aa,u+ragged*(nA.g-.5))*smoothstep(a0-aa,a0+aa,u+ragged*(nA.r-.5));
   vec3 alb;
-  float wet=uWet*(1.-tun*.88);
+  float wet=vF.w*(1.-tun*.88);
   float pud=0.,rough=.9;
   float mark=0.,wear=0.;
   float xl=mod(u,lw)-lw*.5,lane=floor(u/lw)+floor(uXoff/3.6+.5);
@@ -239,7 +267,8 @@ void main(){
     float k=clamp(floor((D-uCross.x)/uCross.y+.5),0.,floor((uCross.z-uCross.x)/uCross.y+.5));
     cz=D-uCross.x-k*uCross.y;
   }
-  float tar=0.,bump=1.;
+  float tar=0.,bump=1.,lfA=0.; // листья поверх всего: сколько, цвет, нормаль
+  vec3 lfC=vec3(0.),lfN=vec3(0.,1.,0.);
   if(kd==3){
     // грунтовка: две колеи с водой, грива травы посередине, глина и камешки
     vec4 g1=texture(tNoise,q/3.),g2=texture(tNoise,q/24.);
@@ -275,8 +304,14 @@ void main(){
       // мох и прелые листья сбились к краям
       float ed=smoothstep(1.1,.1,min(u-a0,a1-u)+.9*(nA.g-.5));
       alb=mix(alb,vec3(.036,.044,.018)*(.5+nA.r),ed*.75);
-      float lf=step(.78,texture(tNoise,q*vec2(2.3,2.3)).r)*step(.52,texture(tNoise,q/11.).g+ed*.4);
-      alb=mix(alb,mix(vec3(.115,.045,.012),vec3(.13,.085,.02),nD.a),lf*near*.85);
+      if(vF.x>.01){
+        // листья на асфальте: у края сбились валиком, посередине редкие, из колеи их выдувает
+        float e=max(min(u-a0,a1-u),0.);
+        float need=vF.x*(1.15*exp(-e/.30)+.34*exp(-e/1.2)+.10+.42*smoothstep(.52,.80,nB.g+.25*(nA.r-.5)))*(1.-.75*trk);
+        vec4 F=leaves(q,sat(need),0.,lfN);
+        lfA=F.a;
+        lfC=F.rgb;
+      }
     }
     if(vOpp.y>.01&&u>e0&&u<e1){
       // перед шпилькой: красная шершавая заливка и сужающие полосы по краям ряда
@@ -285,7 +320,8 @@ void main(){
       float bar=smoothstep(.16+as,.16-as,abs(fract(s/2.)-.5)*2.)*smoothstep(.62+aa,.62-aa,abs(ed-.30-.32))*min(1.,.32/as);
       alb=mix(alb,vec3(.40,.39,.36),bar*.75*vOpp.y*smoothstep(.2,.5,nA.g*.7+nD.r*.35));
     }
-    // разметка
+    // разметка; на перекрёстке её нет
+    float jn=uJoin.y<.5?1.:smoothstep(4.9,5.2,abs(D-uJoin.x));
     float ln_=0.,w=kd==0?.085:.065,per=kd==2?8.:16.;
     float dash=smoothstep(.165+as/per,.165-as/per,abs(fract(s/per)-.5));
     dash=mix(dash,.33,sat(as/(per*.55)));
@@ -299,7 +335,7 @@ void main(){
       }
       if(solid>.5){
         ln_=smoothstep(.055+aa,.055-aa,abs(db-.105));
-        alb=mix(alb,vec3(.40,.20,.035),ln_*smoothstep(.14,.42,nA.g*.7+nD.r*.35+nC.r*.12)*.9);
+        alb=mix(alb,vec3(.40,.20,.035),ln_*jn*smoothstep(.14,.42,nA.g*.7+nD.r*.35+nC.r*.12)*.9);
         ln_=0.;
       } else ln_=smoothstep(w+aa,w-aa,db)*(kd==2&&abs(cz)<34.?1.:dash);
     }
@@ -313,7 +349,12 @@ void main(){
         ln_=max(ln_,max(z,smoothstep(w*1.3+aa,w*1.3-aa,abs(gx-h))));
       }
     }
-    ln_*=min(1.,.17/(aa*1.2)+.15);
+    ln_*=min(1.,.17/(aa*1.2)+.15)*jn;
+    if(uJoin.y>1.5){
+      // боковая: стоп-линия в своём ряду с обеих сторон
+      float o=D-uJoin.x,sd=sign(o);
+      ln_=max(ln_,smoothstep(.2+as,.2-as,abs(abs(o)-6.2))*step(sd*(p.x),0.)*step(e0,u)*step(u,e1));
+    }
     if(kd==2&&abs(cz)<20.){
       // перекрёсток: ни рядов, ни швов; зебра и стоп-линия
       float ac=abs(cz);
@@ -377,7 +418,7 @@ void main(){
       alb*=mix(1.,.50+.5*nD.a,in_);
       alb*=1.-.45*smoothstep(.12,.0,abs(r-1.));
       mark*=1.-in_;
-      pud=max(pud,smoothstep(.95,.70,r)*uWet*(1.-tun));
+      pud=max(pud,smoothstep(.95,.70,r)*vF.w*(1.-tun));
       tar*=1.-in_;
     }
     alb=mix(alb,vec3(.017,.017,.018),tar*(1.-pud));
@@ -587,5 +628,13 @@ void main(){
         1.,ao)*cut;
     }
   }
+#ifndef YARD
+  if(lfA>.004){
+    vec3 ln_=normalize(vec3(lfN.x,.62,lfN.z)),bd=normalize(vH);
+    vec3 El=(E-hb*(max(vH.y,0.)/bl+.140*(1.-.35*wet)))+hb*(.10+.90*max(dot(ln_,bd),0.));
+    vec3 lc_=lfC*mix(1.,.6,wet)*El/PI+hb*.05*wet*pow(max(dot(ln_,normalize(bd+v)),0.),20.);
+    c=mix(c,lc_,lfA);
+  }
+#endif
   outC=vec4(safe(fog(c,p,dist,A,vB)),.5);
 }`;

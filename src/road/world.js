@@ -10,13 +10,14 @@ import { roadVS, roadFS, CRACKS, HOLES } from './shade/road.js';
 import { skyFS } from './shade/sky.js';
 import { tunnel } from './parts/tunnel.js';
 import { highway } from './parts/highway.js';
-import { land, houses, forest } from './parts/nature.js';
+import { land, forest } from './parts/nature.js';
 import { city } from './parts/city.js';
 import { pass } from './parts/pass.js';
 import { field } from './parts/field.js';
 import { span } from './parts/span.js';
 import { fork } from './parts/fork.js';
 import { lot } from './parts/lot.js';
+import { Woods } from './parts/wood.js';
 
 const F = v => ({ value: v });
 
@@ -63,6 +64,10 @@ export class World {
     if (lite) {
       highway(this);
       span(this);
+      if (lite === 'wood') {
+        land(this, sh);
+        this.woods = new Woods(this, sh, tex.wood, tex.woods);
+      }
       return;
     }
     lot(this);
@@ -74,8 +79,8 @@ export class World {
     field(this, sh, tex);
     span(this);
     fork(this);
-    houses(this, sh);
-    forest(this, sh, tex);
+    forest(this, sh, tex); // дальняя стена леса; домов пока нет
+    this.woods = new Woods(this, sh, tex.wood);
   }
   /** Слой 0 — везде, слой 1 — только прямой вид (полотно, дождь) */
   add(geo, mat, order = 0, layer = 0) {
@@ -254,6 +259,7 @@ export class World {
   reset() {
     this._b = NaN; // другая трасса: расставить всё заново
     this.dressed = null;
+    this.woods?.reset();
   }
   update(track, s, face = 1) {
     const base = Math.floor(s / 2048) * 2048;
@@ -285,6 +291,7 @@ export class World {
       p.a.needsUpdate = p.b.needsUpdate = true;
       p.m.visible = n > 0;
     }
+    this.woods?.update(track, this.me?.s ?? s, this.me?.x ?? this.ownX ?? 0, base, s);
     const t = track.seenTunnel(s),
       on = t && t[0] - s < 870 && t[1] - s > -870;
     if (!this.tunnel) return;

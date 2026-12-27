@@ -56,7 +56,13 @@ export function present(G, dt) {
   sh.uDeck.value.set(deck ? deck.s0 - sc : 1e6, deck ? deck.s1 - sc : 1e6);
   sh.uXoff.value = T.xoff;
   sh.uFace.value = G.face;
+  W.ownX = c.x;
+  sh.uMe.value.set(c.x, 0);
+  sh.uJoin.value.set(T.join ? T.join.s - sc : 0, T.join ? (T.join.main ? 1 : 2) : 0);
   W.update(T, sc, G.face);
+  gusts(G, sc);
+  sh.uWet.value = T.val('WET', sc);
+  k.pipe.wet = Math.max(sh.uWet.value, T.val('WET', sc - 40), T.val('WET', sc + 220)); // мокро ли хоть где-то на виду
   k.net.update(T, sc);
   W.wear(k.surface, sc);
   const lit = T.lampNear(0),
@@ -104,6 +110,7 @@ export function present(G, dt) {
   shafts(G, all, mode >= CHASE, rain, fog);
   k.fx.update(ds, sc, sh.uAir.value, G.vel, rain);
   leaves(G, ds);
+  k.litter.draw(G, ds);
   if (cabin) near(G, all, Math.min(1, lit + tn));
   glints(G, all, po, cabin);
 
@@ -192,6 +199,20 @@ export function present(G, dt) {
     time: t,
   });
   G.cut = false;
+}
+
+/** Воздух от машин рядом: он прижимает траву, качает низкие ветки и поднимает листья */
+function gusts(G, sc) {
+  const w = G.kit.world.woods.wake,
+    near = G.tr.all
+      .filter(o => o.state !== 'off' && o.state !== 'parked' && Math.abs(o.s - sc) < 60)
+      .sort((p, q) => Math.abs(p.s - sc) - Math.abs(q.s - sc));
+  w[0].set(G.car.x, 0, G.car.vS, 0.92);
+  for (let i = 1; i < w.length; i++) {
+    const o = near[i - 1];
+    if (o) w[i].set(o.x, sc - o.s, o.state === 'loose' ? o.body.vS : o.v, o.W / 2);
+    else w[i].set(0, 1e4, 0, 0);
+  }
 }
 
 /** Под плитой путепровода дождь смолкает, на каждой кромке машину обдаёт капелью */

@@ -16,7 +16,7 @@ export function leaves(G, ds) {
     c = G.car,
     { x: wx, z: wz, gust } = G.wind,
     force = Math.hypot(wx, wz),
-    wood = Math.max(T.val('HILLS', c.s), 0.35 * T.val('wood', c.s)) * (1 - T.tunNear(0));
+    wood = T.val('HILLS', c.s) * (1 - T.tunNear(0)); // в лесу и на КАД листья теперь настоящие: litter.js
   if (wood < 0.1 || force < 3) return;
   const ahead = G.face * Math.min(30, Math.abs(c.vS) * 0.8);
   for (let q = ds * 34 * wood * sat(force / 14) * (0.3 + 1.2 * gust) + R(); q >= 1; q--) {

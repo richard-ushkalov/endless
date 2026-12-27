@@ -109,6 +109,26 @@ export function highway(W) {
     const s = k * 4;
     return t.int('TL', s) === SIDE.MEDIAN && !t.tunnelAt(s) && [t.wallL(s), 0, s, 0, 1, 1, 0, 0];
   });
+  // лесная дорога: белые столбики с отражателем и катафоты на осевой. Ночью они горят раньше, чем видно саму дорогу
+  const old = (t, s) => t.on(s).type === 'grove' || t.on(s).type === 'alley',
+    stub = new Build()
+      .box(0, -0.1, 0, 0.11, 1.0, 0.06, [0.62, 0.62, 0.6, 0])
+      .box(0, 0.72, 0.035, 0.07, 0.13, 0.012, [1, 0.93, 0.8, 5])
+      .box(0, 0.72, -0.035, 0.07, 0.13, 0.012, [1, 0.35, 0.08, 5]);
+  for (const side of [-1, 1])
+    W.near(
+      W.pool(stub.geo(), W.mInst, 48, 380, 60, (t, k) => {
+        const s = k * 48 + 11;
+        if (!old(t, s) || (t.join && Math.abs(s - t.join.s) < 12)) return null;
+        const x = side > 0 ? t.val('BR', s) + 0.55 : t.val('BL', s) - 0.55;
+        return [x, t.ground(x, s), s, 0, 1, 1, 0, side < 0 ? -1 : 0];
+      }),
+    );
+  const eye = new Build().box(0, 0, 0, 0.1, 0.018, 0.1, [1, 0.72, 0.12, 5]);
+  W.pool(eye.geo(), W.mInst, 12, 300, 30, (t, k) => {
+    const s = k * 12;
+    return old(t, s) && !(t.join && Math.abs(s - t.join.s) < 7) && [0, 0.004, s, 0, 1, 1, 0, 0];
+  });
   const far = new Build().box(-18.85, 0.3, 0, 0.1, 0.82, 0.16, [0.36, 0.37, 0.38, 1]);
   nearby(far.geo(), 250, (t, k) => {
     const s = k * 4;

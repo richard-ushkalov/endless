@@ -14,6 +14,8 @@ import { neonAtlas } from './draw/neon.js';
 import { adAtlas } from './draw/ads.js';
 import { World } from './road/world.js';
 import { Net } from './road/second.js';
+import { foliage } from './road/parts/wood.js';
+import { Litter } from './view/litter.js';
 import { Cockpit } from './cabin/cockpit.js';
 import { Pipeline } from './draw/render.js';
 import { Track } from './road/track.js';
@@ -105,6 +107,9 @@ export async function makeKit(canvas, seed, level) {
     uShot: F(new THREE.Vector4(0, 6, 0, 0)),
     uShotC: F(new THREE.Vector4(1, 1, 1, 9)),
     tTramp: F(null),
+    uJoin: F(new THREE.Vector2(0, 0)), // перекрёсток: метров до него; 1 — мы на главной, 2 — на боковой
+    uMe: F(new THREE.Vector2()), // где своя машина в осях этой дороги: поперёк и вдоль
+    tCarpet: F(null), // листва и хвоя на земле: четыре слоя
     uBolt: F(new THREE.Vector4()),
     uShiver: F(new THREE.Vector2()),
     uSpotN: F(0),
@@ -114,6 +119,8 @@ export async function makeKit(canvas, seed, level) {
     uFill: F(0),
     uAir: F(new THREE.Vector4(0, 0, 0, 1)), // ветер: вправо и назад по дороге, м/с; порыв 0…1; сила дождя
   };
+  const green = foliage();
+  shared.tCarpet.value = green.carpet;
   const scene = new THREE.Scene(),
     kit = {
       renderer,
@@ -136,9 +143,11 @@ export async function makeKit(canvas, seed, level) {
     cafe: cafeAtlas(),
     board: kit.board.tex,
     pic,
+    wood: green,
   };
   kit.world = new World(scene, shared, tex);
   kit.net = new Net(kit, tex);
+  kit.litter = new Litter(kit.world, { ...shared, uBase: kit.world.base }, green);
   kit.plate = new OwnPlate(renderer, kit.decal);
   kit.spots = new Spots(shared);
   kit.fx = new Fx(scene, shared);
@@ -150,6 +159,7 @@ export async function makeKit(canvas, seed, level) {
   kit.taxi = new Taxi(kit);
   kit.crowd = new Crowd(scene, shared, models, pic.people);
   kit.plain.push(on => kit.crowd.plain(on));
+  kit.plain.push(on => kit.world.woods.plain(on));
   kit.pipe = new Pipeline(renderer, kit);
   kit.cockpit = new Cockpit(models, shared, kit.pipe.cabScene, scene);
   return kit;

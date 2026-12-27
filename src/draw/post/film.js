@@ -4,19 +4,20 @@ import * as THREE from 'three';
 import { Pass, LUMA } from './pass.js';
 import { LENS } from './lens.js';
 import { PACK, RCAS } from './fsr.js';
+import { grain } from './grain.js';
 import { setting } from '../../game/settings.js';
 
 setting({
   id: 'gfx.grain',
   label: 'Зерно',
-  hint: 'Шум матрицы в тенях',
+  hint: 'Как на чувствительной плёнке',
   kind: 'pick',
   options: [
     [0, 'нет'],
-    [0.02, 'слабое'],
+    [0.021, 'плёнка'],
     [0.045, 'сильное'],
   ],
-  def: 0.02,
+  def: 0.021,
   on: (v, { kit }) => {
     kit.pipe.fin.u.uGrain.value = v;
   },
@@ -38,10 +39,10 @@ setting({
 
 // FSR: кадр уже увеличен и согнут линзой (fsr.js), остаются резкость и расхождение цветов
 const filmFS = /* glsl */ `
-uniform sampler2D t,tB,tL1,tL2,tW,tOpt,tExp,tOsd,tNoise;
+uniform sampler2D t,tB,tL1,tL2,tW,tOpt,tExp,tOsd,tNoise,tGrain;
 uniform vec2 uRes;
 uniform float uFrame,uCA,uBloom,uVeil,uSharp,uRcas,uOsd,uLens,uFade,uDrops;
-uniform float uBlackLift,uBlockStrength,uGrain,uChroma;
+uniform float uBlackLift,uBlockStrength,uGrain,uChroma,uToe;
 uniform vec3 uTint;
 ${LENS}
 ${LUMA}
@@ -54,6 +55,7 @@ vec3 curve(vec3 x){
   x=max(x,vec3(0.));
   float hi=max(max(x.r,x.g),x.b);
   x=mix(x,vec3(hi),.24*smoothstep(3.,40.,hi));
+  x*=hi/(hi+uToe); // точка чёрного: всё, что едва светится, проваливается в ночь, освещённое остаётся как было
   return clamp((x*(2.43*x+.04))/(x*(2.36*x+.62)+.15),0.,1.);
 }
 // капли на объективе наружной камеры: не в фокусе, живут несколько секунд, ветер сгоняет их к краю
@@ -132,18 +134,14 @@ void main(){
   }
   vec3 g=pow(clamp(m,0.,1.),vec3(1./2.2));
   if(uGrain>0.){
-    // шум матрицы живёт в плохо освещённых полутонах: на свету его не видно, в провалах его съедает сжатие.
-    // Мелкий — в яркости, крупный и редкий — в цвете
-    float y=luma(g),fr=floor(uTime*30.),am=uGrain*smoothstep(.05,.20,y)*mix(1.,.22,smoothstep(.28,.80,y))
-      *mix(.5,1.,smoothstep(3.,14.,ex));
-    vec2 gp=gl_FragCoord.xy*(810./uRes.y),g0=floor(gp*1.02),gi=gp*.55,gf=fract(gi),gc=floor(gi);
-    gf=gf*gf*(3.-2.*gf);
-    float f1=hash(g0+fr*17.13)+hash(g0+fr*7.7+91.)-1.;
-    float f2=mix(mix(hash(gc+fr*3.1),hash(gc+vec2(1,0)+fr*3.1),gf.x),
-      mix(hash(gc+vec2(0,1)+fr*3.1),hash(gc+vec2(1,1)+fr*3.1),gf.x),gf.y)-.5;
-    g+=(f1*.45+f2*.9)*am;
-    vec2 cc=floor(gp*.21);
-    g+=(vec3(hash(cc+fr),hash(cc+fr+7.),hash(cc+fr+13.))-.5)*am*.35;
+    // зерно лежит в плотности плёнки: в полутонах его видно, в чёрном и на ярком нет. Плитка раз в 1/24 с встаёт
+    // на новое место и поворачивается, размер зерна — доля высоты кадра, поэтому на любом экране оно одинаковое
+    float y=luma(g),fr=floor(uTime*24.),am=uGrain*smoothstep(.012,.17,y)*mix(1.,.30,smoothstep(.42,.95,y));
+    vec2 p=gl_FragCoord.xy*(1080./uRes.y)/512.,o1=vec2(hash(vec2(fr,3.7)),hash(vec2(fr,9.1)));
+    float k=mod(fr,4.);
+    p=k<1.?p:k<2.?vec2(-p.y,p.x):k<3.?-p:p.yx;
+    vec4 n=(texture(tGrain,p+o1)-.5)*7.;
+    g+=(n.r*.86+n.gba*.42)*am;
   }
   vec4 os=texture(tOsd,u);
   os.rgb=vec3(texture(tOsd,u+vec2(.0005,0.)).r,os.g,texture(tOsd,u-vec2(.0005,0.)).b);
@@ -162,6 +160,8 @@ export function filmPass(noise) {
     tExp: null,
     tOsd: null,
     tNoise: noise,
+    tGrain: grain(),
+    uToe: 0.0075,
     uRes: new THREE.Vector2(),
     uAsp: 1.78,
     uA: 0.84,
@@ -178,9 +178,9 @@ export function filmPass(noise) {
     uLens: 0.05,
     uFade: 1,
     uDrops: 0,
-    uBlackLift: 0.25, // сколько от прежнего подъёма теней осталось: с ним уровни сошлись с записью настоящей камеры
-    uBlockStrength: 0.0022,
-    uGrain: 0.02,
+    uBlackLift: 0.11, // сколько от прежнего подъёма теней осталось: с ним уровни сошлись с записью настоящей камеры
+    uBlockStrength: 0,
+    uGrain: 0.021,
     uShake: new THREE.Vector4(),
     uTint: new THREE.Vector3(1, 1, 1),
   });
