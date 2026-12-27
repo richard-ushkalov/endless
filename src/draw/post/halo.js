@@ -91,7 +91,9 @@ void main(){
     float r=step(4.,uFarD[i].w),away=length(uFarP[i].xyz-uCam);
     c+=uFarC[i]*(250.*.04*uFarP[i].w*exp(-away*uSig*1.1))*shaft(uFarP[i].xyz,uFarD[i].xy,uFarD[i].z,uFarD[i].w-r*8.,int(r),d,T,jit,false);
   }
-  o=vec4(c*uSig/(1.+uSig*60.),1.); // в густом тумане свет рассеивается много раз и гаснет, а не заливает кадр
+  // в густом тумане свет рассеивается много раз и гаснет, а не заливает кадр. В альфе — до чего долетел взгляд:
+  // по ней увеличение отличает дымку за машиной от дымки перед ней
+  o=vec4(c*uSig/(1.+uSig*60.),T);
 }`;
 
 export const haloPass = shared => {

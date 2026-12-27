@@ -165,10 +165,11 @@ void main(){
   float hw=0.;
   for(int i=0;i<4;i++){
     vec2 q2=vec2(i&1,i>>1),u2=(b+q2+.5)*2./hr;
-    float dl=abs(min(dist(u2,textureLod(tDepth,u2,0.).r),600.)-min(zl,600.)); // без производных: Direct3D не любит их в цикле
+    vec4 e=textureLod(tHalo,u2,0.); // в альфе — глубина: стоит в квадрат попасть кусочку машины, и он виден по среднему
+    float dl=abs(e.a-min(zl,600.));
     float k=(q2.x>.5?f.x:1.-f.x)*(q2.y>.5?f.y:1.-f.y)+.02;
     k/=.02+dl/(zl*.06+.4);
-    hs+=textureLod(tHalo,u2,0.).rgb*k;
+    hs+=e.rgb*k;
     hw+=k;
   }
   c+=hs/hw;
