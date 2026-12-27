@@ -30,6 +30,13 @@ setting({
   },
 });
 
+/**
+ * Сцепление мокрого и сухого асфальта для своих шин. Спортивная шина держит на мокром около 0,85 — столько и было, но
+ * на шоссе с потоком этого мало: машина уходила из-под колёс фуры медленнее, чем глаз видел дыру в ряду
+ */
+const WET = 1.02,
+  DRY = 1.1;
+
 export class Car extends Vehicle {
   constructor(meta) {
     const c = chassis('hero', meta);
@@ -75,7 +82,7 @@ export class Car extends Vehicle {
   /** До шага физики: что делает водитель и сколько осталось от мотора */
   control(dt, inp, kappa, tunnel) {
     const hurt = this.dmg / 100;
-    this.grip = (0.86 + 0.08 * tunnel) * (1 - 0.1 * hurt);
+    this.grip = (WET + (DRY - WET) * tunnel) * (1 - 0.1 * hurt);
     this.power = 1 - 0.35 * sat((hurt - 0.4) / 0.6);
     this.sdot = this.vS / Math.max(0.6, 1 - kappa * this.x);
     this.gusts = this.wreck ? 0 : this.gust;

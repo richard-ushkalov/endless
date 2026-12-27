@@ -25,6 +25,7 @@ export const FEEL = { hands: 1.05, back: 1.25, slip: 0.8, caster: 0.92, align: 0
  * быстро гасит лишнее вращение; spin — скорость передних колёс, когда руль крутит сама машина
  */
 export const DRIFT = { angle: [0.62, 0.4], catch: 2.4, turn: 1.4, brake: 2.4, nerve: 7, spin: 2.3, lock: 0.86 };
+const TRAIL = 0.5; // какую часть тормоза водитель отдаёт повороту
 const LOCK = 0.62; // обычный предел поворота колёс; в заносе — DRIFT.lock
 
 const HAND = 0.24; // секунд от руля до рычага
@@ -58,6 +59,7 @@ export class Driver {
     this.pull = 0;
     this.save = 0;
     this.free = 0;
+    this.ease = 0; // насколько нога отпустила тормоз ради поворота
     this.slide = 0; // 0 — едем ровно, 1 — машина идёт боком
     this.lift = 0; // угол растёт слишком быстро — водитель сбросил газ
     Object.assign(this.car.ctl, { steer: 0, throttle: 0, brake: 0, hand: 0, clutch: 1, gear });
@@ -83,7 +85,9 @@ export class Driver {
       B = c.wheels[3],
       spin = Math.max(A.om, B.om) * c.c.R * Math.sign(this.gear || 1) - Math.abs(v),
       slip = spin / Math.max(4, Math.abs(v));
-    const grip = lerp(0.13, 0.42, this.slide), // боком едут с пробуксовкой: без неё занос гаснет
+    // поворот и тяга делят одно сцепление: с вывернутым рулём нога держит газ и тормоз легче, и машина слушается руля
+    const turn = this.help * smooth(0.2, 1, Math.abs(inp.steer)) * sat((Math.abs(v) - 4) / 6) * (1 - this.slide),
+      grip = lerp(0.13 - 0.06 * turn, 0.42, this.slide), // боком едут с пробуксовкой: без неё занос гаснет
       ease = this.help ? clamp(1 - (slip - grip) * 5, 0.18, 1) : 1;
     this.nib = damp(this.nib, 1 - ease, ease < 1 - this.nib ? 30 : 7, dt);
     this.throttle = damp(this.throttle, gas, gas > this.throttle ? 9 : 16, dt);
@@ -93,7 +97,8 @@ export class Driver {
     u.throttle = this.shift
       ? this.blip
       : this.throttle * (1 - this.nib) * (1 - 0.8 * this.save) * (1 - 0.9 * this.lift);
-    u.brake = this.brake;
+    this.ease = damp(this.ease, turn, 14, dt);
+    u.brake = this.brake * (1 - TRAIL * this.ease);
     // машина уже встала боком — рука чуть отпускает ручник, иначе её развернёт
     const beta = Math.abs(Math.atan2(c.vy, Math.max(Math.abs(v), 3)));
     u.hand = this.handbrake * (this.help ? 1 - 0.8 * smooth(0.22, 0.5, beta) * sat((v - 6) / 4) : 1);

@@ -2,7 +2,8 @@
 // каждого. Включённое и выключенное меряем вперемежку и берём быструю треть пачек: чужие программы на том же
 // компьютере только замедляют, и медиана от них плывёт. node test/tools/gpu.cjs [масштаб] [что,выключать]
 // AT=9900 — на каком метре трассы мерить, CAM=2 — какой камерой, HEAT=5 — с погоней такого уровня,
-// LEVEL=low — на каком уровне качества, W и H — размер кадра, LOT=2 — на стоянке через столько секунд после начала
+// LEVEL=low — на каком уровне качества, W и H — размер кадра, LOT=2 — на стоянке через столько секунд после начала,
+// N=6 — сколько пар пачек на каждую строку: меньше — быстрее, но грубее
 const run = require('../run.cjs'),
   K = +(process.argv[2] || 1),
   AT = +(process.env.AT || 600),
@@ -12,6 +13,7 @@ const run = require('../run.cjs'),
   LOT = +(process.env.LOT || 0),
   W = +(process.env.W || 1440),
   H = +(process.env.H || 810),
+  N = +(process.env.N || 12),
   LIST = process.argv[3]
     ? process.argv[3].split(',').filter(Boolean)
     : (
@@ -21,7 +23,7 @@ const run = require('../run.cjs'),
         .split(',');
 run(async p => {
   const r = await p.evaluate(
-    async ([K, LIST, AT, CAM, HEAT, LEVEL, W, H, LOT]) => {
+    async ([K, LIST, AT, CAM, HEAT, LEVEL, W, H, LOT, N]) => {
       window.__manual = true;
       if (LEVEL) {
         __set.set('gfx.quality', LEVEL);
@@ -140,7 +142,7 @@ run(async p => {
       for (const x of LIST) {
         const a = [],
           b = [];
-        for (let i = 0; i < 12; i++) {
+        for (let i = 0; i < N; i++) {
           a.push(time([]));
           b.push(time([x]));
         }
@@ -151,7 +153,7 @@ run(async p => {
       if (!LIST.length) for (let i = 0; i < 40; i++) all.push(time([]));
       return `весь кадр ${low(all).toFixed(1)} мс, масштаб ${K}\n` + out.join('\n');
     },
-    [K, LIST, AT, CAM, HEAT, LEVEL, W, H, LOT],
+    [K, LIST, AT, CAM, HEAT, LEVEL, W, H, LOT, N],
   );
   console.log(r);
 });
