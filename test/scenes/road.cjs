@@ -181,20 +181,24 @@ module.exports = {
       const out = __leave(),
         bot = __mkbot(0.7, 50),
         inp = { ...idle, thr: 1 };
-      let i = 0;
+      let i = 0,
+        last = '';
       for (; i < 3000 && G.state === 'run'; i++) {
         if (!out(inp)) bot(inp);
         step(inp);
+        // после удара время замедляется с ближайшего кадра, а кадры здесь разной длины: сверяем последний миг до него
+        if (G.state === 'run')
+          last = [
+            i,
+            c.p.x,
+            c.p.z,
+            c.rpm,
+            G.score,
+            c.dmg,
+            ...G.tr.cars.map(o => (o.state === 'off' ? 0 : o.s + o.x)),
+          ].join();
       }
-      return [
-        i,
-        c.p.x,
-        c.p.z,
-        c.rpm,
-        G.score,
-        c.dmg,
-        ...G.tr.cars.map(o => (o.state === 'off' ? 0 : o.s + o.x)),
-      ].join();
+      return last;
     };
     const [a, b, d] = [go(37), go(301, true), go(120, true, true)],
       ok = a === b && a === d;
