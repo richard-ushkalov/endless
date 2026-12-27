@@ -60,7 +60,7 @@ void main(){
     vec4 S=rdi(d,8);
     bool left=aS.x<1.5||(aS.x>2.5&&aS.x<3.5)||(aS.x>5.5&&aS.x<7.5);
     int side=int((left?S.y:S.z)+.5);
-    if(((int(aS.y+.5)>>side)&1)==0||(aS.x>5.5&&aS.x<6.5&&S.w<K.x-55.))p.y=p.y*.1-1.5;
+    if(((int(aS.y+.5)>>side)&1)==0||(aS.x>5.5&&aS.x<6.5&&S.w<K.x-55.))p.y=p.y*.1-(aS.x>5.5&&aS.x<6.5?90.:1.5);
   }
 #endif
   if(uClipTun>.5)p.z=clamp(p.z,-uTun.y,-uTun.x);

@@ -57,6 +57,7 @@ export function present(G, dt) {
   sh.uXoff.value = T.xoff;
   sh.uFace.value = G.face;
   W.update(T, sc, G.face);
+  k.net.update(T, sc);
   W.wear(k.surface, sc);
   const lit = T.lampNear(0),
     tn = T.tunNear(0),

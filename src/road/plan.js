@@ -82,6 +82,39 @@ export const SHAPE = {
     pace: 0.6,
     lanes1: true, // попутный ряд один
   },
+  // фигура: любая линия в пространстве, без встречного полотна
+  knot: {
+    lw: 3.6,
+    l0: -7.2,
+    open: 0b1111,
+    op: 0,
+    al: 1.2,
+    ar: 1.5,
+    wl: 1.1,
+    wr: 1.35,
+    tl: SIDE.DECK,
+    tr: SIDE.DECK,
+    kind: KIND.ROAD,
+    grip: 1,
+    opp: 0,
+    pace: 0.8,
+  },
+  slip: {
+    lw: 3.6,
+    l0: -7.2,
+    open: 0b0110,
+    op: 0,
+    al: 0.9,
+    ar: 0.9,
+    wl: 1.1,
+    wr: 1.1,
+    tl: SIDE.DECK,
+    tr: SIDE.DECK,
+    kind: KIND.ROAD,
+    grip: 1,
+    opp: 0,
+    pace: 0.6,
+  },
   // съезд с развилки: два ряда, стены — у трубы, а дальше отбойники
   ramp: {
     lw: 3.6,
@@ -130,6 +163,8 @@ export const MOOD = {
   bridge: { lamp: 1, led: 1, fog: 1 / 700, town: 1, wood: 0 },
   fork: { lamp: 1, led: 1, fog: 1 / 620, town: 0.3, wood: 0.45 },
   ramp: { lamp: 0, led: 1, fog: 1 / 620, town: 0.2, wood: 0.8 },
+  knot: { lamp: 1, led: 1, fog: 1 / 700, town: 0.35, wood: 0.55 },
+  line: { lamp: 1, led: 1, fog: 1 / 700, town: 0.35, wood: 0 },
 };
 
 /** Как светится сам воздух: вдали от города, над городом и под фонарями. Считают двое: дымку вдоль дороги — track.js,

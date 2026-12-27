@@ -73,7 +73,7 @@ export class Track extends Road {
   }
 
   /** Подготовить всё, что видно с метра s */
-  update(s) {
+  update(s, F = this, sF = s) {
     const back = this.back,
       i0 = Math.floor(s) - back,
       f = s - Math.floor(s);
@@ -85,7 +85,7 @@ export class Track extends Road {
       this.fixed(i0);
       this.first = i0;
     }
-    this.axisRows(s, i0);
+    this.axisRows(sF, i0, F);
     this.haze();
     this.tex.needsUpdate = true;
     const t = this.seenTunnel(s);
@@ -130,18 +130,18 @@ export class Track extends Road {
     this.rd.y = i0 - r0 * 4;
   }
   /** Ось дороги в осях машины: x вправо, y вверх от полотна, z назад */
-  axisRows(s, i0) {
+  axisRows(s, i0, F = this) {
     const d = this.data,
-      h = this.val('H', s),
-      g = this.val('G', s),
+      h = F.val('H', s),
+      g = F.val('G', s),
       l = 1 / Math.hypot(1, g),
       cg = l,
       sg = g * l,
       ch = Math.cos(h),
       sh = Math.sin(h),
-      ox = this.val('X', s),
-      oy = this.val('Y', s),
-      oz = this.val('Z', s);
+      ox = F.val('X', s),
+      oy = F.val('Y', s),
+      oz = F.val('Z', s);
     // столбцы рамки: вправо R, вверх U, назад B
     const Rx = ch,
       Rz = sh,

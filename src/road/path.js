@@ -153,6 +153,7 @@ export class Path {
       y = 0,
       z = 0;
     if (prev) [h, x, y, z] = prev.end;
+    else if (this.origin) [h, x, y, z] = this.origin;
     const nose = this.cut?.s ?? -1e9;
     for (let j = 0; j <= PAGE; j++) {
       const s = p.s0 + j,
@@ -180,6 +181,8 @@ export class Path {
       p.UX[j] = -g * n * l;
       p.UY[j] = l;
       p.UZ[j] = g * c * l;
+      if (this.range && (s < this.range[0] || s > this.range[1]))
+        for (const e of ['NX', 'NZ', 'UX', 'UY', 'UZ']) p[e][j] = 0;
       const m = s + 0.5,
         km = this.on(m).k(m),
         gm = this.on(m).g(m),
@@ -264,7 +267,10 @@ export class Path {
       w = smooth(0, 160, s - q.s0),
       wl = smooth(0, 50, s - q.s0);
     for (const k of ['led', 'fog', 'town', 'wood']) p[k][j] = lerp(pr.amb[k], q.amb[k], w);
-    p.lamp[j] = lerp(pr.amb.lamp, q.amb.lamp, wl);
+    p.lamp[j] =
+      lerp(pr.amb.lamp, q.amb.lamp, wl) *
+      (q.fig && q.fig.roof[Math.max(0, s - q.s0)] < 13 ? 0 : 1) *
+      (this.roofAt?.(s) ? 0 : 1);
     p.CITY[j] = land('avenue');
     p.RYE[j] = rye;
     p.WATER[j] = land('bridge');
@@ -289,6 +295,8 @@ export class Path {
     }
     // у въезда на стартовую площадку и у выезда с неё отбойника нет
     if (i === 0 && lotNear(s) && !isle(s)) tr = SIDE.OPEN;
+    if (this.open?.r?.some(e => s > e[0] && s < e[1])) tr = SIDE.OPEN;
+    if (this.open?.l?.some(e => s > e[0] && s < e[1])) tl = SIDE.OPEN;
     p.TL[j] = tl;
     p.TR[j] = tr;
     if (q.type === 'fork' || q.type === 'ramp') this.split(p, j, q, s - q.nose);
@@ -534,6 +542,12 @@ export class Path {
             2.2 * rough * smooth(4, 16, w) * (1 - t * t);
           y = lerp(y, h, hills);
         }
+        if (q.fig) {
+          // высокая часть стоит на опорах, низкая — на насыпи; земля вокруг ровная
+          const up = Math.max(0, py - this.val('Y', q.s0) + (q.fig.lift || 0)),
+            slope = -0.2 - Math.max(0, w - 0.6) / 1.5;
+          y = up > 3.2 ? -up - 0.9 + 0.2 * rough : Math.max(-up - 0.9 + 0.2 * rough * smooth(3, 12, w), slope);
+        }
         if (rye > 0) y = lerp(y, 0.03 * rough * smooth(0, 6, w) + (rough * 5.5 + 1.5) * smooth(34, 190, w), rye);
         if (pipe && (side || pipe.type === 'ramp')) {
           const d = s - pipe.nose;
@@ -542,7 +556,7 @@ export class Path {
         if (city > 0) y = lerp(y, kerb, city);
         if (wtr > 0) y = lerp(y, -16 - (py - this.val('Y', q.s0)), smooth(0.05, 0.6, wtr) * smooth(0, 1, w));
         if (side) y = lerp(y, -0.07, smooth(-2.5, 0, this.inYard(x, s))); // под площадкой земля ровная
-        D[i] = x;
+        D[i] = q.fig && py - this.val('Y', q.s0) > 3.2 ? x + sg * 2.3 : x;
         D[i + 1] = y;
       }
     }

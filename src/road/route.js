@@ -2,6 +2,7 @@
 import { Rng, hash, noise1, sat, smooth } from '../rng.js';
 import { BLOCK, MOOD, SHAPE } from './plan.js';
 import { FORK } from './fork.js';
+import { FIGURES, figure } from './figure.js';
 
 const PLAIN = ['led', 'half', 'forest', 'mist', 'city'];
 const SPECIAL = ['touge', 'avenue', 'bridge', 'field'];
@@ -56,12 +57,19 @@ function corners(seed) {
 }
 
 /** Участок: кто он, где кончается, как вьётся и куда клонится */
-function build(type, mood, s0, seed, i) {
+function build(type, mood, s0, seed, i, list) {
   const own = (hash(seed, 7001, i) * 1e9) | 0,
     q = { type, mood, s0, i, seed: own, shape: SHAPE[type === 'fork' ? 'hw' : type], amb: MOOD[mood] };
   if (type === 'hw') {
     q.k = s => bend(s, seed) * smooth(150, 700, s);
     q.g = s => hill(s, seed) * smooth(100, 600, s);
+    return q;
+  }
+  if (list) {
+    const f = (q.fig = figure(list));
+    q.s1 = s0 + f.len;
+    q.k = s => f.k(s - s0);
+    q.g = s => f.g(s - s0);
     return q;
   }
   if (type === 'fork') {
@@ -128,8 +136,8 @@ export function* route(seed, only = null, way = '') {
     bag = [],
     prev = 'city',
     last = '';
-  const put = (type, mood, len) => {
-    const q = build(type, mood, s, seed, i++);
+  const put = (type, mood, len, list) => {
+    const q = build(type, mood, s, seed, i++, list);
     if (len) q.s1 = s + len;
     s = q.s1;
     return q;
@@ -148,7 +156,26 @@ export function* route(seed, only = null, way = '') {
     }
     return bag.splice(find(), 1)[0];
   };
-  yield put('hw', 'city', 1024 + 1150 + Math.round(hash(seed, 1) * 350));
+  if (only?.list) {
+    const q = put(only.shape || 'knot', 'line', 0, only.list);
+    q.fig.lift = only.lift || 0;
+    yield q;
+    only = 'hw';
+  }
+  {
+    const q = put('hw', only === 'over' ? 'half' : 'city', 1024 + 1150 + Math.round(hash(seed, 1) * 350));
+    if (only === 'over') q.k = q.g = () => 0;
+    yield q;
+  }
+  if (only === 'over') only = 'hw';
+  if (only?.startsWith?.('fig:')) {
+    // проба: фигуры подряд, между ними короткое шоссе
+    for (const name of only.slice(4).split(',')) {
+      yield put('knot', 'knot', 0, FIGURES[name]);
+      yield put('hw', 'half', 700);
+    }
+    only = 'hw';
+  }
   for (let n = 0, f = 0; ; n++) {
     if (only !== 'hw') {
       if (only) last = only;

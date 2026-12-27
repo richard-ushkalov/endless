@@ -56,6 +56,46 @@ function deck(W) {
     X = -19.9;
   W.add(strip(curb.map(([x, y, c]) => [X - x, y, c]).reverse(), far), W.mStrip, 1);
   W.add(strip(bar(X - 0.24, 1.14, 0.065, -1).reverse(), far), W.mStrip, 1);
+  // фигура: край плиты слева, балка снизу и опоры
+  const west = { to: TO.WALL_L, sides: 1 << SIDE.DECK };
+  W.add(
+    strip(
+      curb
+        .slice(0, 4)
+        .concat([
+          [0.5, 0.05, CONC],
+          [0.52, -1.1, CONC],
+        ])
+        .map(([x, y, c]) => [-x, y, c])
+        .reverse(),
+      west,
+    ),
+    W.mStrip,
+    1,
+  );
+  for (const [y, r] of [
+    [0.88, 0.045],
+    [1.14, 0.065],
+  ])
+    W.add(strip(bar(-0.24, y, r, -1).reverse(), west), W.mStrip, 1);
+  const pier = new Build().box(0, -1.55, 0, 16.4, 0.9, 1.5, CONC).box(0, -2.3, 0, 9.5, 0.8, 1.3, CONC);
+  for (const x of [-2.6, 2.6]) pier.tube(V(x, -40, 0), V(x, -2.4, 0), 0.62, 0.62, CONC, 16);
+  W.pool(pier.geo(), W.mInst, 26, 620, 120, (t, k) => {
+    const s = k * 26,
+      q = t.on(s);
+    if (!q.fig) return null;
+    const i = Math.round(s - q.s0),
+      up = q.fig.Y[i] - q.fig.Y[0] + (q.fig.lift || 0);
+    return up > 3.2 && q.fig.below[i] > 500 && !t.over?.(s) && [0, 0, s, 0, 1, 1, 0, 0];
+  });
+  const belly = new Build().box(0, -0.75, 0, 17, 0.7, 8.06, CONC);
+  W.pool(belly.geo(), W.mInst, 8, 620, 120, (t, k) => {
+    const s = k * 8 + 4,
+      q = t.on(s);
+    if (!q.fig) return null;
+    const i = Math.round(s - q.s0);
+    return q.fig.Y[i] - q.fig.Y[0] + (q.fig.lift || 0) > 2.4 && [0.1, 0, s, 0, 1, 1, 0, 0];
+  });
   const post = new Build()
       .box(0.24, 0.76, 0, 0.08, 0.76, 0.12, STEEL)
       .box(0.13, 0.55, 0, 0.02, 0.05, 0.1, [1, 0.45, 0.12, 5]),

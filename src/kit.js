@@ -13,6 +13,7 @@ import { loadPictures } from './draw/pictures.js';
 import { neonAtlas } from './draw/neon.js';
 import { adAtlas } from './draw/ads.js';
 import { World } from './road/world.js';
+import { Net } from './road/second.js';
 import { Cockpit } from './cabin/cockpit.js';
 import { Pipeline } from './draw/render.js';
 import { Track } from './road/track.js';
@@ -127,7 +128,7 @@ export async function makeKit(canvas, seed, level) {
       pud: makePuddles(shared.tNoise.value, track),
       board: new Board(), // строка с рекордом над входом в кафе
     };
-  kit.world = new World(scene, shared, {
+  const tex = {
     sign: signAtlas(),
     neon: neonAtlas(),
     ad: adAtlas(),
@@ -135,7 +136,9 @@ export async function makeKit(canvas, seed, level) {
     cafe: cafeAtlas(),
     board: kit.board.tex,
     pic,
-  });
+  };
+  kit.world = new World(scene, shared, tex);
+  kit.net = new Net(kit, tex);
   kit.plate = new OwnPlate(renderer, kit.decal);
   kit.spots = new Spots(shared);
   kit.fx = new Fx(scene, shared);

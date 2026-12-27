@@ -21,7 +21,7 @@ import { lot } from './parts/lot.js';
 const F = v => ({ value: v });
 
 export class World {
-  constructor(scene, shared, tex) {
+  constructor(scene, shared, tex, lite = false) {
     this.scene = scene;
     this.pools = [];
     this.forms = {}; // из чего собрана мелочь: сбитая летит отдельным предметом
@@ -58,8 +58,13 @@ export class World {
     this.mCafe = prop({ INST: 1 }, 0, 1, tex.cafe); // предметы стартовой площадки: у неё свои вывески
     this.mBoard = prop({ INST: 1 }, 0, 1, tex.board);
     this.heaven(shared);
-    this.sheet(sh);
+    this.sheet(sh, lite);
     this.yard = this.apron(sh);
+    if (lite) {
+      highway(this);
+      span(this);
+      return;
+    }
     lot(this);
     land(this, sh);
     highway(this);
@@ -99,7 +104,7 @@ export class World {
     );
   }
   /** Полотно: встречное, канава между ними, своё — от края земли до края земли */
-  sheet(sh) {
+  sheet(sh, lite) {
     const { OPP, BRIM_L, BRIM_R, EDGE_L, EDGE_R, MIX } = TO,
       pts = [
         ...[-19.6, -15.8, -12.2, -8.6, -5, -1.4, 0].map(x => [x, 0, OPP, 1]),
@@ -110,6 +115,7 @@ export class World {
         [0.02, 0, EDGE_R, 0, 1],
         [0, 0, BRIM_R, 0, 1],
       ];
+    if (lite) pts.splice(0, 8); // у ленты нет встречного полотна и канавы
     this.road = {
       tRefl: F(null),
       tReflV: F(null),
@@ -281,6 +287,7 @@ export class World {
     }
     const t = track.seenTunnel(s),
       on = t && t[0] - s < 870 && t[1] - s > -870;
+    if (!this.tunnel) return;
     for (const m of this.tunnel) m.visible = !!on;
     const P = this.portal;
     P.m.visible = !!on;

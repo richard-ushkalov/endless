@@ -46,11 +46,19 @@ export function houses(W, sh) {
         s = (k + h(0) * 0.7) * 46,
         d = t.at(s, 'town');
       const type = t.on(s).type;
-      if (type === 'touge' || type === 'field' || type === 'avenue' || type === 'bridge' || (j < 2 && type !== 'hw'))
+      if (
+        type === 'knot' ||
+        type === 'touge' ||
+        type === 'field' ||
+        type === 'avenue' ||
+        type === 'bridge' ||
+        (j < 2 && type !== 'hw')
+      )
         return null;
       if (h(1) > d * (j < 2 ? 0.62 : 0.9) || t.tunnelAt(s) || t.tunnelAt(s + 40) || t.nearBridge(s, 62)) return null;
       const left = j % 2,
         near = j < 2;
+      if (t.avoid?.(j % 2 ? -110 : 110, s, 150)) return null;
       const x = near ? 40 + h(2) * 38 + (!left && t.yard(s, 40) ? 38 : 0) : 95 + h(2) * 190;
       const slab = h(3) < 0.55;
       const H = HT[(h(4) * (near ? 4 : 8)) | 0];
@@ -142,6 +150,9 @@ export function forest(W, sh, tex) {
       const x = 15.5 + row * (hd > -44 ? 8.5 : 5.2) + h(2) * 6,
         X = right ? x + t.val('BR', s) - 10.2 : far - x - 18.2; // 10,2 м — край обычного шоссе
       if (right && t.inYard(X, s) > -2.5) return null;
+      const F = t.on(s);
+      if (F.fig && !F.fig.free(Math.round(s - F.s0), X, 13)) return null;
+      if (t.avoid?.(X, s, 13)) return null;
       const gy = hd > -44 ? HILL(x - 11.4, hd) - 1.2 * sst(0, 9, x - 11.4) * (1 - sst(-44, -20, hd) * 0.75) - 0.35 : 0;
       return [X, gy > 0.2 ? gy : t.ground(X, s) - 0.25, s, o.i, o.w * z, o.h * z, h(6), h(5)];
     },
@@ -182,6 +193,9 @@ export function forest(W, sh, tex) {
         // слева за своей стеной сначала встречное полотно
         const ox = t.val('OX', s);
         if (side < 0 && ox > t.val('BL', s) - 40) x += t.val('BL', s) - ox + 19.8;
+        const F = t.on(s);
+        if (F.fig && !F.fig.free(Math.round(s - F.s0), side * x, 11)) return null;
+        if (t.avoid?.(side * x, s, 10)) return null;
       }
       return [side * x, t.ground(side * x, s) - 0.06, s, o.i, o.w * z, o.h * z, h(6), h(5)];
     },
@@ -197,7 +211,7 @@ export function forest(W, sh, tex) {
     80,
     (t, k, j) => {
       const s = k * 24;
-      if (!t.plain(s, s, 30)) return null;
+      if (!t.plain(s, s, 30) || t.avoid?.(j ? -60.5 : 42, s, 26)) return null;
       if (Math.min(t.at(s - 12, 'wood'), t.at(s + 12, 'wood')) < 0.5 || t.inTunnel(s) > -66 || t.nearBridge(s, 22))
         return null;
       return [j ? -60.5 : 42, -1.3, s, 0, 24.05, 17.5, ((((k * 24 + j * 23) % 64) + 64) % 64) / 64, 0];

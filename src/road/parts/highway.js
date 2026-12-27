@@ -57,19 +57,22 @@ export function highway(W) {
     .tube(V(-29.2, -0.2, 0), V(-29.2, 9.9, 0), 0.11, 0.075, G)
     .box(-26.8, 10.46, 0, 0.74, 0.09, 0.26, G, { bottom: H })
     .tube(V(-29.2, 9.85, 0), V(-27.1, 10.45, 0), 0.05, 0.04, G, 6);
-  const free = (t, s) => t.at(s, 'lamp') > 0.02 && !t.tunnelAt(s) && !t.tunnelAt(s + 14) && !t.tunnelAt(s - 14);
+  const free = (t, s) =>
+    !t.dark?.(s) && t.at(s, 'lamp') > 0.02 && !t.tunnelAt(s) && !t.tunnelAt(s + 14) && !t.tunnelAt(s - 14);
   W.pool(
     lampA.geo(),
     W.mInst,
     LAMP_P,
     840,
     130,
-    (t, k) => free(t, k * LAMP_P) && t.on(k * LAMP_P).shape.opp && [0, 0, k * LAMP_P, 0, 1, 1, 0, 0],
+    (t, k) =>
+      free(t, k * LAMP_P) && (t.on(k * LAMP_P).shape.opp || t.on(k * LAMP_P).fig) && [0, 0, k * LAMP_P, 0, 1, 1, 0, 0],
   );
   W.pool(lampB.geo(), W.mInst, LAMP_P, 840, 130, (t, k) => {
     const s = (k + 0.5) * LAMP_P,
       q = t.on(s);
-    if (!free(t, s) || (q.type !== 'hw' && q.type !== 'fork') || (s > LOT.dark[0] && s < LOT.dark[1])) return null;
+    if (!free(t, s) || (q.type !== 'hw' && q.type !== 'fork' && !q.fig) || (s > LOT.dark[0] && s < LOT.dark[1]))
+      return null;
     const x = q.type === 'fork' ? lampShift(s - q.nose) : 0;
     return x !== null && [x, 0, s, 1, 1, 1, 0, 0];
   });

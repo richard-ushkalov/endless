@@ -1,4 +1,5 @@
 // Вход: собирает игру, меню, звук и ввод, крутит цикл кадра и переводит игру между стоянкой, заездом, паузой и итогами.
+import { knot } from './road/second.js';
 import { makeKit } from './kit.js';
 import { Game } from './game/game.js';
 import { present } from './view/view.js';
@@ -260,6 +261,7 @@ function missing() {
     Object.assign(window, { __clip: () => clip.toggle(), __rec: () => clip.rec, __set: set, __inp: inp, __Q: pace });
     Object.assign(window, { __G: G, __kit: kit, __present: present, __hud: hud, __store: store, __ui: ui, __snd: snd });
     window.__go = go;
+    window.__knot = (g, at) => knot(kit, g, at); // проба развязки, см. road/second.js
     window.__resize = (w, h, k) => {
       kit.pipe.size(w, h, k);
       G.osd.size(w / h);
