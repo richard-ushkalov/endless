@@ -33,6 +33,7 @@ export async function record(snd, sec, sr = 48000) {
     ctx,
     /** Проиграть ещё dt секунд */
     async roll(dt) {
+      if (at >= sec - 0.01) return; // лента кончилась
       at += dt;
       const stop = at < sec - 0.01 ? ctx.suspend(at) : null;
       await heard();
