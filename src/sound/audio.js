@@ -87,15 +87,16 @@ export class Audio {
     const car = G.car,
       wreck = car.wreck,
       v = Math.abs(wreck ? wreck.v.z : car.vS),
-      view = VIEW[G.view] ?? 'cab',
+      tour = G.state === 'tour' ? G.fly : null, // в меню слушаем с места камеры, она летит над пустой дорогой
+      view = tour ? 'walk' : (VIEW[G.view] ?? 'cab'),
       cab = view === 'cab',
       tunnel = G.lampA.w,
       under = G.und || 0,
       ts = G.ts || 1,
       { eye } = this;
     this.duck = Math.max(0, this.duck - dt / 2.6);
-    eye.x = view === 'walk' ? G.eye.x : car.x;
-    eye.s = view === 'walk' ? car.s - G.eye.z : car.s;
+    eye.x = tour ? tour.x : view === 'walk' ? G.eye.x : car.x;
+    eye.s = tour ? tour.s : view === 'walk' ? car.s - G.eye.z : car.s;
     const q = {
       dt,
       v,
@@ -106,6 +107,7 @@ export class Audio {
       under,
       ts,
       eye,
+      tour: !!tour,
       pause: G.state === 'pause',
       rain: G.rain * (1 - tunnel) * (1 - 0.92 * under),
       duck: this.duck,

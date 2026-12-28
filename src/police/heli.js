@@ -1,5 +1,5 @@
-// Борт с прожектором: висит над трассой и ведёт беглеца лучом. Под мостом, в туннеле и под навесом теряет его,
-// а резкое перестроение на секунду выводит из пятна света.
+// Борт с прожектором: идёт низко над трассой и ведёт беглеца лучом. Снижается только там, где нечего задеть: над лесом,
+// развязкой и туннелем уходит вверх и теряет его из виду, а резкое перестроение на секунду выводит из пятна света.
 import * as THREE from 'three';
 import { Build } from '../road/build.js';
 import { clamp, damp, sat } from '../rng.js';
@@ -10,6 +10,12 @@ import { KEEP_ALPHA } from '../draw/car/index.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z),
   HUB = V(0, 2.02, 0.1),
   BLADE = 5.1;
+
+/** Сколько метров над землёй ему нужно: low — над открытой дорогой, выше фонарей (10,4 м) и путепроводов; wood — над самыми
+ *  высокими соснами (28 м); knot — над верхним ярусом развязки с его фонарями */
+const LOW = 16.5,
+  OVER = { wood: 38, knot: 46 },
+  ROOM = [-15.5, 3.5]; // между стенами леса КАДа винту свободно только здесь: x от оси, м
 
 /** Тело вращения с изменчивым сечением. rows — [z, центр y, полуширина, полувысота, угловатость, цвет]. Цвет у
     каждой грани свой: номер материала между вершинами смешивать нельзя */
@@ -225,6 +231,26 @@ export class Heli {
     this.p.x += dx;
     this.a.x += dx;
   }
+  /** Где поперёк дороги винту есть место: над открытой дорогой, а у вантового моста — сбоку от пилонов */
+  lane(s) {
+    const T = this.P.road,
+      type = T.on(s).type;
+    if (T.nearBridge(s, 260)) return [44, 48];
+    return type === 'field' ? [-9, 9] : ROOM;
+  }
+  /** На какой высоте сейчас ничего не заденет. Смотрит вперёд: набрать высоту он успевает не сразу */
+  clear(c) {
+    const T = this.P.road,
+      [l, r] = this.lane(this.p.z);
+    let h = LOW;
+    if (this.p.x < l - 2 || this.p.x > r + 2) h = OVER.wood; // ещё не над дорогой
+    for (let s = Math.min(this.p.z, c.s) - 40; s < Math.max(this.p.z, c.s) + 80 + 4.2 * Math.max(0, c.vS); s += 40) {
+      const type = T.on(s).type;
+      if (type === 'knot') return OVER.knot;
+      if (type === 'grove' || type === 'alley' || T.tunnelAt(s)) h = OVER.wood;
+    }
+    return h;
+  }
   /** Беглец в луче, или его видели только что */
   get sees() {
     return this.on && this.lost < 1.6;
@@ -246,24 +272,18 @@ export class Heli {
     }
     this.leave = want ? 0 : this.leave + dt;
     const t = G.t,
-      type = T.on(c.s).type,
-      hid = T.tunnelAt(c.s) || G.und > 0.5,
+      here = T.on(c.s).type,
+      shade = here === 'grove' || here === 'alley', // кроны смыкаются: сверху дороги не видно
+      hid = T.tunnelAt(c.s) || G.und > 0.5 || shade,
       away = this.leave > 0,
-      side =
-        type === 'bridge'
-          ? 46
-          : type === 'touge'
-            ? 16 * Math.sign(T.room?.(1, c.s) - T.room?.(-1, c.s) || 1)
-            : type === 'avenue'
-              ? 0
-              : 13,
+      [l, r] = this.lane(c.s),
       ground = Math.max(0, T.ground(this.p.x, clamp(this.p.z, c.s - 200, c.s + 400))),
-      gx = away ? this.p.x + 60 : side + 7 * Math.sin(t * 0.23) + c.x * 0.3,
-      gy = away ? 130 : ground + (type === 'avenue' ? 30 : 27) + 4 * Math.sin(t * 0.31),
-      gs = c.s + clamp(c.vS * 0.42, -14, 22) + 9 * Math.sin(t * 0.17) + (away ? -160 : 0);
+      gx = away ? this.p.x + 60 : clamp(c.x * 0.5 - 5 + 5 * Math.sin(t * 0.23), l, r),
+      gy = away ? 130 : ground + this.clear(c) + 1.2 * Math.sin(t * 0.31),
+      gs = c.s + clamp(c.vS * 0.6, -14, 27) + 11 * Math.sin(t * 0.17) + (away ? -160 : 0);
     // пружина с запаздыванием: тяжёлая машина не дёргается
     const ax = clamp((gx - this.p.x) * 0.9 - this.v.x * 1.7, -7, 7),
-      ay = clamp((gy - this.p.y) * 0.8 - this.v.y * 1.6, -5, 6),
+      ay = clamp((gy - this.p.y) * 0.8 - this.v.y * 1.6, -5, 9),
       as = clamp((gs - this.p.z) * 0.8 - (this.v.z - c.vS) * 1.6, -11, 11);
     this.v.x += ax * dt;
     this.v.y += ay * dt;
@@ -341,7 +361,7 @@ export class Heli {
         0.85,
         0.94,
         1,
-        -I * (0.6 + 34 * fog),
+        -I * (0.05 + 4 * fog), // сам луч в воздухе едва заметен: тумана он не делает
       ]);
     }
     if ((G.t * 0.9) % 1 < 0.07) li.push({ x: G.bd.x, y: G.bd.y, z: G.bd.z, k: 0, r: 300, g: 12, b: 6, d: 60 });

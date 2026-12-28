@@ -1,8 +1,7 @@
 // Экипаж: что делать с беглецом прямо сейчас. Догоняет через поток, висит на хвосте, прижимает бортом, бьёт в
 // заднее крыло, обгоняет и тормозит перед носом. Машина под ним настоящая: промахнулся — сам улетит в отбойник.
 import { clamp, sat } from '../rng.js';
-import { spanS, spanX } from '../traffic/flow.js';
-import { Pilot } from './pilot.js';
+import { Racer } from '../traffic/racer.js';
 
 /** Кто приезжает. power — Вт на кг, top — доля предельной скорости, tough — какой скачок скорости переживёт, м/с */
 export const CREW = {
@@ -11,29 +10,24 @@ export const CREW = {
   mole: { type: 'sedan', paint: [0, 0.012, 0.02, 0.042], power: 185, top: 1.02, tough: 8, hidden: true },
   fast: { type: 'hero', paint: [0, 0.03, 0.031, 0.034], power: 270, top: 1.12, tough: 9, hidden: true },
 };
-/** До какой скорости можно разогнаться, если до машины впереди room метров, а едет она v. Рискуют сильнее обычных
-    водителей: рассчитывают, что передний притормозит, но не встанет колом */
-export const safe = (room, v) =>
-  v < 0
-    ? Math.max(0, Math.sqrt(14 * Math.max(0, room)) + 1.3 * v) // едет навстречу
-    : v + Math.sqrt(2 * (7 - 3.6 * sat(v / 14)) * Math.max(0, room));
-/** Габариты машины поперёк и вдоль дороги, как бы она ни стояла */
-const across = o => (o.state === 'loose' ? spanX(o.body) : o.yaw ? size(o.W, o.L, o.yaw) : o.W),
-  along = o => (o.state === 'loose' ? spanS(o.body) : o.yaw ? size(o.L, o.W, o.yaw) : o.L);
-const size = (a, b, yaw) => Math.abs(Math.cos(yaw)) * a + Math.abs(Math.sin(yaw)) * b;
-
-export class Unit {
+export class Unit extends Racer {
   constructor(police, car, i) {
+    super(car);
     this.P = police;
     this.car0 = car;
     this.i = i;
-    this.pilot = new Pilot();
-    this.goal = { x: 0, v: 0 };
     this.reset();
+  }
+  get tr() {
+    return this.P.tr;
+  }
+  get brakes() {
+    return this.P.brakes;
   }
   reset() {
     this.c = this.car0;
     this.c.unit = this;
+    this.cop = true;
     this.mode = 'off'; // wait — ждёт с радаром, cruise — едет в потоке без надписей, ready — стоит впереди с маячком, block — заслон, run — гонится, ram — едет в лоб, home — уезжает, dead — разбит
     this.role = 'join';
     this.t = 0;
@@ -158,74 +152,6 @@ export class Unit {
     c.lane = c.tl = this.P.road.nearest(c.x, c.s);
   }
 
-  // ---------- глаза
-  /** Линия x впереди: до какой скорости по ней можно ехать. touch — беглеца не бояться */
-  open(x, me, touch, pad = 0.22) {
-    const c = this.c,
-      s = c.s,
-      dir = this.dir,
-      tr = this.P.tr,
-      v = Math.max(3, c.v * dir);
-    let best = 99;
-    const look = (ox, os, ov, W, L) => {
-      const d = (os - s) * dir;
-      if (d <= 0 || d > 190 || Math.abs(ox - x) > (W + c.W) / 2 + pad) return;
-      best = Math.min(best, safe(d - (L + c.L) / 2 - 2, ov * dir));
-    };
-    for (const o of tr.movers) {
-      if (o === c || o.state === 'off' || o.state === 'onc') continue;
-      if (o.state === 'cross') look(o.x + (o.go * o.vn * Math.abs(o.s - s)) / v, o.s, 0, o.L, o.W);
-      else look(o.x, o.s, o.v, across(o), along(o));
-    }
-    for (const o of [tr.parked, tr.work, tr.guard, tr.ghost])
-      if (o.state !== 'off') look(o.x, o.s, o.v || 0, across(o), along(o));
-    const B = tr.block;
-    if (B && dir > 0 && s < B.s1) look(this.P.road.laneX(B.lane, B.s0), Math.max(B.s0, s + 1), 0, 3, 1);
-    if (!touch && Math.abs(me.x - x) < (spanX(me) + c.W) / 2 + pad) {
-      // беглец может встать колом: за ним держатся осторожнее, чем за потоком, и видят его стоп-сигналы
-      const d = (me.s - s) * dir - (spanS(me) + c.L) / 2 - 2;
-      if (d > -2)
-        best = Math.min(best, Math.max(0, me.vS * dir - 0.9 * this.P.brakes) + Math.sqrt(2.6 * Math.max(0, d)));
-    }
-    return best;
-  }
-  /** Между мной и линией x сбоку никого нет */
-  beside(x, me, touch) {
-    const c = this.c,
-      clear = (ox, os, ov, W, L) => {
-        const d = Math.abs(os - c.s) - (L + c.L) / 2 - 0.6 - Math.max(0, (os < c.s ? 1 : -1) * (ov - c.v)) * 0.5;
-        return d > 0 || (ox - c.x) * (x - c.x) <= 0 || Math.abs(ox - c.x) > Math.abs(x - c.x) + (W + c.W) / 2;
-      };
-    for (const o of this.P.tr.movers)
-      if (o !== c && o.state !== 'off' && o.state !== 'onc' && !clear(o.x, o.s, o.v, across(o), along(o))) return false;
-    return touch || clear(me.x, me.s, me.vS, spanX(me), spanS(me));
-  }
-  /** По каким линиям тут вообще можно ехать */
-  lines(want) {
-    const T = this.P.road,
-      s = this.c.s + this.dir * Math.max(6, Math.abs(this.c.v) * 0.7),
-      l = T.sideL(s, want) + 1.25,
-      r = T.sideR(s, want) - 1.25,
-      o = [clamp(want, l, r)];
-    if (T.on(s).type === 'field')
-      for (const q of [-2, -1, 0, 1, 2]) o.push(clamp(T.laneX(2, s) + q, T.val('BL', s) + 0.6, T.val('BR', s) - 0.6));
-    else {
-      for (const i of T.lanes(s)) o.push(T.laneX(i, s));
-      if (T.int('O', s)) for (let i = 0; i < 4; i++) if (T.lane(i, s) < 0) o.push(T.laneX(i, s));
-      if (r - T.val('ER', s) > 1.2) o.push(r); // обочина
-    }
-    return o;
-  }
-  /** Во сколько вписываемся в повороты впереди */
-  bends() {
-    const T = this.P.road,
-      s = this.c.s;
-    let v2 = 1e4;
-    for (const d of [0, 6, 14, 26, 42, 60, 84])
-      v2 = Math.min(v2, 5.2 / Math.max(1e-5, Math.abs(T.curv(s + d * this.dir))) + 9 * d);
-    return Math.sqrt(v2) * (T.on(s).type === 'field' ? 0.85 : 1);
-  }
-
   // ---------- решение
   plan(me) {
     const c = this.c,
@@ -247,25 +173,7 @@ export class Unit {
       g.v = d > 0 ? 52 : 27;
     } else if (pv < 7 && Math.abs(d) < 45) touch = this.surround(me, d, pv);
     else touch = this.chase(me, d, pv);
-    const want = g.v;
-    // выбрать линию: где можно ехать быстрее и поближе к цели
-    let best = -1e9,
-      x = c.x,
-      vx = 0;
-    const near = touch ? 1.6 : 0.5;
-    for (const q of this.lines(g.x)) {
-      if (!this.beside(q, me, touch)) continue;
-      const v = Math.min(want, this.open(q, me, touch)),
-        score = v - near * Math.abs(q - g.x) - 0.35 * Math.abs(q - c.x);
-      if (score > best) {
-        best = score;
-        x = q;
-        vx = v;
-      }
-    }
-    if (best < -1e8) vx = want;
-    g.x = x;
-    g.v = Math.max(0, Math.min(want, this.bends(), Math.max(vx, 0) + 1, this.open(c.x, me, touch, -0.1)));
+    this.pick(me, touch);
   }
   /** Обычная погоня: догнать, повиснуть на хвосте, атаковать, когда дают команду */
   chase(me, d, pv) {

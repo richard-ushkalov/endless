@@ -50,7 +50,7 @@ run(
       );
     {
       const m = await st();
-      ok('открылась стоянка, машина заперта', m.state === 'menu' && !m.rpm, `${m.state}, ${m.rpm} об/мин`);
+      ok('открылось меню над пустой дорогой', m.state === 'tour' && !m.rpm, `${m.state}, ${m.rpm} об/мин`);
     }
     const chosen = () => p.evaluate(() => document.querySelector('#ui .on')?.dataset.a || '');
     for (let i = 0; i < 8 && (await chosen()) !== 'keys'; i++) await key('ArrowDown');
@@ -60,7 +60,18 @@ run(
     ok('стрелками до «управления»', (await page()) === 'keys', await page());
     await key('Escape');
     await wait(120);
-    ok('Esc возвращает на стоянку', (await page()) === 'menu');
+    ok('Esc возвращает в меню', (await page()) === 'menu');
+    await key('Enter');
+    await wait(1100);
+    {
+      const m = await st();
+      ok('Enter — площадка, машина заперта', m.state === 'menu' && !m.rpm && (await page()) === 'lot', m.state);
+    }
+    await key('Escape');
+    await wait(1100);
+    ok('Esc с площадки — снова меню', (await st()).state === 'tour' && (await page()) === 'menu');
+    await key('Enter');
+    await wait(1100);
     await key('Enter');
     await wait(400);
     ok('Enter — пошёл к машине', (await st()).state === 'start' && !(await page()));
@@ -203,6 +214,8 @@ run(
     a = await st();
     ok('настройки пережили перезагрузку', a.sway < 0.5 && !a.help);
     // финиш: в отбойник на полном ходу
+    await key('Enter');
+    await wait(1100);
     await key('Enter');
     await wait(200);
     await key('Enter');

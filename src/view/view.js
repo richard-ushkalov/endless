@@ -51,7 +51,7 @@ function frame(G, dt) {
     bare = !!fly?.bare, // на дороге никого: ни заезда, ни своей машины
     sc = (G.at = fly ? fly.find(T) : c.s), // метр дороги, вокруг которого собран кадр
     face = fly ? fly.face : G.face,
-    ds = G.state === 'pause' ? (bare ? dt : 0) : (G.dtS ?? dt),
+    ds = G.halt ? (bare ? dt : 0) : (G.dtS ?? dt),
     t = bare ? fly.t : G.t,
     wreck = !!c.wreck,
     vs = c.vS;
@@ -189,9 +189,10 @@ function frame(G, dt) {
   u.uShake.value.set(
     clamp(-om.y * 0.01, -0.05, 0.05),
     clamp(om.x * 0.01, -0.04, 0.04),
-    Math.min(1, S * 0.5 + G.imp * 0.6),
+    Math.min(1, S * 0.5 + G.imp * 0.25),
     0,
   );
+  u.uHit.value.set(G.from.x, G.from.y, sat(G.imp * 1.3 - 0.06));
   G.dead = Math.max(0, (G.dead || 0) - dt * 1.6);
   if (ext && G.cut && !G.extOnce) {
     G.dead = 0.55;

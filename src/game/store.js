@@ -28,6 +28,13 @@ export class Store {
     this.d.best = b;
     this.put();
   }
+  /** Деньги, ₽: на них на площадке будут покупаться машины */
+  get cash() {
+    return this.d.cash || 0;
+  }
+  earn(n) {
+    this.set('cash', this.cash + n);
+  }
   count() {
     this.d.runs++;
     this.put();

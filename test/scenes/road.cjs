@@ -422,4 +422,51 @@ module.exports = {
     ok &&= way === '1' && T.way === '' && T.on(F + 5).type === 'fork' && c.x > 7;
     return [ok, out.join('\n')];
   },
+  rival: () => {
+    // соперник из таблицы: выезжает за 3–5 тысяч очков до рекорда, догоняет, едет рядом и не бьётся сам, а когда рекорд
+    // взят — уходит. Один номер трассы — один и тот же соперник
+    const G = __G,
+      R = G.rival,
+      c = G.tr.duel,
+      out = [];
+    let good = 0;
+    const go = seed => {
+      G.reset(seed);
+      G.begin();
+      G.police.at = 1e9;
+      G.score = 1200;
+      const bot = __mkbot(0.8, 44),
+        inp = { steer: 0, thr: 1, brk: 0, hb: 0 },
+        r = { left: 0, near: 0, by: 0, wreck: 0, end: '', mark: 0 };
+      for (let i = 0; i < 60 * 60 && G.state === 'run'; i++) {
+        bot(inp);
+        G.update(1 / 60, inp);
+        const race = R.mode === 'race';
+        // очки держим под рекордом, пока он не проедет рядом 25 секунд
+        if (R.k === 11 && G.score > 4600 && !(race && R.t > 25)) G.score = 4600;
+        if (!r.left && R.mode !== 'off') r.left = R.who.score - G.score;
+        if (race && Math.abs(R.gap) < 35) {
+          if (!r.near) r.near = R.t;
+          r.by++;
+        }
+        if (R.mode === 'dead' && !r.end && R.k === 11) r.wreck++;
+        if (R.k < 11 && !r.end) r.end = R.mode;
+        if (i === 1800) r.mark = Math.round(1e6 * (c.s + c.x));
+      }
+      return r;
+    };
+    for (const seed of [34034, 777, 3]) {
+      const r = go(seed);
+      if (r.left > 0 && r.left <= 5000 && r.near && r.near < 25 && !r.wreck) good++;
+      out.push(
+        `${seed}: выехал за ${Math.round(r.left)} до рекорда, догнал за ${r.near.toFixed(0)} с, рядом ${(r.by / 60).toFixed(0)} с, ${r.wreck ? 'разбился сам' : 'цел'}${r.end ? ', потом ' + r.end : ''}`,
+      );
+      if (seed === 3) {
+        const same = go(seed).mark === r.mark;
+        out.push(same ? 'второй раз так же' : 'второй раз иначе');
+        if (same) good++;
+      }
+    }
+    return [good === 4, out.join('; ')];
+  },
 };

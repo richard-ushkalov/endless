@@ -32,6 +32,13 @@ const blob = gzipSync(packed, { level: 9 }).toString('base64');
 const pictures = {};
 for (const f of readdirSync(root + 'assets/img').filter(f => f.endsWith('.webp')))
   pictures[f.slice(0, -5)] = readFileSync(`${root}assets/img/${f}`).toString('base64');
+// снимки для загрузки и аватарки: их делает test/tools/stills.cjs
+const webp = dir =>
+  Object.fromEntries(
+    readdirSync(`${root}assets/${dir}`)
+      .filter(f => f.endsWith('.webp'))
+      .map(f => [f.slice(0, -5), readFileSync(`${root}assets/${dir}/${f}`).toString('base64')]),
+  );
 const pack = async (file, define = {}) =>
   (
     await build({
@@ -53,6 +60,7 @@ const js = (
     SOUND: JSON.stringify(await pack('src/sound/worklet.js')),
   })
 ).replaceAll('</script', '<\\/script');
+const load = await pack('src/ui/load.js');
 // MIT просит, чтобы текст лицензии ехал вместе с кодом
 const licenses = [
   ['three.js', 'node_modules/three/LICENSE'],
@@ -70,6 +78,9 @@ const html = readFileSync(root + 'src/ui/index.html', 'utf8')
   .replace('/*LICENSES*/', () => licenses.join('\n\n'))
   .replace('/*CSS*/', () => css)
   .replace('/*MANIFEST*/', () => JSON.stringify(manifest))
+  .replace('/*STILLS*/', () => JSON.stringify(webp('stills')))
+  .replace('/*LOAD*/', () => load)
+  .replace('/*FACES*/', () => JSON.stringify(webp('faces')))
   .replace('/*PICTURES*/', () => JSON.stringify(pictures))
   .replace('/*MODELS*/', () => blob)
   .replace('/*JS*/', () => js);

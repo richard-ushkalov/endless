@@ -36,6 +36,11 @@ const ok = (name, good, note = '') => {
   await wait(700);
   await shot('меню');
 
+  await p.keyboard.press('Enter');
+  await wait(1400);
+  ok('«играть» — площадка', /сесть в машину/.test(await text()));
+  await shot('площадка');
+
   // подошёл, сел, завёл: первый раз смотрим всю сцену
   await p.keyboard.press('Enter');
   await wait(1500);
@@ -96,7 +101,8 @@ const ok = (name, good, note = '') => {
 
   await p.keyboard.press('Enter');
   await wait(900);
-  ok('«ещё раз» начинает новый заезд', (await text()) === '');
+  over = await text();
+  ok('«ещё раз» начинает новый заезд', over === '', over.slice(0, 110));
   await p.reload();
   await p.waitForSelector('#ui h1', { timeout: launch.boot });
   const best = await p.evaluate(() => JSON.parse(localStorage.getItem('shashki.v1') || '{}').best);

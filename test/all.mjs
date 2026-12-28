@@ -15,7 +15,11 @@ const { soft } = createRequire(import.meta.url)('./browser.cjs');
 function run(name, args) {
   const from = Date.now();
   return new Promise(done => {
-    const p = spawn(process.execPath, args, { cwd: root });
+    const p = spawn(process.execPath, args, {
+      cwd: root,
+      // пять браузеров собирают шейдеры одновременно и мешают друг другу: одной проверке хватило бы четырёх секунд
+      env: { BOOT_MS: '90000', ...process.env },
+    });
     let out = '';
     p.stdout.on('data', d => (out += d));
     p.stderr.on('data', d => (out += d));
@@ -44,6 +48,7 @@ async function batch(jobs) {
 
 const life = [
   'nohelp',
+  'rival',
   'lot',
   'works',
   'same',

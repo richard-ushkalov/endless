@@ -13,7 +13,7 @@ const NAMES = {
     bridge: 'мост',
     field: 'поле',
   },
-  FROM = ['run', 'crash', 'pause', 'menu'], // откуда можно улететь
+  FROM = ['run', 'crash', 'pause', 'menu', 'tour'], // откуда можно улететь
   SHOT = [0, 0.5, 1], // насколько видно снимок поверх игры
   num = (v, n = 0) => v.toFixed(n).replace('.', ',').replace('-', '−');
 

@@ -2,7 +2,9 @@
 // Стоянка — обычный кадр, главное действие висит на ручке двери.
 import { fmt, km } from './osd.js';
 import { el, List } from './list.js';
+import { faceUrl } from './faces.js';
 import { Tag } from './tag.js';
+import { ladder, placeOf } from '../game/table.js';
 import { GROUPS } from '../game/settings.js';
 import { FINGER as TOUCH, HOMELY } from './phone.js';
 
@@ -56,7 +58,9 @@ export class Ui {
     this.cur = null; // какая страница открыта
     this.list = null;
     this.tag = null;
+    this.veil = null; // размытие под строками открытой страницы, см. mist() в draw/post/film.js
     this.touch = TOUCH;
+    addEventListener('resize', () => (this.veil = this.spread()));
   }
   bind(set, store) {
     this.set = set;
@@ -76,10 +80,25 @@ export class Ui {
     this.list = list;
     this.cur = name;
     this.back = back;
+    this.veil = this.spread();
+  }
+  /** Размер размытого пятна под строками: оно растёт из левого нижнего угла и кончается чуть дальше колонки.
+   *  Ответ — единица, делённая на ширину и на высоту пятна, обе в высотах окна */
+  spread() {
+    if (!this.node || this.cur === 'lot') return null;
+    const H = innerHeight,
+      line = document.createRange(), // ширина самих слов: у блока она во всю колонку
+      box = [...this.node.querySelectorAll('.r,dt,dd,h1,h2,li,.sc')].map(e => {
+        line.selectNodeContents(e);
+        return line.getBoundingClientRect();
+      }),
+      right = Math.max(...box.map(b => b.right), 200),
+      top = Math.min(...box.map(b => b.top), H - 100);
+    return { x: H / (right * 1.6 + 0.3 * H), y: H / Math.max(0.4 * H, (H - top) * 1.6) };
   }
   hide() {
     this.node?.remove();
-    this.node = this.list = this.cur = this.back = this.tag = null;
+    this.node = this.list = this.cur = this.back = this.tag = this.veil = null;
   }
   /** Клавиша для открытой страницы. true — игре её не отдаём */
   key(c) {
@@ -93,29 +112,34 @@ export class Ui {
   }
 
   // ---------- страницы
-  /** Стоянка у кафе. Подпись держится за ручку двери, остальное — тихие строки в углу */
-  menu(code) {
-    const node = el(
-        `<button type="button" class="tag" data-a="go"><i></i><s></s><span>сесть в машину${TOUCH ? '' : '<kbd>Enter</kbd>'}</span></button>`,
-      ),
-      here = () => this.menu(code);
+  /** Главное меню: строки в углу, а камера летит над дорогой */
+  menu() {
+    const here = () => this.menu();
     this.page('menu', {
-      label: 'Стоянка',
-      cls: 'lot',
+      label: 'Меню',
+      cls: 'home',
       top: '<h1>ШАШКИ</h1>',
-      first: { node, t: 'сесть в машину', up: true, go: () => this.on.go() },
       rows: [
-        {
-          t: 'трасса',
-          v: code,
-          a: 'road',
-          go: () => this.on.road(),
-          hint: 'Нажми, чтобы сменить. Один номер — одна и та же дорога',
-        },
+        { t: 'играть', key: 'Enter', a: 'play', go: () => this.on.play() },
+        { t: 'рекорды', a: 'top', go: () => this.table(here) },
         { t: 'управление', a: 'keys', go: () => this.keys(here) },
         { t: 'настройки', a: 'set', go: () => this.settings(here) },
         TOUCH ? null : { t: 'мастерская', key: 'Tab', a: 'shop', go: () => this.on.shop() },
       ],
+    });
+  }
+  /** Площадка у машины. Подпись держится за ручку двери, остальное — тихие строки в углу */
+  lot() {
+    const node = el(
+      `<button type="button" class="tag" data-a="go"><i></i><s></s><span>сесть в машину${TOUCH ? '' : '<kbd>Enter</kbd>'}</span></button>`,
+    );
+    this.page('lot', {
+      label: 'Площадка',
+      cls: 'lot',
+      top: `<p class="cash">${fmt(this.store.cash)} ₽</p>`,
+      first: { node, t: 'сесть в машину', up: true, go: () => this.on.go() },
+      back: () => this.on.menu(),
+      rows: [{ t: 'в меню', key: 'Esc', a: 'menu', go: () => this.on.menu() }],
     });
     this.tag = new Tag(node);
   }
@@ -136,13 +160,14 @@ export class Ui {
         TOUCH ? null : { t: 'мастерская', key: 'Tab', a: 'shop', go: () => on.shop() },
         own
           ? { t: 'назад в игру', a: 'home', go: () => on.home() }
-          : { t: 'на стоянку', a: 'menu', go: () => on.menu() },
+          : { t: 'на площадку', a: 'lot', go: () => on.lot() },
       ],
     });
   }
   over(r) {
     const on = this.on,
       best = this.store.best?.score || 0,
+      place = placeOf(r.score),
       made = r.own
         ? 'своя дорога, рекорд не считается'
         : r.record
@@ -158,11 +183,13 @@ export class Ui {
         ['лучшая серия', `${r.combo}${r.combo >= 12 ? ', дамка' : ''}`],
         ['максимум', `${Math.round(r.top)} км/ч`],
       ];
+    if (!r.own) facts.unshift(['место', `${place}-е в таблице`]);
     if (r.fines) facts.push(['штрафов с камер', r.fines]);
+    if (r.cash) facts.push(['заработал', `${fmt(r.cash)} ₽`]);
     this.page('over', {
       label: 'Итоги',
       top: `${r.bust ? '<h2>ОСТАНОВИЛИ</h2>' : ''}<div class="sc">${fmt(r.score)}</div><p class="${r.record ? 'rec' : ''}">${made}</p>${dl(facts)}`,
-      back: () => (r.own ? on.shop() : on.menu()),
+      back: () => (r.own ? on.shop() : on.lot()),
       rows: r.own
         ? [
             { t: 'ещё раз', key: 'Enter', a: 'again', go: () => on.again() },
@@ -172,8 +199,21 @@ export class Ui {
         : [
             { t: 'ещё раз', key: 'Enter', a: 'again', go: () => on.again() },
             { t: 'другая трасса', a: 'road2', go: () => on.road2() },
-            { t: 'на стоянку', key: 'Esc', a: 'menu', go: () => on.menu() },
+            { t: 'на площадку', key: 'Esc', a: 'lot', go: () => on.lot() },
           ],
+    });
+  }
+  /** Таблица рекордов. Соперники пока выдуманные, строка игрока — настоящая */
+  table(back) {
+    const rows = ladder(this.store.best).map(
+      (q, i) =>
+        `<li${q.me ? ' class="me"' : ''}><b>${i + 1}</b>${q.face ? `<img alt="" src="${faceUrl(q.face)}">` : '<i></i>'}<span>${q.name}</span><s>${km(q.dist)} км</s><em>${fmt(q.score)}</em></li>`,
+    );
+    this.page('top', {
+      label: 'Рекорды',
+      top: `<h2>РЕКОРДЫ</h2><ol class="top">${rows.join('')}</ol>`,
+      back,
+      rows: [{ t: 'назад', key: 'Esc', a: 'back', go: back }],
     });
   }
   keys(back) {
@@ -223,13 +263,29 @@ export class Ui {
     clearTimeout(this.tt);
     this.tt = setTimeout(() => this.t?.remove(), ms);
   }
+  /** Загрузка идёт с первой секунды, её рисует load.js. Здесь — полоска под снимком и уход */
   loading() {
-    const n = el('<div class="load" role="status"><i></i><span>камера включается</span></div>');
-    this.root.append(n);
+    const node = this.root.querySelector('.load');
     return {
-      at: k => n.style.setProperty('--k', k),
-      done: () => n.remove(),
+      at: k => node?.style.setProperty('--k', k),
+      /** Снимок раскрывается на весь экран, под ним уже живая дорога */
+      done: () => {
+        node?.classList.add('out');
+        setTimeout(() => node?.remove(), 1000);
+      },
     };
+  }
+  /** Чёрный кадр на миг: под ним одно место сменяется другим */
+  dip(f) {
+    const n = el('<div class="dip"></div>');
+    this.root.append(n);
+    setTimeout(() => {
+      f();
+      requestAnimationFrame(() => {
+        n.classList.add('up');
+        setTimeout(() => n.remove(), 700);
+      });
+    }, 240);
   }
   /** Дальше играть нельзя. again — предложить запустить страницу заново */
   fatal(t, again = false) {

@@ -73,6 +73,7 @@ export class Forks {
     }
     tr.settle();
     police.slide(dx);
+    G.rival.slide(dx);
     G.parts.slide(dx, gone);
     G.clutter.slide(dx, gone);
     k.splash.slide(dx);

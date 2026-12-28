@@ -1,7 +1,7 @@
 // Экраны игры на разных размерах окна: node test/tools/ui.cjs ПАПКА [ноутбук|окно|низкое|планшет|телефон|боком] [страницы].
 // Без второго слова — все размеры. Пишет, что вышло за край экрана и что листается. Телефоны — с вырезом, пальцами и плотным экраном.
 const run = require('../run.cjs'),
-  [out, which, pages = 'стоянка,настройки,управление,музыка,посадка,заезд,пауза,итоги'] = process.argv.slice(2),
+  [out, which, pages = 'меню,рекорды,настройки,управление,площадка,посадка,заезд,пауза,итоги'] = process.argv.slice(2),
   want = new Set(pages.split(','));
 const SIZE = {
   ноутбук: [1440, 810],
@@ -37,18 +37,24 @@ const look = (name, [w, h]) => {
             const e = document.querySelector('#ui section');
             if (!e) return `${n}: страниц нет`;
             const bad = [],
-              long = e.scrollHeight > e.clientHeight + 1;
+              // в настройках листается только список, на остальных страницах — вся колонка
+              roll = [e, e.querySelector('.ls')].find(q => q.scrollHeight > q.clientHeight + 1),
+              long = !!roll;
             for (const b of e.querySelectorAll('.r,.tag span,dt,dd,h2,.sc,.url')) {
               const q = b.getBoundingClientRect();
               if (q.left < -1 || q.right > innerWidth + 1 || (!long && (q.top < 0 || q.bottom > innerHeight + 1)))
                 bad.push(b.textContent.slice(0, 20));
             }
-            return `${n}: ${long ? `листается, ${e.scrollHeight} из ${e.clientHeight}` : 'помещается'}, за краем ${bad.length ? bad.join('; ') : 'ничего'}`;
+            return `${n}: ${long ? `листается, ${roll.scrollHeight} из ${roll.clientHeight}` : 'помещается'}, за краем ${bad.length ? bad.join('; ') : 'ничего'}`;
           }, n),
         );
       };
       await wait(1200);
-      await shot('стоянка');
+      await shot('меню');
+      await press('top');
+      await wait(400);
+      await shot('рекорды');
+      await key('Escape');
       await press('set');
       await wait(400);
       await shot('настройки');
@@ -57,10 +63,9 @@ const look = (name, [w, h]) => {
       await wait(400);
       await shot('управление');
       await key('Escape');
-      await press('music');
-      await wait(500);
-      await shot('музыка');
-      await key('Escape');
+      await key('Enter');
+      await wait(1300);
+      await shot('площадка');
       await key('Enter');
       await wait(1500);
       await shot('посадка');

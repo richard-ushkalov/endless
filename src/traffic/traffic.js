@@ -61,7 +61,8 @@ export class Traffic {
     this.kerb = Array.from({ length: KERB }, (_, i) => this.make(210 + i));
     this.others = [this.parked, this.ghost, this.guard, this.work, ...this.kerb];
     this.units = Array.from({ length: CREWS }, (_, i) => this.make(230 + i));
-    this.movers = [...this.cars, ...this.units]; // все, кого надо видеть на дороге
+    this.duel = this.make(240); // соперник из таблицы рекордов
+    this.movers = [...this.cars, ...this.units, this.duel]; // все, кого надо видеть на дороге
     this.all = [...this.movers, ...this.others];
     this.side = side;
     this.block = null; // ремонт: закрытый ряд
@@ -225,6 +226,19 @@ export class Traffic {
     for (const c of this.movers)
       if (c.state !== 'off' && Math.abs(c.s - s) < gap + c.L / 2 && (c.lane === lane || c.tl === lane)) return false;
     return true;
+  }
+  /** Место на обочине, где можно поставить машину у метра s, или null */
+  shoulder(s) {
+    const T = this.road,
+      type = T.on(s).type;
+    if (type === 'field' || type === 'touge' || T.tunnelAt(s) || this.block) return null;
+    if (type === 'avenue' || type === 'fork' || type === 'ramp') return null;
+    const w = T.nextWork(s - 60);
+    if (w && s > w[0] - 260 && s < w[1] + 30) return null;
+    if (T.sideR(s) - T.val('ER', s) < 2.3) return null;
+    const p = this.parked;
+    if (p.state !== 'off' && Math.abs(p.s - s) < 40) return null;
+    return T.sideR(s) - 1.35;
   }
   density(d) {
     return clamp(17 + d / 800, 17, WAY);

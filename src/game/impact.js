@@ -57,7 +57,7 @@ export class Impact {
       v = -e.vn,
       mine = a === G.car || b === G.car,
       near = mine ? 1 : 0.6 * Math.exp(-Math.abs(z + G.car.s) / 60);
-    if (mine && b && (a.owner?.unit || b.owner?.unit)) this.cop = this.t;
+    if (mine && b && (a.owner?.unit?.cop || b.owner?.unit?.cop)) this.cop = this.t;
     if (this.t - e.last > 0.18) e.top = 0;
     e.last = this.t;
     if (near < 0.03) return;
@@ -129,7 +129,10 @@ export class Impact {
       this.peak = dv;
       if (dv > 0.5) burn(G);
       const e = c.R.elements,
-        front = (e[6] * c.shock.x + e[7] * c.shock.y + e[8] * c.shock.z) / c.m;
+        front = (e[6] * c.shock.x + e[7] * c.shock.y + e[8] * c.shock.z) / c.m,
+        right = (e[0] * c.shock.x + e[1] * c.shock.y + e[2] * c.shock.z) / c.m;
+      // помехи на записи начинаются у борта, в который пришёлся удар: спереди — снизу, где капот, сзади — сверху
+      G.from.set(-right, -front).normalize();
       if (G.state === 'crash' && front > 6 && G.bag < 0) G.airbag(); // подушки — только в последней аварии
     }
     if (run && (this.peak > 11.5 || c.dmg >= 100 || c.R.elements[4] < 0.45 || c.wheels.some(w => w.lost))) G.crash();

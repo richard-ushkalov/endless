@@ -23,6 +23,7 @@ import { Clutter } from './clutter.js';
 import { Field } from './field.js';
 import { Forks } from './forks.js';
 import { Street } from '../people/street.js';
+import { Rival } from './rival.js';
 import { Start } from './start.js';
 import { Lessons } from './lessons.js';
 import { Timber } from './timber.js';
@@ -35,6 +36,7 @@ const V = () => new THREE.Vector3(),
   H = 1 / 120,
   ARMS = 16,
   EASE = 0.9, // с: столько времени игра даёт взяться за руль после паузы
+  SHARE = 0.1, // какая доля счёта остаётся деньгами: на них на площадке будут покупаться машины
   NOTHING = { steer: 0, thr: 0, brk: 0, hb: 0 };
 
 export class Game {
@@ -76,6 +78,7 @@ export class Game {
     this.acc = 0;
     this.inp = { ...NOTHING };
     this.jolt = V();
+    this.from = new THREE.Vector2(0, -1); // куда ударили в последний раз: x — вправо, y — назад; оттуда идут помехи
     this.ctl = {
       flash: false,
       horn: false,
@@ -94,6 +97,7 @@ export class Game {
     this.start = this.use(new Start());
     this.lessons = this.use(new Lessons());
     this.police = this.use(kit.police);
+    this.rival = this.use(new Rival(this));
     this.use(new Street());
     this.timber = this.use(new Timber(kit));
     // последними: дорога меняется, когда такт уже посчитан
@@ -253,8 +257,12 @@ export class Game {
   }
 
   // ---------- время
+  /** Заезд стоит: пауза, мастерская или пролёт в меню */
+  get halt() {
+    return this.state === 'pause' || this.state === 'tour';
+  }
   update(dt, inp) {
-    if (this.state === 'pause') return;
+    if (this.halt) return;
     if (this.start.due) {
       this.start.due = false;
       this.start.enter(this);
@@ -570,7 +578,11 @@ export class Game {
         when: Date.now(),
       });
     }
-    if (!r.own) st.count();
+    if (!r.own) {
+      st.count();
+      r.cash = Math.round(r.score * SHARE);
+      st.earn(r.cash);
+    }
     this.emit('over', r);
   }
   /** Что спрятано у своей машины: оторванное, а снаружи — подушки до аварии и руки после */

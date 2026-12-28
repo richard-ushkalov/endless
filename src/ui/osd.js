@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { CAM, DASH } from './font.js';
 import { setting } from '../game/settings.js';
+import { face } from './faces.js';
 import { draw as notes } from './notes.js';
 
 setting({
@@ -113,6 +114,41 @@ export class Osd {
     g.lineWidth = king ? 2.4 : 1.6;
     g.stroke();
   }
+  /** Соперник: аватарка, имя и сколько очков до его рекорда. Кольцо вокруг аватарки замыкается, когда рекорд взят */
+  rival(q, x, y, left) {
+    const g = this.g,
+      r = 21,
+      img = face(q.who.face),
+      sub = q.text ?? `ещё ${fmt(q.left)}`;
+    g.font = `600 24px ${DASH}`;
+    let w = g.measureText(q.who.name).width;
+    g.font = `500 18px ${DASH}`;
+    w = Math.max(w, g.measureText(sub).width) + 2 * r + 14;
+    if (!left) x -= w / 2;
+    const cx = x + r,
+      cy = y + r + 1;
+    if (img.complete && img.naturalWidth) {
+      g.save();
+      g.beginPath();
+      g.arc(cx, cy, r - 3, 0, 7);
+      g.clip();
+      g.drawImage(img, cx - r, cy - r, 2 * r, 2 * r);
+      g.restore();
+    }
+    g.lineWidth = 2;
+    for (const [k, c] of [
+      [1, 'rgba(238,240,236,.26)'],
+      [q.k, AMBER],
+    ]) {
+      if (k <= 0) continue;
+      g.beginPath();
+      g.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * k);
+      g.strokeStyle = c;
+      g.stroke();
+    }
+    this.text(q.who.name, x + 2 * r + 14, y + 19, 24, { w: 600 });
+    this.text(sub, x + 2 * r + 14, y + 39, 18, { c: q.text ? AMBER : DIM });
+  }
   /** Погоня: пять делений розыска и тонкая полоса — сколько осталось до «оторвался» или до «остановили» */
   wanted(q, x, y) {
     const g = this.g,
@@ -201,6 +237,12 @@ export class Osd {
     });
     if (h.chase) this.wanted(h.chase, m + 1, top + 94);
     this.low = top + (h.chase ? 130 : 94);
+    if (h.rival) {
+      // на узком экране середина занята счётом: соперник встаёт под ним
+      const slim = W < 760;
+      this.rival(h.rival, slim ? m : W / 2, slim ? this.low - 14 : top, slim);
+      if (slim) this.low += 64;
+    }
     if (h.dials) {
       const w = this.text(String(Math.round(h.kmh)), m, H, 74, { w: 700 });
       this.text('км/ч', m + w + 10, H, 21, { c: DIM });

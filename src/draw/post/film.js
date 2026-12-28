@@ -53,11 +53,11 @@ setting({
 
 // FSR: кадр уже увеличен и согнут линзой (fsr.js), остаются резкость и расхождение цветов
 const filmFS = /* glsl */ `
-uniform sampler2D t,tB,tL1,tL2,tW,tOpt,tExp,tOsd,tNoise,tGrain;
+uniform sampler2D t,tB,tL1,tL2,tL3,tL4,tW,tOpt,tExp,tOsd,tNoise,tGrain;
 uniform vec2 uRes;
 uniform float uFrame,uCA,uBloom,uVeil,uSharp,uRcas,uOsd,uLens,uFade;
 uniform float uGrain,uChroma,uToe;
-uniform vec3 uTint;
+uniform vec3 uTint,uMist;
 ${LENS}
 ${LUMA}
 #ifdef FSR
@@ -71,6 +71,25 @@ vec3 curve(vec3 x){
   x=mix(x,vec3(hi),.24*smoothstep(3.,40.,hi));
   x*=hi/(hi+uToe); // точка чёрного: всё, что едва светится, проваливается в ночь, освещённое остаётся как было
   return clamp((x*(2.43*x+.04))/(x*(2.36*x+.62)+.15),0.,1.);
+}
+/** Размытие за строками меню: у левого нижнего угла кадр совсем мягкий, дальше — всё резче. uMist: сила и размер пятна */
+vec3 soft(sampler2D s,vec2 p){
+  // сглаживание третьей степени: у просто растянутого пикселя есть углы, и лампы выходят квадратными
+  vec2 z=vec2(textureSize(s,0)),q=p*z-.5,f=fract(q),i=floor(q),g=1.-f;
+  vec2 w0=g*g*g/6.,w1=(4.-6.*f*f+3.*f*f*f)/6.,w3=f*f*f/6.,w2=1.-w0-w1-w3;
+  vec2 a=w0+w1,b=w2+w3,l=(i-.5+w1/a)/z,h=(i+1.5+w3/b)/z;
+  return (texture(s,l).rgb*a.x+texture(s,vec2(h.x,l.y)).rgb*b.x)*a.y
+    +(texture(s,vec2(l.x,h.y)).rgb*a.x+texture(s,h).rgb*b.x)*b.y;
+}
+vec3 mist(vec3 c,vec2 p,float ex){
+  float k=uMist.x*smoothstep(1.,.3,length(vQ*uMist.yz)),l=k*4.;
+  if(l<=0.) return c;
+  c=mix(c,soft(tL1,p),min(1.,l));
+  if(l>1.) c=mix(c,soft(tL2,p),min(1.,l-1.));
+  if(l>2.) c=mix(c,soft(tL3,p),min(1.,l-2.));
+  if(l>3.) c=mix(c,soft(tL4,p),l-3.);
+  c*=1.-.62*k;
+  return c/(1.+k*3.*luma(c)*ex); // фонарь под строкой не должен её съедать
 }
 void main(){
   vec2 u=lensAt(vQ),q=(u*2.-1.)*vec2(uAsp,1.);
@@ -90,6 +109,7 @@ void main(){
   c+=clamp((c-texture(tL1,c0).rgb)*uSharp,-c*.22,c*.5+.004)*smoothstep(3.,.4,luma(c)*ex); // цифровая резкость
   c=max(c,vec3(0.));
 #endif
+  c=mist(c,c0,ex);
   // стекло линз: узкое сияние, широкая вуаль вокруг яркого, лучи и отражения между линзами
   c=mix(c,b,uBloom)+wide*uVeil+texture(tOpt,c0).rgb;
   vec2 sm=q*vec2(.8,1.);
@@ -107,6 +127,15 @@ void main(){
   if(uDead>0.){
     float n=hash(vec2(floor(vQ.y*uRes.y*.25),floor(uTime*24.)));
     m=mix(m,vec3(n)*.35,uDead*.22*step(.8,n));
+  }
+  if(uHit.z>0.){
+    // запись сыплется там же, где рвутся строки: блоки сжатия застывают, часть строк приходит пустой
+    float w=hitAt(vQ),t=floor(uTime*26.),row=hash(vec2(floor(vQ.y*46.+hash(vec2(t,3.))*5.),t+31.));
+    vec2 cell=floor(vQ*vec2(uAsp,1.)*270.),blk=floor(vQ*vec2(uAsp,1.)*34.);
+    float n=hash(cell+vec2(t*17.,t*5.)),k=hash(blk+vec2(t*3.,t*7.)),on=w*step(1.-.24*w,row);
+    m=mix(m,vec3(luma(m)*.5+n*n*n*.34),on);
+    m=mix(m,m*(.35+1.3*hash(blk*1.3+t)),step(1.-.34*w*w,k));
+    m+=vec3(n*n*n*.05)*w*w;
   }
   vec3 g=pow(clamp(m,0.,1.),vec3(1./2.2));
   if(uGrain>0.){
@@ -131,6 +160,8 @@ export function filmPass(noise) {
     tB: null,
     tL1: null,
     tL2: null,
+    tL3: null,
+    tL4: null,
     tW: null,
     tOpt: null,
     tExp: null,
@@ -155,6 +186,8 @@ export function filmPass(noise) {
     uFade: 1,
     uGrain: 0.021,
     uShake: new THREE.Vector4(),
+    uHit: new THREE.Vector3(),
+    uMist: new THREE.Vector3(0, 1, 1),
     uTint: new THREE.Vector3(1, 1, 1),
   });
   // тот же проход для кадра, который уже увеличил FSR: числа общие, собирается вместе с остальными

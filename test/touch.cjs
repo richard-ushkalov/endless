@@ -86,7 +86,10 @@ run(
       `${a.round}, ${a.osd}`,
     );
 
-    // ---------- посадка и датчик, которого нет
+    // ---------- меню, посадка и датчик, которого нет
+    await p.tap('[data-a="play"]');
+    await wait(1100);
+    ok('«играть» — площадка', (await st()).page === 'lot');
     // подпись едет за ручкой двери, поэтому бьём туда, где она сейчас
     await tap(
       ...(await p.evaluate(() => {
@@ -99,7 +102,10 @@ run(
     await tap(420, 250);
     await wait(200);
     ok('коснулся — сразу за рулём', (await st()).state === 'run');
-    await wait(1500);
+    // ответа датчика игра ждёт полторы секунды, а сообщение держит три
+    await p
+      .waitForFunction(() => /молчит/.test(document.querySelector('.toast')?.textContent), null, { timeout: 8000 })
+      .catch(() => {});
     a = await st();
     ok('датчик молчит — сказали и рулим касаниями', /молчит/.test(a.toast) && a.hands === 'tap', `«${a.toast}»`);
     await wait(3000);

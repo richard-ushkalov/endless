@@ -654,6 +654,8 @@ export class Pipeline {
     u.tB.value = this.blu[0].texture;
     u.tL1.value = B[0].texture;
     u.tL2.value = B[1].texture;
+    u.tL3.value = B[2].texture;
+    u.tL4.value = B[3].texture;
     u.tW.value = this.blu[3].texture;
     u.tOpt.value = this.glo.texture;
     this.pass(this.fin, null, this.fsr ? this.fin.fsr : this.fin.m);

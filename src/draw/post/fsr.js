@@ -113,6 +113,6 @@ vec3 rcas(sampler2D t,vec2 p,vec2 px,vec3 e,float force){
 /** u — uniforms последнего прохода: линза и тряска у них общие */
 export function easuPass(u) {
   const p = new Pass(easuFS, { t: null, uSrc: new THREE.Vector2() });
-  for (const n of ['tExp', 'uAsp', 'uA', 'uShake', 'uTime', 'uDead']) p.u[n] = u[n];
+  for (const n of ['tExp', 'uAsp', 'uA', 'uShake', 'uHit', 'uTime', 'uDead']) p.u[n] = u[n];
   return p;
 }

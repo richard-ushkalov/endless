@@ -48,7 +48,7 @@ export class Music {
     if (!this.m) return;
     const { mx } = this,
       P = G.police,
-      power = G.start.power > 0 && !G.start.outside && G.state !== 'menu',
+      power = q.tour || (G.start.power > 0 && !G.start.outside && G.state !== 'menu'),
       wreck = !!q.wreck;
     // питание появилось — новая пьеса, у каждой трассы своя; машину разбил — лента встала
     if (power && !wreck && !this.live) {
@@ -60,16 +60,16 @@ export class Music {
       this.send({ stop: 1 });
     }
     const chase = P.level > 0,
-      e = sat(0.95 * smooth(4, 60, q.v) + 0.02 * Math.min(8, G.combo)),
+      e = q.tour ? 0.18 : sat(0.95 * smooth(4, 60, q.v) + 0.02 * Math.min(8, G.combo)), // в меню играет вполголоса
       heat = !chase ? 0 : P.search ? 0.3 : 0.4 + 0.12 * P.level;
     this.send({ now: { on: this.live ? 1 : 0, e: q.pause ? 0.05 : e, heat, ts: q.ts, room: q.tunnel } });
     const k = swell(q.v),
-      place = q.view === 'cab' ? 0.34 + 0.66 * k : q.view === 'hood' ? 0.14 + 0.32 * k : 0.05 + 0.14 * k,
+      place = q.tour ? 0.4 : q.view === 'cab' ? 0.34 + 0.66 * k : q.view === 'hood' ? 0.14 + 0.32 * k : 0.05 + 0.14 * k,
       calm = (q.pause ? 0.35 : 1) * (1 - 0.8 * (q.duck || 0));
     this.level = mx.on('mus') ? 0.62 * this.tune * place * calm : 0;
     mx.set(this.g.gain, this.level, 0.14);
     G.vol = this.live ? Math.round(12 * this.tune * (0.25 + 0.75 * k)) : 0; // столбики на экране торпедо
-    mx.set(this.tone.frequency, q.cab ? 3000 + 7500 * k : 420, 0.15);
-    mx.set(this.bass.gain, q.cab ? 2 + 2.5 * k : 7, 0.2);
+    mx.set(this.tone.frequency, q.cab ? 3000 + 7500 * k : q.tour ? 5000 : 420, 0.15);
+    mx.set(this.bass.gain, q.cab ? 2 + 2.5 * k : q.tour ? 3 : 7, 0.2);
   }
 }

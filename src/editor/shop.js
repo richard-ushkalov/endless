@@ -7,6 +7,7 @@ import { faults, marks, trace } from '../road/line.js';
 import { circle, PIECES, walk } from '../road/pieces.js';
 import { packWreck, unpackWreck } from '../game/save.js';
 import { Vector4 } from 'three';
+import { Bare } from '../view/bare.js';
 import { Plan } from './plan.js';
 
 const BASE = 8, // страница, с которой начинается своя дорога: подальше от стартовой площадки
@@ -48,7 +49,7 @@ export class Shop {
     this.on = false; // дорога игры отложена, в мире — своя
     this.ride = false; // по ней едут
     this.kept = null;
-    this.hid = [];
+    this.bare = new Bare(kit); // на своей дороге пусто
     const d = store.d.shop;
     this.roads = d?.roads?.length === 2 ? d.roads : first();
     this.at = d?.at ? 1 : 0;
@@ -107,13 +108,14 @@ export class Shop {
       T = kit.track,
       driven = this.driven;
     this.shut();
-    this.show();
+    this.bare.show();
     G.fly = null;
     G.own = this.ride = this.on = this.driven = false;
     T.only = kept.only;
     T.stop = 1e9;
     this.kept = null;
     if (driven) {
+      if (kept.from === 'tour') return 'tour';
       if (kept.from === 'menu' || kept.from === 'crash') return 'menu';
       const { run } = kept;
       G.reset(run.seed);
@@ -164,7 +166,7 @@ export class Shop {
     };
     T.start(G.seed, T.only);
     this.renew();
-    this.hide();
+    this.bare.hide();
     G.rain = r.dry || mood.dry ? 0 : 0.8;
   }
   /** Дорога сменилась: всё, что на ней стояло, строится заново */
@@ -177,21 +179,6 @@ export class Shop {
     litter.reset();
     this.G.at = this.fly.s = Math.max(this.fly.s, track.home);
   }
-  /** На своей дороге пусто: машины и всё, что относится к заезду, убираем со сцены и помним, что вернуть */
-  hide() {
-    const { scene, world, side, rain } = this.kit,
-      keep = new Set([...world.own, side.group, rain.mesh]);
-    for (const o of scene.children)
-      if (!keep.has(o) && o.visible) {
-        o.visible = false;
-        this.hid.push(o);
-      }
-  }
-  show() {
-    for (const o of this.hid) o.visible = true;
-    this.hid.length = 0;
-  }
-
   // ---------- правки
   save() {
     this.past.push(copy([this.at, this.road]));
@@ -397,7 +384,7 @@ export class Shop {
     this.go.ride();
     this.shut();
     this.build();
-    this.show();
+    this.bare.show();
     kit.track.stop = 1e9;
     G.fly = null;
     G.own = this.ride = this.driven = true;

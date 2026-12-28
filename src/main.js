@@ -13,6 +13,7 @@ import { Settings } from './game/settings.js';
 import { auto, lower, Q, remember } from './draw/quality.js';
 import { Input } from './ui/input.js';
 import { Phone } from './ui/phone.js';
+import { Tour } from './game/tour.js';
 import { Ui } from './ui/ui.js';
 import { Clip } from './ui/clip.js';
 import { Audio } from './sound/audio.js';
@@ -20,7 +21,7 @@ import { cues } from './sound/cues.js';
 import { editor } from './editor/index.js';
 import { record } from './sound/tape.js';
 import { beyond, lotNear } from './road/lot.js';
-import { sat } from './rng.js';
+import { damp, sat } from './rng.js';
 
 const canvas = document.getElementById('c'),
   ui = new Ui(document.getElementById('ui')),
@@ -52,6 +53,7 @@ function missing() {
     inp = new Input(canvas),
     snd = new Audio(),
     pace = new Pace(kit, G),
+    tour = new Tour(G),
     clip = new Clip(canvas, snd, ui),
     phone = new Phone();
   ui.bind(set, store);
@@ -60,6 +62,7 @@ function missing() {
     ui.toast('видеокарта не успевает: картинка стала проще', 2600);
   };
   cues(G, snd, inp);
+  G.use({ reset: () => tour.close() }); // начался любой заезд — пролёт над дорогой кончился
   /** Клавиши подсистем: код клавиши → что сделать при нажатии и при отпускании. Основные живут ниже, в KEYS */
   const keys = {
     down: {},
@@ -71,10 +74,29 @@ function missing() {
   };
 
   // ---------- переходы
-  const menu = () => {
+  let stale = false; // по этой трассе уже ездили: в меню и на площадке ждёт следующая
+  const fresh = () => {
+      if (stale) road();
+      stale = false;
+    },
+    menu = () => {
+      fresh();
+      if (!tour.on) G.reset(store.seed, true);
+      tour.open(store.seed);
+      ui.menu();
+    },
+    /** Площадка: игрок стоит у своей машины */
+    lot = () => {
+      fresh();
+      tour.close();
       G.reset(store.seed, true);
       G.state = 'menu';
-      ui.menu(G.code);
+      ui.lot();
+    },
+    play = () => {
+      phone.enter(); // весь экран браузер отдаёт только из нажатия
+      ui.hide();
+      ui.dip(lot);
     },
     /** Заезд начинается с нажатия: только сейчас браузер отдаст весь экран и датчик наклона */
     arm = () => {
@@ -117,12 +139,16 @@ function missing() {
   const ed = editor({
     ...{ G, kit, ui, store, keys, canvas },
     go: {
-      calm: () => ui.hide(),
+      calm: () => {
+        ui.hide();
+        tour.close();
+      },
       /** Вернуться туда, откуда улетели. За рулём время разгоняется за секунду, чтобы успеть взяться за руль */
       back: (from, fresh) => {
-        if (from === 'menu' && fresh) return menu();
+        if (from === 'tour') return menu();
+        if (from === 'menu' && fresh) return lot();
         G.state = from;
-        if (from === 'menu') ui.menu(G.code);
+        if (from === 'menu') ui.lot();
         else if (from === 'pause') ui.pause(G.own);
         else if (from === 'run') G.ease = 0;
         else if (G.over) ui.over(sum);
@@ -133,13 +159,11 @@ function missing() {
     shop: ed.shop,
     home: ed.home,
     go,
+    play,
+    lot: () => ui.dip(lot),
     again,
-    menu,
+    menu: () => ui.dip(menu),
     resume,
-    road: () => {
-      road();
-      menu();
-    },
     road2: () => {
       road();
       again();
@@ -147,6 +171,7 @@ function missing() {
   });
   G.on('over', r => {
     sum = r;
+    stale = true;
     setTimeout(() => G.over && !G.fly && ui.over(r), 250);
   });
 
@@ -162,7 +187,7 @@ function missing() {
   const KEYS = {
     KeyP: pause,
     Escape: pause,
-    KeyR: () => G.state !== 'menu' && again(),
+    KeyR: () => G.state !== 'menu' && G.state !== 'tour' && again(),
     KeyC: () => set.cycle('cam.view'),
     KeyF: () => {
       G.flashT = 0.55;
@@ -206,7 +231,7 @@ function missing() {
   inp.on.blur = pause;
   inp.on.deaf = () => ui.toast('датчик наклона молчит: рулим касаниями', 3000);
   inp.on.tap = () => {
-    if (ui.cur === 'menu') go();
+    if (ui.cur === 'lot') go();
     else if (G.state === 'start') skip();
   };
 
@@ -234,8 +259,8 @@ function missing() {
       gear: c.driver.gear < 0 ? 'R' : c.driver.gear,
       play: G.hud !== 'off' && (G.state === 'run' || (G.state === 'crash' && !G.over)),
       dials: G.hud === 'full' || G.view !== 0 || inp.isTouch,
-      rec: G.state !== 'menu',
-      hide: G.hideHud,
+      rec: G.state !== 'menu' && G.state !== 'tour',
+      hide: G.hideHud || G.state === 'tour',
       notes: G.state === 'run' || G.state === 'crash' ? () => notes(G) : null,
     };
     for (const m of G.mods) m.hud?.(h, G);
@@ -246,6 +271,14 @@ function missing() {
     const c = G.car;
     if (inp.isTouch && lotNear(c.s) && beyond(c.x)) q.thr *= sat((9 - c.vS) / 3);
     return q;
+  };
+  /** Под строками меню кадр размывается: сила нарастает, а размер пятна сразу такой, как у страницы */
+  const veil = dt => {
+    const m = kit.pipe.fin.u.uMist.value,
+      q = ui.veil;
+    m.x = damp(m.x, q ? 1 : 0, 9, dt);
+    if (m.x < 0.004) m.x = 0;
+    if (q) [m.y, m.z] = [q.x, q.y];
   };
   let last = 0,
     dead = false,
@@ -265,6 +298,8 @@ function missing() {
     phone.awake(G.state === 'run' || G.state === 'start');
     G.update(dt, calm(inp.read()));
     ed.step(dt);
+    tour.step(dt);
+    veil(dt);
     present(G, dt);
     if (ui.tag) ui.track(onDoor(G), kit.pipe);
     G.osd.draw(dt, hud());
@@ -294,6 +329,7 @@ function missing() {
     Object.assign(window, { __G: G, __kit: kit, __present: present, __hud: hud, __store: store, __ui: ui, __snd: snd });
     window.__go = go;
     window.__ed = ed;
+    Object.assign(window, { __tour: tour, __lot: lot, __menu: menu, __veil: veil });
     window.__tape = sec => record(snd, sec); // звук в память, кадр в кадр
     window.__knot = (g, at) => knot(kit, g, at); // проба развязки, см. road/second.js
     window.__hop = hop;
@@ -335,9 +371,11 @@ function missing() {
   );
   await pace.measure();
   snd.open();
-  load.done();
   menu();
-  requestAnimationFrame(frame);
+  requestAnimationFrame(now => {
+    frame(now);
+    load.done();
+  });
   window.__ready = true;
 })().catch(e => {
   console.error('BOOT', e.stack || e);

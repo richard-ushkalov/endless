@@ -232,7 +232,7 @@ export class Police {
       free = this.units.find(q => !q.live);
     if (face < 0 || s < this.at || !free) return;
     this.at = c.s + 700;
-    const x = this.shoulder(s);
+    const x = this.tr.shoulder(s);
     if (x !== null && hash(this.seed, 33, ++this.n) < 0.6) return free.park('patrol', s, x, 0.02, 'wait');
     const lanes = T.lanes(s),
       l = lanes[lanes.length - 1];
@@ -245,19 +245,6 @@ export class Police {
       return;
     free.send('mole', s, T.laneX(l, s), 21, 1, 'cruise');
     free.lights = false;
-  }
-  /** Место на обочине, где можно поставить машину у метра s, или null */
-  shoulder(s) {
-    const T = this.road,
-      type = T.on(s).type;
-    if (type === 'field' || type === 'touge' || T.tunnelAt(s) || this.tr.block) return null;
-    if (type === 'avenue' || type === 'fork' || type === 'ramp') return null;
-    const w = T.nextWork(s - 60);
-    if (w && s > w[0] - 260 && s < w[1] + 30) return null;
-    if (T.sideR(s) - T.val('ER', s) < 2.3) return null;
-    const p = this.tr.parked;
-    if (p.state !== 'off' && Math.abs(p.s - s) < 40) return null;
-    return T.sideR(s) - 1.35;
   }
   next(s) {
     this.at = s + 1500 + 2400 * hash(this.seed, 32, ++this.n);
@@ -358,7 +345,7 @@ export class Police {
     const kind = this.law.crew[this.r.int(this.law.crew.length)],
       ahead = this.r.next() < 0.45,
       s1 = c.s + 540 * f,
-      x = ahead && f > 0 ? this.shoulder(s1) : null;
+      x = ahead && f > 0 ? this.tr.shoulder(s1) : null;
     if (x !== null) u.park(kind, s1, x, 0.02, 'ready');
     else {
       const s = c.s - 215 * f;

@@ -95,8 +95,8 @@ export function drivers(G, all, ds, cam) {
       dist = Math.hypot(d, o.x - G.car.x);
     if (dist > SEE) break; // список идёт от ближних
     if (!v.mesh.visible || !v.meta.seat || (o.state === 'parked' && !o.unit) || (o.unit && o.out)) continue;
-    if (!v.crew || v.crew.seed !== v.seed || v.crew.type !== v.type || v.crew.unit !== !!o.unit)
-      v.crew = crew(v, o.unit);
+    if (!v.crew || v.crew.seed !== v.seed || v.crew.type !== v.type || v.crew.unit !== !!o.unit?.cop)
+      v.crew = crew(v, o.unit?.cop);
     const b = o.state === 'loose' ? o.body : null,
       C = v.crew;
     C.hit = b ? Math.max((C.hit || 0) - ds * 1.4, sat((b.hitDv || 0) / 9)) : 0;

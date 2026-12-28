@@ -43,7 +43,7 @@ export class Ear {
       kit = G.kit,
       T = kit.track,
       c = G.car,
-      s = c.s,
+      s = q.tour ? eye.s : c.s,
       only = DEV ? mx.solo : null,
       quiet = q.pause,
       pool = (x, y) => (wreck || quiet ? 0 : kit.pud(x, y)),
