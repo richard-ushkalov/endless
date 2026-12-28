@@ -44,6 +44,27 @@ export const TRUNK = {
   oak: [0.177, 0.156],
   snag: [0.141, 0.198],
 };
+/** Высота каждого варианта, м, и с какой доли высоты начинается крона. Высоты тоже сверяет с сеткой test/physics.mjs */
+export const HIGH = {
+  pine: [21.4, 20, 27.7, 28],
+  spruce: [15.5, 19.5, 26],
+  larch: [19.5, 22.9],
+  sapling: [1.9, 2],
+  birch: [14.2, 19.7, 17.2],
+  arch: [4.4, 3.8],
+  aspen: [19.5, 17.7],
+  bare: [18.1, 17.6],
+  maple: [16.9, 16.1],
+  linden: [18.4, 17.2],
+  oak: [12.2, 17.8],
+  snag: [7.5, 11.3],
+};
+const CROWN = { pine: 0.6, spruce: 0.14, larch: 0.2, sapling: 0.1, birch: 0.32, arch: 0.36, aspen: 0.5, bare: 0.33 };
+/** Рост дерева e: высота и начало кроны, м */
+export function stature(e) {
+  const H = HIGH[e.base][+e.kind.slice(e.base.length)] * e.size;
+  return [H, H * (CROWN[e.base] ?? 0.27)];
+}
 const SAP = 100e6; // Па: на таком напряжении ломается живая древесина. В покое — вдвое раньше, но удар длится миг
 /**
  * Ствол как препятствие. Толстый держит, тонкий гнётся и ломается: сила, при которой он уступает, растёт с кубом
@@ -66,6 +87,8 @@ export const LEAFY = {
   hazel: 'linden',
 };
 
+/** Вдоль каких дорог лес стоит за отбойником */
+export const WIDE = { hw: 1, fork: 1, ramp: 1 };
 const choose = (list, r) => {
   for (const [n, w] of list) if ((r -= w) < 0) return n;
   return list[0][0];
@@ -193,7 +216,7 @@ export function plants(t, k) {
         edge = s => (side > 0 ? t.val('BR', s) : -t.val('BL', s));
       const type = t.on(a + 8).type,
         old = type === 'grove' || type === 'alley';
-      if (!old && type !== 'hw') continue;
+      if (!old && !WIDE[type]) continue;
       if (!old) {
         // КАД: лес стоит за отбойником и канавой, слева — за встречным полотном
         for (let j = 0; j < 40; j++) {
@@ -217,7 +240,7 @@ export function plants(t, k) {
           const e = side > 0 ? edge(s) : ox > t.val('BL', s) - 40 ? -ox + 19.8 : edge(s),
             x = side * (e + 0.35 + 4.6 * h(22, sd + j) ** 1.4);
           if (side > 0 && t.inYard(x, s) > -0.4) continue;
-          if (t.avoid?.(x, s, 4)) continue;
+          if (t.avoid?.(x, s, 0.8)) continue; // между расходящимися дорогами трава растёт с самого «носа»
           const u = h(23, sd + j);
           if (u < 0.66) put('turf', x, s, lerp(0.8, 1.7, h(24, sd + j)));
           else if (u < 0.8) put('reed', x, s, lerp(0.7, 1.1, h(24, sd + j)));

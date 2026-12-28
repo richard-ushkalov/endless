@@ -22,7 +22,21 @@ float anchor(float c,float x,vec4 W,vec4 K,float ox){
 // линии полосы стоят на целых метрах дороги, а не едут вместе с машиной. uFace=-1 — игрок развернулся и едет обратно:
 // длинный конец полосы смотрит туда
 uniform float uFace;
-float line(float z,float st){ return -z*uFace-mod(uRd.z,st); }
+uniform vec2 uSpan; // откуда и докуда эту дорогу рисовать, метров от машины
+uniform vec4 uFork;
+float line(float z,float st){
+  float d=-z*uFace-mod(uRd.z,st),k=d-uFork.x;
+  // у «носа» развилки поперечник меняется скачком: соседние линии встают на его метр и на следующий, иначе полотно
+  // двух дорог тянулось бы клином от одной редкой линии до другой
+  if(uFork.y>.5&&abs(k)<2.*st)d=uFork.x+(k>0.?1.:0.);
+  return clamp(d,uSpan.x,uSpan.y);
+}
+// то же для земли: её высоты взяты через 4 м, поэтому она стыкуется строкой раньше, под широким асфальтом
+float soilLine(float z,float st){
+  float d=-z*uFace-mod(uRd.z,st),k=d-uFork.x;
+  if(uFork.y>.5&&abs(k)<max(2.*st,4.5))d=uFork.x-(k>0.?0.:4.);
+  return clamp(d,uSpan.x-4.,uSpan.y);
+}
 `;
 /** Ковёр: слои 0–1 — листва и её нормали, 2–3 — хвоя. В альфе цвета очередь листа: покажи столько, сколько просят */
 export const CARPET = /* glsl */ `
@@ -172,9 +186,15 @@ uniform vec3 uYard;
 ${RIM}
 #endif
 void main(){
+#ifndef YARD
+  if(uFork.y>.5){
+    // метр, на котором полотно двух дорог сужается до одной: косой лоскут рядом с «носом» закрывает асфальт соседней
+    float k=-vP.z-uFork.x;
+    if(k>.001&&k<1.&&(uFork.z>.5?vP.x<-1.27:vP.x>8.47))discard;
+  }
+#endif
   vec4 A=vA;
   if(vP.x>11.4||vP.x<-29.2)A.w=0.;
-  A=tubed(vP,A);
   vec3 p=vP,v=vV;
   float s=uS-p.z,D=-p.z,dist=length(v);
   v/=dist;
@@ -481,8 +501,6 @@ void main(){
   {
     float df=max(p.z+uTun.x,-uTun.y-p.z);
     if(df>0.&&df<60.)E+=vec3(.62,.44,.235)*.62*(1.-df/sqrt(df*df+33.))*smoothstep(13.,6.,abs(u-8.2))*(1.-tun);
-    df=max(p.z+uTube.y,-uTube.z-p.z);
-    if(uTube.w>.5&&df>0.&&df<60.)E+=vec3(.62,.44,.235)*.62*(1.-df/sqrt(df*df+33.))*smoothstep(8.,3.,abs(p.x-uTube.x))*(1.-tun);
   }
   if(kd==2)E+=shopE(p,vec3(0.,1.,0.))+crossE(p,vec3(0.,1.,0.));
   E*=ao;

@@ -13,6 +13,7 @@ import { neonAtlas } from './draw/neon.js';
 import { adAtlas } from './draw/ads.js';
 import { World } from './road/world.js';
 import { Net } from './road/second.js';
+import { Side } from './road/side.js';
 import { foliage } from './road/parts/wood.js';
 import { Litter } from './view/litter.js';
 import { Cockpit } from './cabin/cockpit.js';
@@ -128,8 +129,8 @@ export async function makeKit(canvas, seed, level) {
     uWet: F(1),
     uRes: F(new THREE.Vector2(1, 1)),
     uTun: F(new THREE.Vector2(1e6, 1e6)),
-    uTube: F(new THREE.Vector4(0, 1e6, 1e6, 0)),
     uFork: F(new THREE.Vector4(1e6, 0, 0, 0)),
+    uSpan: F(new THREE.Vector2(-1e6, 1e6)),
     uDeck: F(new THREE.Vector2(1e6, 1e6)),
     uXoff: F(0),
     uBeam: F(new THREE.Vector4(0, 0.65, -2.2, 0)),
@@ -204,6 +205,7 @@ export async function makeKit(canvas, seed, level) {
   };
   kit.world = new World(scene, shared, tex);
   kit.net = new Net(kit, tex);
+  kit.side = new Side(kit, tex);
   kit.litter = new Litter(kit.world, { ...shared, uBase: kit.world.base }, green);
   kit.plate = new OwnPlate(renderer, kit.decal);
   kit.spots = new Spots(shared);
@@ -225,7 +227,7 @@ export async function makeKit(canvas, seed, level) {
   kit.taxi = new Taxi(kit);
   kit.crowd = new Crowd(scene, shared, models, pic.people);
   kit.plain.push(on => kit.crowd.plain(on));
-  kit.plain.push(on => kit.world.woods.plain(on));
+  for (const W of [kit.world, kit.side.W]) kit.plain.push(on => W.woods.plain(on));
   kit.shade = new Shade(kit);
   kit.pipe = new Pipeline(renderer, kit);
   kit.cockpit = new Cockpit(models, shared, kit.pipe.cabScene, scene, kit.panes);

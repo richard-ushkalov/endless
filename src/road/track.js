@@ -28,7 +28,7 @@ const SOD = [1, 0.55, 0.205],
   LED = [0.74 * 0.92, 0.9 * 0.92, 0.92]; // те же цвета, что fogCol и lampCol в glsl.js
 /** Из чего состоит дорога: этим обмениваются ветви развилки */
 const STATE = [
-  ...['way', 'cut', 'from', 'xoff', 'route', 'sections', 'joints'],
+  ...['way', 'cut', 'xoff', 'route', 'sections', 'joints'],
   ...['pages', 'last', 'memo', 'tunnels', 'dug'],
 ];
 const near = (data, w, h, format) => {
@@ -58,11 +58,7 @@ export class Track extends Road {
   /** Свернуть: всё, что знает о дороге t, переходит сюда, а своё — туда. Кто держит ссылку на дорогу, замены не заметит */
   swap(t) {
     for (const k of STATE) [this[k], t[k]] = [t[k], this[k]];
-    this.first = this.r0 = null;
-  }
-  /** Вторая ветвь развилки q */
-  twin(q) {
-    return new Road(this.seed, this.only).branch(this, q);
+    for (const q of [this, t]) q.first = q.r0 = null;
   }
   /** Куда смотрит длинный конец окна: 1 — вперёд по дороге, −1 — назад */
   face(f) {
@@ -94,9 +90,10 @@ export class Track extends Road {
   }
   /** Строки, которые не зависят от машины: пересчитываются раз в метр */
   fixed(i0) {
-    const d = this.data;
+    const d = this.data,
+      nose = this.late ? -1e9 : (this.parting(this.s)?.s ?? -1e9);
     for (let i = 0; i < RN; i++) {
-      const m = i0 + i,
+      const m = i0 + i - (i0 + i === nose ? 1 : 0), // широкое полотно тянется до самого «носа», см. line() в shade/road.js
         n = Math.floor(m / PAGE),
         p = this.page(n),
         j = Math.max(0, m - p.s0),

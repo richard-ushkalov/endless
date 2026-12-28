@@ -66,6 +66,14 @@ export class World {
     this.heaven(shared);
     this.sheet(sh, lite);
     this.yard = this.apron(sh);
+    if (lite === 'fork') {
+      // вторая дорога развилки: всё, что стоит у шоссе, и такой же лес
+      highway(this);
+      land(this, sh);
+      forest(this, sh, tex);
+      this.woods = new Woods(this, sh, tex.wood, tex.woods);
+      return;
+    }
     if (lite) {
       highway(this);
       span(this);
@@ -134,7 +142,7 @@ export class World {
         [0.02, 0, EDGE_R, 0, 1],
         [0, 0, BRIM_R, 0, 1],
       ];
-    if (lite) pts.splice(0, 8); // у ленты нет встречного полотна и канавы
+    if (lite && lite !== 'fork') pts.splice(0, 8); // у ленты нет встречного полотна и канавы
     this.road = {
       tRefl: F(null),
       tReflV: F(null),
@@ -273,7 +281,7 @@ export class World {
       for (let k = k0; k <= k1; k++)
         for (let j = 0; j < p.per; j++) {
           const v = p.fn(track, k, j);
-          if (!v || n * 4 >= A.length) continue;
+          if (!v || n * 4 >= A.length || (this.span && (v[2] < this.span[0] || v[2] > this.span[1]))) continue;
           A[n * 4] = v[0] + (p.m.userData.near ? 0 : track.seam(v[2]));
           A[n * 4 + 1] = v[1];
           A[n * 4 + 2] = v[2] - base;
@@ -285,7 +293,7 @@ export class World {
       p.a.needsUpdate = p.b.needsUpdate = true;
       p.m.visible = n > 0;
     }
-    this.woods?.update(track, this.me?.s ?? s, this.me?.x ?? this.ownX ?? 0, base, s);
+    this.woods?.update(track, this.me?.s ?? s, this.me?.x ?? this.ownX ?? 0, base, this.span);
     const t = track.seenTunnel(s),
       on = t && t[0] - s < 870 && t[1] - s > -870;
     if (!this.tunnel) return;

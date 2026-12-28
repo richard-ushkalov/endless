@@ -22,20 +22,18 @@ export class Road extends Path {
     this.memo = {}; // место под номером k спрашивают каждый такт, а считать его долго
     this.tunnels = [];
     this.dug = { s: 1900 + hash(seed, 21) * 900, i: 0 };
-    this.from = null; // дорога, с которой сюда свернули
   }
   /** Построить заранее всё, что видно на отрезке, по кусочку за раз */
   *jobs(a, b) {
-    for (let n = Math.floor(a / PAGE); n <= Math.floor(b / PAGE); n++) {
-      while (this.last < n) {
-        this.grow();
-        yield;
-      }
-      while (!(this.pages.get(n)?.rows > ROWS)) {
+    while (this.last <= Math.max(b, this.on(b).s1 + 1) / PAGE) {
+      this.grow();
+      yield;
+    }
+    for (let n = Math.floor(a / PAGE); n <= Math.floor(b / PAGE); n++)
+      while (this.page(n).rows <= ROWS) {
         this.land(n, 5);
         yield;
       }
-    }
     for (let k = Math.floor(a / 32); k <= Math.floor(b / 32); k++) {
       this.decor(k);
       this.things(k);
@@ -70,7 +68,6 @@ export class Road extends Path {
     return this.tunnels;
   }
   tunnelAt(s) {
-    if (this.pipeAt(s) > 0) return 1;
     for (const t of this.dig(s)) {
       if (s < t[0] - 1) return 0;
       if (s < t[1]) return 1;
@@ -79,7 +76,7 @@ export class Road extends Path {
   }
   /** Метры внутрь от ближайшего портала, снаружи меньше нуля */
   inTunnel(s) {
-    let b = this.pipeAt(s);
+    let b = -1e9;
     for (const t of this.dig(s)) {
       if (t[0] - s > 200) break;
       b = Math.max(b, Math.min(s - t[0], t[1] - s));
@@ -90,20 +87,12 @@ export class Road extends Path {
     for (const t of this.dig(s)) if (t[1] > s - 200) return t;
     return null;
   }
-  /** Метры внутрь трубы съезда, снаружи меньше нуля */
-  pipeAt(s) {
-    return this.cut ? Math.min(s - this.cut.s, this.cut.s + FORK.tube - s) : -1e9;
-  }
-  /** Развилка рядом с метром s: { s — где «нос», x — середина трубы, dx — на сколько левее ось главной дороги } */
-  pipe(s) {
-    if (this.cut && Math.abs(s - this.cut.s) < 1200) return { x: FORK.own, s: this.cut.s, dx: FORK.off };
+  /** Развилка рядом с метром s: { s — где «нос», dx — на сколько левее ось главной дороги, turn — как круто расходятся } */
+  parting(s) {
+    const c = this.cut;
+    if (c && Math.abs(s - c.s) < 1200) return { s: c.s, dx: FORK.off, turn: c.turn };
     const q = this.forkNear(s, 1200);
-    return q ? { x: FORK.axis, s: q.nose, dx: 0 } : null;
-  }
-  /** Место (x, s) — внутри трубы съезда */
-  inPipe(x, s) {
-    const p = this.pipe(s);
-    return !!p && s > p.s && s < p.s + FORK.tube && Math.abs(x - p.x) < FORK.half + 0.3;
+    return q ? { s: q.nose, dx: 0, turn: q.turn } : null;
   }
   /** Большой мост рядом с метром s — участок целиком */
   deck(s) {
@@ -226,9 +215,9 @@ export class Road extends Path {
     }
     return null;
   }
-  /** Сюда не попасть мимо стен: туннель или труба съезда */
+  /** Сюда не попасть мимо стен: туннель */
   shut(s) {
-    return this.tunnelAt(s) > 0 || this.isle(s);
+    return this.tunnelAt(s) > 0;
   }
   /** Столбы и стволы, о которые можно сложить машину, в клетке номер k по 32 м */
   posts(k) {
@@ -271,14 +260,18 @@ export class Road extends Path {
   vista(s) {
     return this.val('HILLS', s) * smooth(0.02, 0.2, noise1(s / 48, this.seed + 21));
   }
-  /** Обстановка вне города в клетке номер k по 32 м: { kind, x, y, s, a, k, flip } */
+  /** Обстановка вне города в клетке номер k по 32 м: { kind, x, y, s, a, k, flip }. Без y предмет стоит на земле */
   decor(k) {
     return this.once('decor', k, () => {
       const a = k * 32,
         o = [];
       for (const q of new Set([this.on(a), this.on(a + 31)])) {
         const all = (q.decor ??= decor(this, q));
-        for (const e of all) if (e.s >= a && e.s < a + 32) o.push(e);
+        for (const e of all)
+          if (e.s >= a && e.s < a + 32) {
+            e.y ??= this.ground(e.x, e.s);
+            o.push(e);
+          }
       }
       return o;
     });

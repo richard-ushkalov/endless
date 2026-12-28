@@ -48,7 +48,7 @@ void main(){
   vec3 R=rd(d,1).xyz,U=rd(d,2).xyz;
   gl_Position=standIn(vec3(p.xy,0.),rd(d,0).xyz+cross(R,U)*p.z,R,U);
   vP=vec3(p.xy,p.z-d);
-  vA=tubed(vP,rd(d,3));
+  vA=rd(d,3);
   vB=rd(d,4);
   if(kit>0&&((mask>>kit)&1)==0||((mask>>14)&1)==1&&(vZone==0||vZone==2))gl_Position=vec4(2.,2.,2.,0.);
 }`;

@@ -1,21 +1,10 @@
 // Деревья, до которых дотянулась машина. Сломается ли ствол, решает расчёт удара (sim/contact.js), а здесь то, что из
 // этого видно: ствол вздрагивает, с кроны летят листья и копившаяся в ней вода, переломленное дерево падает.
-import { LEAFY } from '../road/grove.js';
+import { LEAFY, stature } from '../road/grove.js';
 import { clamp, sat } from '../rng.js';
 
 const R = Math.random,
-  HINGE = 0.45, // м: на этой высоте ломается ствол. То же число в шейдере леса
-  /** Высота дерева обычного размера и где начинается крона, м */
-  TALL = {
-    pine: [19, 10],
-    spruce: [15, 1],
-    sapling: [2, 0.2],
-    birch: [14.6, 4.5],
-    arch: [4.4, 1.6],
-    maple: [13.6, 3.8],
-    linden: [14.8, 4],
-    oak: [12.5, 3.2],
-  };
+  HINGE = 0.45; // м: на этой высоте ломается ствол. То же число в шейдере леса
 
 export class Timber {
   constructor(kit) {
@@ -27,7 +16,7 @@ export class Timber {
   }
   /** Наклон дерева e: куда (угол в осях дороги) и как быстро */
   tip(e, dx, dz, w, down) {
-    e.fall ??= { a: 0, w: 0, H: TALL[e.base][0] * e.size };
+    e.fall ??= { a: 0, w: 0, H: stature(e)[0] };
     Object.assign(e.fall, { dir: (Math.atan2(dz, dx) + Math.PI * 2) % (Math.PI * 2), down });
     e.fall.w += w;
     if (!this.live.includes(e)) this.live.push(e);
@@ -38,7 +27,7 @@ export class Timber {
     const e = p.tree,
       T = this.kit.track,
       v = Math.max(1, Math.hypot(b.v.x, b.v.z)),
-      H = TALL[e.base][0] * e.size,
+      [H] = stature(e),
       side = e.x > T.laneX(2, e.s) ? 1 : -1,
       edge = side > 0 ? T.val('BR', e.s) : T.val('BL', e.s);
     let dx = b.v.x / v,
@@ -76,9 +65,9 @@ export class Timber {
   /** С кроны сыплется всё, что на ней держалось: n — сколько листьев; воды втрое больше */
   rain(G, e, n) {
     const { litter, splash, track: T } = this.kit,
-      [H, from] = TALL[e.base],
-      high = () => e.y + (from + (H - from) * 0.7 * R()) * e.size,
-      wide = Math.min(3.4, 0.24 * H) * e.size,
+      [H, from] = stature(e),
+      high = () => e.y + from + (H - from) * 0.7 * R(),
+      wide = Math.min(3.4, 0.24 * H),
       place = () => {
         const a = R() * 6.283,
           r = wide * Math.sqrt(R());

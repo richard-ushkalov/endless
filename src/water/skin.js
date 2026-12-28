@@ -70,7 +70,7 @@ void main(){
   mat3 m=mat3(uBody),L=mat3(m*t,m*b,m*n);
   vec3 p=w0.xyz,v=normalize(eye*mat3(uFr));
   vEye=v*L;
-  vec4 A=tubed(p,rd(-p.z,3)),B=rd(-p.z,4);
+  vec4 A=rd(-p.z,3),B=rd(-p.z,4);
   vUp=env(p,normalize(L[2]+v*.2),.5,A,B);
   vRim=env(p,normalize(L[2]*.25-v+2.*L[2]*max(dot(v,L[2]),0.)),.5,A,B);
   float s=uS-p.z;
@@ -87,7 +87,7 @@ void main(){
     }
   }
   if(A.w>.01){ // в туннеле — две нити ламп на потолке
-    float mid=tube(p)>.5?uTube.x:.8,h=tube(p)>.5?1.8:4.4;
+    const float mid=.8,h=4.4;
     for(int j=-1;j<=1;j+=2){
       vec3 l=vec3(mid+float(j)*h,5.7,p.z)-p;
       float r2=dot(l,l);

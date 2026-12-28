@@ -93,6 +93,10 @@ export class Contact {
       Math.max(a.x, b.x) < -1.05
     );
   }
+  /** Ось дороги сместилась на dx */
+  slide(dx) {
+    this.old.elements[12] += dx;
+  }
   /** rain — сила дождя у машины; view: all — машину видно со всех сторон, dead — питания нет, щётки стоят */
   update(G, ds, rain, view) {
     const k = this.kit,

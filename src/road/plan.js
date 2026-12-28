@@ -153,7 +153,7 @@ export const SHAPE = {
     opp: 0,
     pace: 0.6,
   },
-  // съезд с развилки: два ряда, стены — у трубы, а дальше отбойники
+  // съезд с развилки: два ряда между отбойниками
   ramp: {
     lw: 3.6,
     l0: -7.2,
@@ -163,8 +163,8 @@ export const SHAPE = {
     ar: 0.9,
     wl: 1.1,
     wr: 1.1,
-    tl: SIDE.VALLEY,
-    tr: SIDE.VALLEY,
+    tl: SIDE.RAIL,
+    tr: SIDE.RAIL,
     kind: KIND.ROAD,
     grip: 1,
     opp: 0,
@@ -203,7 +203,7 @@ export const MOOD = {
   alley: { lamp: 0, led: 0, fog: 1 / 560, town: 0, wood: 1, leaf: 0.62, pine: 0, dry: 1 },
   bridge: { lamp: 1, led: 1, fog: 1 / 700, town: 1, wood: 0 },
   fork: { lamp: 1, led: 1, fog: 1 / 620, town: 0.3, wood: 0.45 },
-  ramp: { lamp: 0, led: 1, fog: 1 / 620, town: 0.2, wood: 0.8 },
+  ramp: { lamp: 1, led: 1, fog: 1 / 620, town: 0.2, wood: 0.8 },
   knot: { lamp: 1, led: 1, fog: 1 / 700, town: 0.35, wood: 0.55 },
   line: { lamp: 1, led: 1, fog: 1 / 700, town: 0.35, wood: 0 },
 };

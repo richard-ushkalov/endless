@@ -93,6 +93,10 @@ export class Splash {
   reset() {
     this.n = 0;
   }
+  /** Ось дороги сместилась на dx */
+  slide(dx) {
+    for (let i = 0; i < this.n; i++) this.p[i * N] += dx;
+  }
   put(x, y, s, vx, vy, vs, r, vol, t, film) {
     if (this.n >= MANY * Q.rain) return;
     const i = this.n++ * N,

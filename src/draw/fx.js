@@ -23,7 +23,7 @@ out float vG;
 void main(){
   vG=1.;
   vec3 p=iP.xyz,w=place(p);
-  vec4 A=tubed(p,rd(-p.z,3)),Bb=rd(-p.z,4);
+  vec4 A=rd(-p.z,3),Bb=rd(-p.z,4);
   vec4 c=toClip(p);
   vQ=position.xy;
   vC=iC;

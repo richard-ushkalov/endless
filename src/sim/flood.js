@@ -2,6 +2,7 @@
 // самый низкий край каждой впадины и держится на его уровне. Дождь наполняет впадины постепенно, мелкие раньше глубоких.
 // Считается страницами по десять метров и только один раз; по этому же расчёту вода входит в кадр (water/flow.js).
 import { sat } from '../rng.js';
+import { recall } from './memo.js';
 
 export const STEP = 0.16, // клетка, м
   WIDE = 128, // клеток поперёк у дороги
@@ -80,7 +81,9 @@ export class Flood {
     this.heap = new Int32Array(N + 1);
     this.walk = new Int32Array(N);
     this.rain = 0;
+    this.store = new WeakMap(); // дорога → её страницы. Вторую ветвь развилки считают заранее, см. road/side.js
     this.pages = new Map();
+    this.count = k => this.solve(k);
     this.rows = Array.from({ length: 256 }, () => ({ j: NaN, h: new Float32Array(wide), out: new Uint8Array(wide) }));
   }
   /** Высоты ряда j поперёк дороги с уклоном к обочине, но без подъёма вдоль */
@@ -98,32 +101,31 @@ export class Flood {
     q.j = j;
     return q;
   }
-  /** Подготовить n рядов страницы k заранее, чтобы её расчёт не дёрнул кадр */
+  /** Подготовить n рядов страницы k заранее, чтобы её расчёт не дёрнул кадр. Вернёт, нашлось ли что делать */
   work(k, n) {
     this.fresh();
-    if (this.pages.has(k)) return;
-    for (let j = k * ROWS - PAD; j < (k + 1) * ROWS + PAD && n > 0; j++)
+    if (this.pages.has(k)) return false;
+    let left = n;
+    for (let j = k * ROWS - PAD; j < (k + 1) * ROWS + PAD && left > 0; j++)
       if (this.rows[((j % 256) + 256) % 256].j !== j) {
         this.row(j);
-        n--;
+        left--;
       }
+    return left < n;
   }
   fresh() {
     const of = this.surface.road.sections;
     if (this.of === of) return;
     this.of = of; // другая трасса или другая ветвь
-    this.pages.clear();
+    let p = this.store.get(of);
+    if (!p) this.store.set(of, (p = new Map()));
+    this.pages = p;
     for (const q of this.rows) q.j = NaN;
   }
   /** Страница k: полная глубина в каждой клетке и впадина, которой клетка принадлежит */
   page(k) {
     this.fresh();
-    let p = this.pages.get(k);
-    if (!p) {
-      if (this.pages.size > 96) this.pages.clear();
-      this.pages.set(k, (p = this.solve(k)));
-    }
-    return p;
+    return recall(this.pages, k, this.count, 128, 60);
   }
   solve(k) {
     const { H, L, N, done, open, walk, wide: WIDE, surface: S } = this,

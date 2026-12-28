@@ -9,7 +9,8 @@ import { bridgeGeo, overCars } from '../bridge.js';
 import { strip, V, TO } from '../strip.js';
 import { LOT } from '../lot.js';
 
-const hw = (t, s) => t.on(s).type === 'hw';
+const hw = (t, s) => t.on(s).type === 'hw',
+  RAILED = { hw: 1, fork: 1, ramp: 1 }; // где справа стоят фонари
 
 export function highway(W) {
   // бетонный отбойник посередине и волна справа
@@ -37,6 +38,8 @@ export function highway(W) {
     [x, 0.745, c],
   ];
   W.cast(W.add(strip(wave(0.12, 1), { to: TO.WALL_R, sides: 1 << SIDE.RAIL }), W.mStrip, 1));
+  // на съезде с развилки отбойник и слева: за ним земля и главная дорога
+  W.cast(W.add(strip(wave(-0.12, -1).reverse(), { to: TO.WALL_L, sides: 1 << SIDE.RAIL }), W.mStrip, 1));
   W.add(strip(wave(-18.75, -1).reverse(), { to: TO.OPP, sides: 1 << SIDE.MEDIAN }), W.mStrip, 1);
   const G = [0.33, 0.34, 0.35, 1],
     H = [1, 1, 1, 2];
@@ -71,8 +74,7 @@ export function highway(W) {
   W.pool(lampB.geo(), W.mInst, LAMP_P, 840, 130, (t, k) => {
     const s = (k + 0.5) * LAMP_P,
       q = t.on(s);
-    if (!free(t, s) || (q.type !== 'hw' && q.type !== 'fork' && !q.fig) || (s > LOT.dark[0] && s < LOT.dark[1]))
-      return null;
+    if (!free(t, s) || !(RAILED[q.type] || q.fig) || (s > LOT.dark[0] && s < LOT.dark[1])) return null;
     const x = q.type === 'fork' ? lampShift(s - q.nose) : 0;
     return x !== null && [x, 0, s, 1, 1, 1, 0, 0];
   });
@@ -103,6 +105,10 @@ export function highway(W) {
   nearby(post.geo(), 330, (t, k) => {
     const s = k * 4;
     return t.int('TR', s) === SIDE.RAIL && !t.tunnelAt(s) && [t.sideR(s), 0, s, 0, 1, 1, 0, 0];
+  });
+  nearby(post.geo(), 330, (t, k) => {
+    const s = k * 4;
+    return t.int('TL', s) === SIDE.RAIL && [t.sideL(s), 0, s, 0, 1, 1, 0, 12]; // та же стойка, повёрнутая спиной
   });
   const mid = new Build().box(-0.5, 0.8, 0, 0.03, 0.07, 0.1, [1, 0.85, 0.6, 5]);
   nearby(mid.geo(), 330, (t, k) => {
@@ -173,19 +179,4 @@ export function highway(W) {
       const s = t.bridge(k);
       return s && [0, 0, s, 0, 1, 1, hash(t.seed, 63 + d, k), d > 0 ? 3 : 4];
     });
-  // мачты с красными огнями
-  const ma = new Build();
-  for (const [x, z] of [
-    [-1.2, -1],
-    [1.2, -1],
-    [0, 1.2],
-  ])
-    ma.tube(V(x, -1, z), V(0, 72, 0), 0.09, 0.06, [0.2, 0.2, 0.2, 1], 5);
-  for (const y of [36, 72]) ma.box(0, y, 0, 0.55, 0.55, 0.55, [1, 0.1, 0.1, 8]);
-  W.pool(ma.geo(), W.mInst, 1700, 860, 60, (t, k) => {
-    const s = k * 1700 + (hash(t.seed, 71, k) - 0.5) * 1190,
-      side = hash(t.seed, 72, k) < 0.5 ? -1 : 1;
-    if (!hw(t, s)) return null;
-    return [side < 0 ? -95 - hash(t.seed, 73, k) * 90 : 75 + hash(t.seed, 73, k) * 110, 0, s, 0, 1, 1, hash(k, 5), 0];
-  });
 }

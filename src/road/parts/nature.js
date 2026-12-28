@@ -4,6 +4,7 @@ import { hash } from '../../rng.js';
 import { SIDE } from '../plan.js';
 import { LOT, isle, lotNear, rim } from '../lot.js';
 import { BANDS } from '../path.js';
+import { WIDE } from '../grove.js';
 import { relief, sst, HILL } from '../strip.js';
 import { landVS, landFS } from '../shade/land.js';
 import { plants } from '../shade/tree.js';
@@ -65,16 +66,7 @@ export function forest(W, sh, tex) {
     grow = (gap, ahead, aft, fn, layer, per) => {
       // у шоссе вблизи стоят настоящие деревья, карточки начинаются там, где те кончаются
       W.near(
-        W.pool(
-          cross(),
-          mt,
-          gap,
-          ahead,
-          aft,
-          (t, k, j) => t.on((k + 0.5) * gap).type !== 'hw' && fn(t, k, j),
-          layer,
-          per,
-        ),
+        W.pool(cross(), mt, gap, ahead, aft, (t, k, j) => !WIDE[t.on((k + 0.5) * gap).type] && fn(t, k, j), layer, per),
       );
       if (gap > 5)
         W.near(
@@ -84,7 +76,7 @@ export function forest(W, sh, tex) {
             gap,
             ahead,
             aft,
-            (t, k, j) => t.on((k + 0.5) * gap).type === 'hw' && fn(t, k, j),
+            (t, k, j) => WIDE[t.on((k + 0.5) * gap).type] && fn(t, k, j),
             layer,
             per,
           ),

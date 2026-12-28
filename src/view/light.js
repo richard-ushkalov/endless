@@ -2,7 +2,7 @@
 // чужой свет в салоне и блики в зеркалах.
 import * as THREE from 'three';
 import { lerp, sat } from '../rng.js';
-import { lampAt } from '../road/fork.js';
+import { BARE, lampAt } from '../road/fork.js';
 import { BLOCK, LAMP_P } from '../road/plan.js';
 import { beat, main } from '../road/signal.js';
 import { roadside } from './roadside.js';
@@ -16,22 +16,13 @@ const dir = new THREE.Vector3(),
 const tall = o => o.type === 'suv' || o.type === 'van',
   flash = (o, tr) => o.hl > 0 && Math.sin(tr.t * 26) > -0.2;
 
-/** Ореолы и местный свет. Возвращает маячок патруля, если он рядом */
-export function lamps(G, ds, rain, all) {
-  const k = G.kit,
-    T = k.track,
-    tr = G.tr,
-    sc = G.car.s,
-    sh = k.shared,
-    li = k.pipe.lights,
-    bd = G.bd,
-    base = Math.floor(sc / LAMP_P);
-  li.length = 0;
-  for (let j = -1; j < 11; j++)
+/** Уличные фонари дороги T от a до b метров впереди машины */
+function row(T, sh, sc, li, bd, a, b) {
+  for (let j = Math.floor((sc + a) / LAMP_P); j * LAMP_P < sc + b; j++)
     for (let f = 0; f < 2; f++) {
-      const d = (base + j + f / 2) * LAMP_P - sc,
+      const d = (j + f / 2) * LAMP_P - sc,
         on = T.lampNear(d) * 300,
-        lx = lampAt(f, d, sh.uFork.value, sh.uDeck.value);
+        lx = d < a || d > b ? null : lampAt(f, d, sh.uFork.value, sh.uDeck.value);
       if (on < 1 || lx === null) continue;
       T.place(lx, 10.4, d, bd);
       const l = T.ledNear(d);
@@ -46,6 +37,23 @@ export function lamps(G, ds, rain, all) {
         d: Math.abs(d),
       });
     }
+}
+/** Ореолы и местный свет. Возвращает маячок патруля, если он рядом */
+export function lamps(G, ds, rain, all) {
+  const k = G.kit,
+    T = k.track,
+    tr = G.tr,
+    sc = G.car.s,
+    sh = k.shared,
+    li = k.pipe.lights,
+    bd = G.bd;
+  li.length = 0;
+  row(T, sh, sc, li, bd, -LAMP_P, 11 * LAMP_P);
+  // на второй дороге развилки: ближе BARE её фонари уже посчитаны вместе с нашими
+  if (k.side.on) {
+    const F = k.side.sh.uSpan.value;
+    row(k.side.T, k.side.sh, sc, li, bd, Math.max(F.x + BARE, -2 * LAMP_P), Math.min(F.y, 14 * LAMP_P));
+  }
   const S1 = sh.uShot.value;
   S1.w = 0;
   k.spots.begin();

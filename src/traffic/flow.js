@@ -66,13 +66,6 @@ export class Flow {
     const q = T.forkNear(c.s, FORK.nose);
     return q && T.cut?.s !== q.nose ? { d: q.nose - c.s, first: 5, turned: false } : null;
   }
-  /** Уехал по той дороге, на которой игрока нет: дальше её скрывает холм */
-  lost({ x, s }) {
-    const T = this.road;
-    if (T.cut && s > T.cut.s && s < T.cut.s + FORK.tube) return x < FORK.own - FORK.half - 0.4;
-    const q = T.on(s);
-    return q.type === 'fork' && x > FORK.gap && s > q.nose + FORK.tube - 8;
-  }
   /** Сколько метров ряд L ещё открыт: дальше ремонт или сужение. Меньше нуля — уже внутри зоны ремонта */
   room(c, L) {
     const B = this.tr.block,

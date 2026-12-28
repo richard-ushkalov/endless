@@ -1,6 +1,5 @@
 // Шейдер земли по сторонам дороги: обочина и трава, скала над серпантином, поле, вода под мостом, улицы города.
 import { VERT, STAND, FRAG } from '../../draw/glsl.js';
-import { SKYLINE } from '../../draw/skyline.js';
 import { ANCHOR, CARPET } from './road.js';
 
 export const landVS =
@@ -20,7 +19,7 @@ vec2 rel(int k,float d){
   return mix(texelFetch(tRel,ivec2(k,i),0).xy,texelFetch(tRel,ivec2(k,i+1),0).xy,r-float(i));
 }
 void main(){
-  float d=line(position.z,aS.z);
+  float d=soilLine(position.z,aS.z);
   int k=int(position.x+.5),side=k>=13?1:0,lo=side*13,hi=lo+12;
   vec2 q=rel(k,d),l=rel(max(k-1,lo),d),r=rel(min(k+1,hi),d),a=rel(k,d+3.),b=rel(k,d-3.);
   vec4 K=rd(d,10);
@@ -49,11 +48,13 @@ export const landFS =
 in vec3 vP,vN;
 in vec4 vA,vB,vL,vF;
 in float vD,vTop;
-` +
-  SKYLINE +
-  /* glsl */ `
 uniform vec2 uJoin;
 void main(){
+  if(uFork.y>.5){
+    // последние метры перед «носом»: со стороны развилки землю уже кладёт другая дорога
+    float k=-vP.z-uFork.x;
+    if(k>-3.99&&k<-.01&&(uFork.z>.5?vP.x<0.:vP.x>0.))discard;
+  }
   if(uJoin.y>.5){
     // у перекрёстка земля поделена: квадрат посередине — у главной, полосы вдоль боковой — у неё
     float a=abs(-vP.z-uJoin.x),b=abs(vP.x);
@@ -151,7 +152,6 @@ void main(){
     float F=.02+.98*pow(1.-sat(dot(nn,v)),5.);
     r.y=abs(r.y);
     vec3 e=env(vP,r,rough,vA,vB);
-    if(sea>.01)e+=vB.z*(vec3(.018,.012,.007)*smoothstep(.20,.02,r.y)+skygleam(atan(r.x,-r.z)+uRd.w)*smoothstep(.30,.0,r.y)*2.1); // огни города тянутся по воде
     c+=(e*F+L.s*.05)*wet;
     vec3 h=normalize(bd+v);
     c+=hb*.10*pow(max(dot(nn,h),0.),60.)*wet;

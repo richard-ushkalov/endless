@@ -2,6 +2,7 @@
 // качает машину (surface.js), рисуется полотно (road/canvas.js), стоит вода (flood.js) и стучат колёса.
 import { hash, noise1, sat, smooth } from '../rng.js';
 import { KIND } from '../road/plan.js';
+import { recall } from './memo.js';
 
 /** Клетка дороги: в ней и ищем, что под колесом */
 export const CELL = 16;
@@ -16,6 +17,9 @@ export class Wear {
   /** @param road дорога: ряды, края, покрытие, туннели */
   constructor(road) {
     this.road = road;
+    this.store = new WeakMap(); // у каждой дороги свой список: свернул и вернулся — считать заново не нужно
+    this.fill = k => this.make(k);
+    this.join = k => this.reach(k);
   }
   /** Насколько стара дорога на метре s, 0…1. Её перекладывали кусками, поэтому возраст меняется скачком на шве */
   age(s) {
@@ -67,15 +71,12 @@ export class Wear {
     const T = this.road;
     if (this.of !== T.sections) {
       this.of = T.sections; // другая трасса или другая ветвь
-      this.own = new Map();
-      this.near = new Map();
+      let q = this.store.get(T.sections);
+      if (!q) this.store.set(T.sections, (q = { own: new Map(), near: new Map() }));
+      this.own = q.own;
+      this.near = q.near;
     }
-    let c = this.own.get(k);
-    if (!c) {
-      if (this.own.size > 500) this.own.clear();
-      this.own.set(k, (c = this.make(k)));
-    }
-    return c;
+    return recall(this.own, k, this.fill, 500, 200);
   }
   make(k) {
     const T = this.road,
@@ -92,7 +93,7 @@ export class Wear {
       er = T.val('ER', sm),
       al = T.val('AL', sm),
       ar = T.val('AR', sm),
-      lanes = T.lanes(sm),
+      lanes = T.span(sm),
       lw = T.val('LW', sm) || 3.5,
       calm = s0 < 230 || T.forkNear?.(sm, 330), // у старта и на развилке глубоких ям нет: там и так есть что ловить
       // место в колее одного из рядов
@@ -207,7 +208,8 @@ export class Wear {
   /** Трещины клетки: ломаные { x0, s0, x1, s1, w, tar }. Поперечные стучат под колесом, продольные идут по стыкам рядов */
   split(out, k, h, age, { al, ar, el, er, lw, lanes, old }) {
     const s0 = k * CELL,
-      seed = this.road.seed;
+      seed = this.road.seed,
+      off = this.road.xoff; // узор у обеих ветвей развилки общий, хотя оси разные
     const line = (f, a, b, step, w, tar) => {
       const n = Math.max(1, Math.ceil(Math.abs(b - a) / step));
       let p = f(a);
@@ -228,8 +230,12 @@ export class Wear {
         tar = h(15, i) < 0.5,
         w = 0.002 + 0.007 * h(16, i) ** 2;
       if (xb - xa < 1.2) continue;
-      const run = x => at + skew * x + 0.34 * noise1(x / 1.9, seed ^ id) + 0.1 * noise1(x / 0.43, seed ^ (id + 7));
-      line(x => [x, run(x) + 0.035 * noise1(x / 0.13, seed ^ (id + 13))], xa, xb, tar ? 0.24 : 0.12, w, tar);
+      const run = x =>
+        at +
+        skew * (x + off) +
+        0.34 * noise1((x + off) / 1.9, seed ^ id) +
+        0.1 * noise1((x + off) / 0.43, seed ^ (id + 7));
+      line(x => [x, run(x) + 0.035 * noise1((x + off) / 0.13, seed ^ (id + 13))], xa, xb, tar ? 0.24 : 0.12, w, tar);
       out.forms.push({ form: 9, s: at, skew, xa, xb, run, lift: (0.0025 + 0.0065 * h(17, i)) * (tar ? 1 : 0.8) }); // порожек: по нему колесо и стучит
     }
     // стык рядов и край колеи: тянутся через много клеток, поэтому форму задаёт сам путь, а не клетка
@@ -275,17 +281,15 @@ export class Wear {
   /** Формы с высотой, до которых можно дотянуться из клетки k */
   around(k) {
     this.cell(k);
-    let a = this.near.get(k);
-    if (!a) {
-      if (this.near.size > 500) this.near.clear();
-      a = [];
-      for (let i = k - 1; i <= k + 1; i++)
-        for (const f of this.cell(i).forms) {
-          const r = f.form === 9 ? 3.5 : 2.4 * Math.max(f.rs, f.rx * Math.abs(Math.sin(f.rot)) + f.rs) + 0.2;
-          if (f.s + r > k * CELL && f.s - r < (k + 1) * CELL) a.push(f);
-        }
-      this.near.set(k, a);
-    }
+    return recall(this.near, k, this.join, 500, 200);
+  }
+  reach(k) {
+    const a = [];
+    for (let i = k - 1; i <= k + 1; i++)
+      for (const f of this.cell(i).forms) {
+        const r = f.form === 9 ? 3.5 : 2.4 * Math.max(f.rs, f.rx * Math.abs(Math.sin(f.rot)) + f.rs) + 0.2;
+        if (f.s + r > k * CELL && f.s - r < (k + 1) * CELL) a.push(f);
+      }
     return a;
   }
   /** Сколько изъяны добавляют к высоте полотна, м */

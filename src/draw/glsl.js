@@ -15,15 +15,6 @@ vec4 rd(float d,int r){
 }
 // целые величины между метрами не смешиваются
 vec4 rdi(float d,int r){ return texelFetch(tRoad,ivec2(int(clamp(d+uRd.x+.5,0.,1279.)),r),0); }
-uniform vec4 uTube; // труба съезда: где её середина поперёк дороги, начало и конец от машины, есть ли она рядом
-float tube(vec3 p){
-  return uTube.w*step(abs(p.x-uTube.x),4.76)*step(p.y,5.9)*smoothstep(uTube.y-.6,uTube.y+1.6,-p.z)*smoothstep(uTube.z+.6,uTube.z-1.6,-p.z);
-}
-// в трубе свет тот же, что в туннеле, а уличных фонарей нет
-vec4 tubed(vec3 p,vec4 A){
-  float t=tube(p);
-  return vec4(A.xy,A.z*(1.-t),mix(A.w,1.,t));
-}
 `;
 /**
  * Вершинный пролог. Мир живёт в координатах дороги: x поперёк, y над полотном, z = −путь от машины.
@@ -187,7 +178,7 @@ vec3 envLamps(vec3 p,vec3 r,float rough,float on,float led){
 }
 // трубка на потолке туннеля: шесть метров — одна. Какая-то перегорела, какие-то закоптились
 float tubeOn(float s,vec3 p){
-  float h=hash1(floor(s/6.)*1.7+step(tube(p)>.5?uTube.x:.8,p.x)*31.);
+  float h=hash1(floor(s/6.)*1.7+step(.8,p.x)*31.);
   return h<.05?.015:h<.18?.42:.85+.3*fract(h*17.);
 }
 // окружение для отражений: небо, фонари, тёмный край с огнями, мокрая дорога снизу, потолок туннеля
@@ -215,8 +206,7 @@ vec3 env(vec3 p,vec3 r,float rough,vec4 A,vec4 B){
     c=mix(c,vec3(.010,.009,.008)*(1.+on),smoothstep(6.2,5.0,abs(zz))*step(p.y,6.2));
   }
   if(tn>.01){
-    vec4 T=vec4(-8.5,10.4,-3.6,5.2); // стены и два ряда ламп
-    if(tube(p)>.5)T=uTube.x+vec4(-4.7,4.7,-1.8,1.8);
+    const vec4 T=vec4(-8.5,10.4,-3.6,5.2); // стены и два ряда ламп
     float tx=(r.x>0.?T.y-p.x:T.x-p.x)/(abs(r.x)<1e-3?1e-3:r.x),ty=r.y>1e-3?(5.7-p.y)/r.y:1e3;
     vec3 w;
     if(ty<tx){

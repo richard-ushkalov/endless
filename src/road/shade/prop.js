@@ -65,7 +65,7 @@ void main(){
 #endif
   if(uClipTun>.5)p.z=clamp(p.z,-uTun.y,-uTun.x);
   vP=p;
-  vA=tubed(p,rd(-p.z,3));
+  vA=rd(-p.z,3);
   fA=vA;
   vB=rd(-p.z,4);
   gl_Position=stand(p);
@@ -94,6 +94,13 @@ vec3 advert(vec2 u,vec2 sz,float h){
   return a*(1.-.8*smoothstep(.006,.0,abs(q.x-.5-S.z*1.02+.5))*step(S.z,.97));
 }
 void main(){
+#ifdef STRIP
+  if(uFork.y>.5){
+    // на этом метре отбойник перескакивает от края двух дорог к краю одной: перемычки между ними в жизни нет
+    float k=-vP.z-uFork.x;
+    if(k>.001&&k<.999&&(uFork.z>.5?vP.x<-1.:vP.x>8.2))discard;
+  }
+#endif
   if(uShade>.5){
     outC=vec4(1.);
     return;
@@ -116,10 +123,6 @@ void main(){
     float w1=min(length(q1),length(q2));
     glow=vec3(.62,.44,.235)*(abs(n.x)*.62*exp(-max(df,0.)/8.)*smoothstep(8.5,2.,vP.y)*step(-31.,vP.x)*step(vP.x,13.)
       +.16*exp(-w1/1.6)*step(abs(df),1.5));
-    if(uTube.w>.5){
-      float w2=length(vec2(max(abs(vP.x-uTube.x)-4.7,0.),max(vP.y-5.7,0.)));
-      glow+=vec3(.62,.44,.235)*.20*exp(-w2/1.6)*step(min(abs(vP.z+uTube.y),abs(vP.z+uTube.z)),1.5);
-    }
   }
   if(k==10){
     vec2 q=vec2(vP.x,s);
@@ -307,19 +310,7 @@ void main(){
     vec4 a=texture(tNoise,vec2((abs(n.x)>.6?s:vP.x)*2.2,vP.y*.16)),b=texture(tNoise,vec2((abs(n.x)>.6?s:vP.x)*9.,vP.y*.5+.4));
     alb*=.45+.7*a.g+.35*(b.r-.5);
     rough=mix(.8,.4,uWet);
-  } else if(k==34){ // пилон: прожекторы бьют снизу вверх по бетону
-    vec4 a=texture(tNoise,vec2(vP.x+s,vP.y)*.06);
-    alb*=.7+.5*a.g;
-    float y=max(vP.y,0.),w=exp(-y/24.)*1.5+.55*exp(-abs(y-35.)/9.)+.75*exp(-abs(y-68.)/8.)+.5*exp(-abs(y-88.)/6.);
-    em=alb*mix(vec3(.62,.80,1.),vec3(1.,.74,.46),step(.5,vI.y))*w*1.1*step(-1.,vP.y);
-    rough=.6;
-  } else if(k==35){ // ванта: светодиоды гонят по ней волну
-    float w=.42+.58*pow(.5+.5*sin(vP.y*.075-uTime*.9+vP.z*.012),3.);
-    em=mix(vec3(.30,.62,1.),vec3(1.,.55,.24),step(.5,vI.y))*w*exp(-max(vP.y,0.)/70.)*.85;
-    alb=vec3(.30);
-    rough=.35;
-  } else if(k==36)em=vC.rgb*3.2; // светодиодная нить
-  else if(k==37){ // тонированное стекло, за ним чуть светятся приборы
+  } else if(k==37){ // тонированное стекло, за ним чуть светятся приборы
     alb=vC.rgb;
     rough=.07;
     em=vec3(.010,.017,.014)*smoothstep(.2,-.6,n.y);

@@ -1,16 +1,19 @@
 // Маршрут: какие участки идут друг за другом и как на них вьётся дорога. Всё считается из номера трассы.
 import { Rng, hash, noise1, sat, smooth } from '../rng.js';
 import { BLOCK, MOOD, SHAPE } from './plan.js';
-import { FORK } from './fork.js';
+import { FORK, part } from './fork.js';
 import { FIGURES, figure } from './figure.js';
 
 const PLAIN = ['led', 'half', 'forest', 'mist', 'city'];
 const SPECIAL = ['grove', 'alley', 'bridge']; // touge, avenue и field живы: впиши их сюда, и они снова попадутся на трассе
 const LONG = { avenue: [820, 1240], bridge: [700, 920], field: [720, 1050], grove: [1500, 2300], alley: [700, 1100] };
 
-/** Кривизна и уклон шоссе: дуги от 560 м радиусом, подъёмы до 6 %. Круче нельзя: на 260 км/ч машина не удержится */
+/**
+ * Кривизна и уклон шоссе: дуги от 560 м радиусом, подъёмы до 6 %. Круче нельзя: на 260 км/ч машина не удержится. Подъёмы
+ * длинные: с верха видно, как фонари уходят вниз и снова в гору. Перегиб плавный — за ним всегда видно метров на сто
+ */
 const bend = (s, seed) => 0.0014 * noise1(s / 300, seed + 1) + 0.0004 * noise1(s / 170, seed + 2);
-const hill = (s, seed) => 0.044 * noise1(s / 260, seed + 3) + 0.012 * noise1(s / 120, seed + 4);
+const hill = (s, seed) => 0.045 * noise1(s / 440, seed + 3) + 0.015 * noise1(s / 190, seed + 4);
 
 /** Ход одного поворота: плавный вход, дуга, плавный выход */
 const arc = (c, t) =>
@@ -56,8 +59,8 @@ function corners(seed) {
   return { list, len: Math.ceil(s + 130) };
 }
 
-/** Участок: кто он, где кончается, как вьётся и куда клонится */
-function build(type, mood, s0, seed, i, list) {
+/** Участок: кто он, где кончается, как вьётся и куда клонится. list — куски фигуры, from — развилка, если это съезд с неё */
+function build(type, mood, s0, seed, i, list, from) {
   const own = (hash(seed, 7001, i) * 1e9) | 0,
     q = { type, mood, s0, i, seed: own, shape: SHAPE[type === 'fork' ? 'hw' : type], amb: MOOD[mood] };
   if (type === 'hw') {
@@ -73,19 +76,27 @@ function build(type, mood, s0, seed, i, list) {
     return q;
   }
   if (type === 'fork') {
-    // у самой развилки дорога прямая и ровная: обе ветви должны совпасть
-    q.s1 = s0 + FORK.len;
-    q.nose = s0 + FORK.nose;
-    const end = q.s1,
-      calm = s => Math.max(1 - smooth(s0, s0 + 150, s), smooth(q.nose + FORK.tube + 20, end, s));
-    q.k = s => bend(s, seed) * calm(s);
-    q.g = s => hill(s, seed) * calm(s);
+    // перед развилкой дорога спокойнее, чтобы успеть выбрать ряд; за «носом» у каждой свой изгиб и свой уклон
+    q.nose = Math.ceil((s0 + FORK.nose) / 4) * 4; // высоты земли взяты через 4 м: «нос» стоит ровно на такой строке
+    q.s1 = q.nose + FORK.len - FORK.nose;
+    const end = q.s1, // у того, кто свернул, участок обрывается на «носу», а форма дороги до него та же
+      { main, side, turn } = part(own),
+      calm = s => 1 - 0.6 * smooth(s0, s0 + 150, s) * (1 - smooth(q.nose + 260, end, s)),
+      fade = s => 0.4 * (1 - smooth(q.nose + 60, q.nose + FORK.ramp - 90, s)),
+      way = (o, base) => ({
+        k: s => bend(s, seed) * base(s) + o.k(s - q.nose),
+        g: s => hill(s, seed) * base(s) + o.g(s - q.nose),
+      });
+    Object.assign(q, way(main, calm), { turn });
+    q.side = way(side, fade);
     return q;
   }
   if (type === 'ramp') {
     q.s1 = s0 + FORK.ramp;
     q.nose = s0;
-    q.k = q.g = () => 0;
+    q.from = from;
+    q.k = from.side.k;
+    q.g = from.side.g;
     return q;
   }
   if (type === 'touge') {
@@ -144,8 +155,8 @@ export function* route(seed, only = null, way = '') {
     bag = [],
     prev = 'city',
     last = '';
-  const put = (type, mood, len, list) => {
-    const q = build(type, mood, s, seed, i++, list);
+  const put = (type, mood, len, list, from) => {
+    const q = build(type, mood, s, seed, i++, list, from);
     if (len) q.s1 = s + len;
     s = q.s1;
     return q;
@@ -196,7 +207,7 @@ export function* route(seed, only = null, way = '') {
         q.f = f++; // которая она по счёту
         if (right) s = q.s1 = q.nose;
         yield q;
-        if (right) yield put('ramp', 'ramp');
+        if (right) yield put('ramp', 'ramp', 0, null, q);
         last = right ? b : a;
         bag.unshift(right ? a : b);
       } else last = draw(last);

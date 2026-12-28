@@ -7,6 +7,7 @@ import { HEAD, QUAD } from '../draw/post/pass.js';
 import { PAGE, ROWS as POND, STEP } from '../sim/flood.js';
 import { WAVES } from '../sim/surface.js';
 import { CELL } from '../sim/wear.js';
+import { FORK } from './fork.js';
 
 const ROWS = 2048,
   COLS = 1024,
@@ -94,6 +95,7 @@ uniform vec4 uSheet[2]; // левый край, 1/ширина, 1/длина, д
 uniform vec4 uSheetOn; // докуда читать ближний лист и докуда дальний: назад и вперёд от машины
 uniform sampler2D tWater,tRing; // вода: глубина, уклон поверхности, пена; круги от капель: высота, скорость, уклон
 uniform vec2 uPool; // идёт ли расчёт воды; с какой доли окна кругов стоит машина
+uniform ivec4 uSlip; // какие куски напечатаны до обмена дорог: у ближнего листа правее и левее, то же у дальнего
 struct Top{
   float crack; // поле трещин: порог около .8
   float tar; // то же для битума
@@ -106,8 +108,17 @@ struct Top{
   float far; // 1 — прочитан дальний лист
   vec3 wave; // уклон воды вправо и вперёд, пена
 };
+float slip(ivec2 m,float v){
+  int b=1<<int(fract(v)*16.);
+  return ((m.x&b)!=0?${FORK.off.toFixed(1)}:0.)-((m.y&b)!=0?${FORK.off.toFixed(1)}:0.);
+}
 Top top(float x,float D){
   vec2 q=vec2(x,D),dx=dFdx(q),dy=dFdy(q);
+  float X=x;
+  if(uSlip!=ivec4(0)){
+    X+=slip(uSlip.zw,D*uSheet[1].z+uSheet[1].w);
+    x+=slip(uSlip.xy,D*uSheet[0].z+uSheet[0].w);
+  }
   // ближний лист уже дороги: за его краями тоже дальний
   float k=min(smoothstep(uSheetOn.y-4.,uSheetOn.y,D)+smoothstep(-uSheetOn.x+2.,-uSheetOn.x,D)
     +step(x,uSheet[0].x+.08)+step(uSheet[0].x+1./uSheet[0].y-.08,x),1.);
@@ -128,7 +139,7 @@ Top top(float x,float D){
   }
   if(k>0.&&D>-uSheetOn.z&&D<uSheetOn.w){
     vec2 m=uSheet[1].yz;
-    vec3 u=vec3((x-uSheet[1].x)*m.x,D*m.y+uSheet[1].w,1.);
+    vec3 u=vec3((X-uSheet[1].x)*m.x,D*m.y+uSheet[1].w,1.);
     a+=textureGrad(tSkin,u,dx*m,dy*m)*k;
     b+=textureGrad(tPaint,u,dx*m,dy*m)*k;
     c+=textureGrad(tRelief,u,dx*m,dy*m)*k;
@@ -230,12 +241,32 @@ export class Canvas {
       tRelief: { value: this.relief.texture },
       uSheet: { value: sheets.map(q => new THREE.Vector4(q.x0, 1 / (q.dx * COLS), 1 / (q.ds * ROWS), 0)) },
       uSheetOn: { value: new THREE.Vector4(...on, 0, 0) },
+      uSlip: { value: new Int32Array(4) },
     };
+    this.slip = sheets.map(() => new Int8Array(ROWS / PART)); // на сколько съездов кусок левее или правее оси
     this.done = 0;
   }
   reset() {
     for (const h of this.have) h.fill(1 << 30);
+    for (const h of this.slip) h.fill(0);
     for (const p of this.pond) p.page = NaN;
+  }
+  /**
+   * Ось дороги сместилась на dx метров, асфальт под ней прежний. Напечатанное читаем со сдвигом, пока куски понемногу
+   * перепечатываются: разом они заняли бы целый кадр
+   */
+  slide(dx) {
+    this.of = this.wear.road.sections;
+    for (const p of this.pond) p.page = NaN;
+    this.slip.forEach((h, l) =>
+      h.forEach((v, i) => {
+        h[i] = v - Math.sign(dx);
+        if (Math.abs(h[i]) < 2) return;
+        h[i] = 0;
+        this.have[l][i] = 1 << 30;
+      }),
+    );
+    this.flow?.slide();
   }
   /** Допечатать куски вокруг метра s. face — куда смотрит машина; all — всё сразу, пока экран тёмный */
   update(s, face = 1, all = false) {
@@ -270,12 +301,15 @@ export class Canvas {
       for (let i = 0; i < n && left > 0; i++) {
         const k = face > 0 ? k0 + i : k0 + n - 1 - i,
           at = ((k % n) + n) % n;
-        if (this.have[l][at] === k) continue;
+        if (this.have[l][at] === k && !this.slip[l][at]) continue;
         this.have[l][at] = k;
+        this.slip[l][at] = 0;
         this.part(l, k, at);
         left--;
       }
     });
+    this.u.uSlip.value.fill(0);
+    this.slip.forEach((h, l) => h.forEach((v, i) => v && (this.u.uSlip.value[l * 2 + (v < 0)] |= 1 << i)));
     if (this.wrote) {
       this.finish();
       this.wrote = false;

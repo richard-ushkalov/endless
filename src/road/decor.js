@@ -31,7 +31,7 @@ function touge(road, q, put) {
   /** За отбойником: off метров от стены, dy — выше земли */
   const at = (kind, side, s, off, a = 0, more) => {
     const x = side * ((side > 0 ? road.sideR(s) : -road.sideL(s)) + off);
-    put({ kind, x, y: road.ground(x, s), s, a, k: h(1, Math.round(s)), ...more });
+    put({ kind, x, s, a, k: h(1, Math.round(s)), ...more });
   };
   for (const b of B) {
     if (b.R > 110) continue;
@@ -79,7 +79,7 @@ function field(road, q, put) {
   const h = (a, i = 0) => hash(q.seed, 940 + a, i),
     at = (kind, side, s, off, a = 0, more) => {
       const x = side * ((side > 0 ? road.val('BR', s) : -road.val('BL', s)) + off);
-      put({ kind, x, y: road.ground(x, s), s, a, k: h(1, Math.round(s)), ...more });
+      put({ kind, x, s, a, k: h(1, Math.round(s)), ...more });
     };
   at('farm', 1, q.s0 + 40, 1.7, -0.25);
   at('deer', -1, q.s1 - 130, 0.9, 0.12);
@@ -107,13 +107,13 @@ function field(road, q, put) {
   }
 }
 
-/** Развилка: две таблички над дорогой, дальше ещё две — каждая над своими рядами, потом остров и труба */
+/** Развилка: две таблички над дорогой, дальше ещё две — каждая над своими рядами, потом «нос», у которого дороги расходятся */
 function fork(road, q, put) {
   const F = q.nose,
     at = (kind, x, s, more) => put({ kind, x, y: 0, s, a: 0, k: 0, ...more });
   for (const [far, frame, x0, x1] of [
     [500, 'gantry', -1.95, 5.75],
-    [150, 'gantry2', 0, FORK.axis],
+    [150, 'gantry2', 0, FORK.off + 3.6],
   ]) {
     const s = F - far;
     at(frame, 0, s);
@@ -121,17 +121,6 @@ function fork(road, q, put) {
     at('way1' + q.ways[1], x1, s);
   }
   at('nose', FORK.gap, F - 3.4, { solid: [0.95, 1.05] });
-  if (road.cut?.s === F) return;
-  pipe(F, FORK.axis, put);
-  at('cap', FORK.axis, F + FORK.tube);
-}
-function ramp(road, q, put) {
-  pipe(q.nose, FORK.own, put);
-  put({ kind: 'portal', x: FORK.own, y: 0, s: q.nose + FORK.tube, a: Math.PI, k: 0 });
-}
-function pipe(s0, x, put) {
-  put({ kind: 'portal', x, y: 0, s: s0, a: 0, k: 0 });
-  for (let s = 0; s < FORK.tube; s += 20) put({ kind: 'tube', x, y: 0, s: s0 + s, a: 0, k: 0 });
 }
 
 /** За 130 м до нового места — табличка с его названием. У развилки они свои, над дорогой */
@@ -141,7 +130,7 @@ function soon(road, q, put) {
   const next = road.sections[road.sections.indexOf(q) + 1].type;
   if (next === q.type || next === 'fork' || next === 'ramp' || road.tunnelAt(s) || road.nearBridge(s, 30)) return;
   const x = road.sideR(s) + (q.shape.deep ? 0.3 : 0.75);
-  put({ kind: 'soon' + next, x, y: road.ground(x + 1, s), s, a: -0.12, k: 0 });
+  put({ kind: 'soon' + next, x, s, a: -0.12, k: 0 });
 }
 
 /** Шоссе: с его первого участка всё начинается, там стоянка */
@@ -158,12 +147,12 @@ function lane(road, q, put) {
     if (road.join && Math.abs(s - road.join.s) < 12) continue;
     for (const side of [-1, 1]) {
       const x = (side > 0 ? road.val('BR', s) : road.val('BL', s)) + side * 0.55;
-      put({ kind: 'stub', x, y: road.ground(x, s), s, a: 0, k: 0, turn: side < 0 ? 2 : 0, thing: true });
+      put({ kind: 'stub', x, s, a: 0, k: 0, turn: side < 0 ? 2 : 0, thing: true });
     }
   }
 }
 
-const MAKE = { hw, touge, field, bridge: soon, fork, ramp, grove: lane, alley: lane };
+const MAKE = { hw, touge, field, bridge: soon, fork, grove: lane, alley: lane };
 
 /** Предметы участка q, один раз на участок: их клетки по 32 м раздаёт road.decor() */
 export function decor(road, q) {

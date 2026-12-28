@@ -59,6 +59,10 @@ export class Litter {
     this.due = 0;
     this.live = this.fly = 0;
   }
+  /** Ось дороги сместилась на dx */
+  slide(dx) {
+    for (const q of this.all) if (q.on) q.x += dx;
+  }
   /** Свободное место; кончились — берём самый старый из лежащих */
   take() {
     for (let i = 0; i < N; i++) {

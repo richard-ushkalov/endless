@@ -66,6 +66,6 @@ export function roadside(G, li) {
     }
   // ближайшая встречная впереди: её фары видны в зеркале на шпильке
   let on = 1e4;
-  for (const o of G.tr.cars) if (o.state === 'onc' && o.s > sc && o.s - sc < on) on = o.s - sc;
+  for (const o of G.tr.cars) if (o.state === 'onc' && !o.far && o.s > sc && o.s - sc < on) on = o.s - sc;
   k.world.onc.value = on;
 }

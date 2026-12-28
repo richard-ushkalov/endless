@@ -56,7 +56,8 @@ window.__mkbot = (skill = 0.7, vmax = 58, raw = false, way = '') => {
       }
       for (let d = 0; d < 260 && !(one && i !== 2); d += 20)
         if (T.lane(i, c.s + d) !== 1) {
-          if (i > 4 && T.isle(c.s + d - 40)) break; // съезд продолжается, просто на другой дороге
+          const q = i > 4 && T.forkNear(c.s + d, 45);
+          if (q && T.cut?.s !== q.nose) break; // съезд продолжается, просто на другой дороге
           if (d < 20) return -1;
           stop(d);
           break;

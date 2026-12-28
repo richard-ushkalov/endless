@@ -15,7 +15,7 @@ const FAR = { box: [18, 9, 34], n: 7000, r: [0.0009, 0.0018], lead: 11 },
 /** Сколько света капля бросает в глаз. p — место на дороге, q — в пространстве, v — к камере */
 export const LENS = /* glsl */ `
 vec3 lens(vec3 p,vec3 q,vec3 v){
-  vec4 A=tubed(p,rd(-p.z,3)),B=rd(-p.z,4);
+  vec4 A=rd(-p.z,3),B=rd(-p.z,4);
   vec3 E=vec3(0.);
   float s=uS-p.z;
   if(A.z>.01)for(int f=0;f<2;f++){

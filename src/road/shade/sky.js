@@ -1,6 +1,5 @@
 // Шейдер неба: облака над городом и дымка у горизонта.
 import { FRAG } from '../../draw/glsl.js';
-import { SKYLINE } from '../../draw/skyline.js';
 
 export const skyFS =
   FRAG +
@@ -8,9 +7,6 @@ export const skyFS =
 in vec2 vQ;
 uniform mat4 uInvP,uCamW;
 uniform vec4 uBolt; // молния: азимут и яркость в z; сам разряд — src/view/bolt.js
-` +
-  SKYLINE +
-  /* glsl */ `
 void main(){
   vec4 h=uInvP*vec4(vQ.x,vQ.y*uMirror,1.,1.);
   vec3 d=normalize(mat3(uCamW)*(h.xyz/h.w));
@@ -19,11 +15,6 @@ void main(){
   vec3 c=sky(d,B.z),f=rd(-d.z*420.,5).rgb;
   c=mix(c,f,exp(-max(d.y,0.)*mix(9.,2.2,sat(B.y*90.)))*.85);
   vec4 land=rd(0.,9);
-  float az0=atan(d.x,-d.z)+uRd.w;
-  if(land.z>.01){
-    vec4 k=skyline(az0,d.y);
-    c=mix(c,mix(k.rgb,c,.30),k.a*land.z);
-  }
   if(uBolt.z>.001){
     // туча над разрядом светится изнутри, неровно
     float w=abs(mod(atan(d.x,-d.z)-uBolt.x+PI,2.*PI)-PI),y=d.y;

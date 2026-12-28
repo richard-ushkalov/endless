@@ -284,37 +284,64 @@ module.exports = {
       );
       ok &&= same && a[0] === way && G.state === 'run';
     }
-    // место в пространстве до и после обмена одно и то же
+    // за двадцать метров до «носа» дороги меняются местами: всё, что видно вокруг, обязано остаться на месте
     G.reset(34034);
     G.begin();
+    G.police.at = 1e9;
     const F = T.forkNear(2000, 2000).nose,
       M = G.mods.find(m => m.turn),
-      spots = [];
-    for (const o of G.tr.cars) G.tr.hide(o);
-    G.tr.density = () => 0;
-    c.start(12.6, F + 13, 20);
-    T.update(c.s);
-    for (let d = -190; d < 250; d += 11) for (const x of [9.9, 14.4, 18.8]) spots.push([x, d]);
-    const at = dx => spots.map(([x, d]) => T.place(x + dx, 1, d, new V()));
-    const p = at(0),
+      R = G.kit.side.T,
+      idle = { steer: 0, thr: 0.3, brk: 0, hb: 0 },
+      late = M.after;
+    c.start(5.4, F - 520, 30);
+    G.tr.fill(c, true);
+    for (let i = 0; i < 60 * 6; i++) {
+      // обмен придержан: едем по съезду, а считаем ещё от главной дороги
+      G.update(1 / 60, { ...idle, thr: 0 });
+      M.draw(G);
+      if (i === 60) M.after = () => {};
+    }
+    c.start(12.6, F - 22, 20);
+    M.after = late;
+    const frame = () => {
+        T.update(c.s);
+        R.update(c.s, T, c.s);
+      },
+      at = (road, x, y, d) => road.place(x, y, d, new V()),
+      cars = () =>
+        G.tr.cars.filter(o => o.state !== 'off' && Math.abs(o.s - c.s) < 500).map(o => [o, at(T, o.x, o.y, o.s - c.s)]);
+    frame();
+    const near = [],
+      side = [];
+    for (let d = -90; d < 20; d += 11) for (const x of [-5, 9.9, 14.4, 18.8]) near.push([x, d]);
+    for (let d = 24; d < 400; d += 11) for (const x of [0, 4, 8]) side.push([x, d]);
+    const a = near.map(([x, d]) => at(T, x, 1, d)),
+      b = side.map(([x, d]) => at(R, x, 1, d)),
+      o = cars(),
       s0 = c.s,
       x0 = c.x;
-    M.plan(T.forkNear(F, 9));
-    M.twin.from = M.twin;
-    M.turn(G, M.twin, F, -1);
-    T.update(c.s);
-    const q = at(-10.8),
-      gap = Math.max(...p.map((v, i) => Math.hypot(v.x - x0 - q[i].x + c.x, v.y - q[i].y, v.z - q[i].z)));
+    M.turn(G, F, -1);
+    frame();
+    const p = near.map(([x, d]) => at(T, x - 10.8, 1, d)),
+      q = side.map(([x, d]) => at(T, x, 1, d)),
+      // начало отсчёта картинки едет вместе с осью дороги: сравниваем места относительно своей машины
+      far = (u, v) => Math.hypot(u.x - x0 - (v.x - c.x), u.y - v.y, u.z - v.z),
+      worst = (u, v) => Math.max(...u.map((e, i) => far(e, v[i]))),
+      gap = worst(a, p),
+      gap2 = worst(b, q),
+      left = o.filter(([e]) => e.state !== 'off'),
+      jump = Math.max(...left.map(([e, u]) => far(u, at(T, e.x, e.y, e.s - c.s))));
     out.push(
-      `обмен дорог: сдвиг мира ${(gap * 1000).toFixed(1)} мм, машины ${((c.x + 10.8 - x0) * 1000).toFixed(1)} мм`,
+      `обмен дорог: общий асфальт сдвинулся на ${(gap * 1000).toFixed(1)} мм, съезд за «носом» на ${(gap2 * 1000).toFixed(1)} мм, машина на ${((c.x + 10.8 - x0) * 1000).toFixed(1)} мм; из ${o.length} машин на виду осталось ${left.length}, сдвиг не больше ${(jump * 100).toFixed(1)} см`,
     );
-    ok &&= gap < 0.004 && Math.abs(c.x + 10.8 - x0) < 1e-6 && c.s === s0;
-    // въехал в трубу и сдал назад — снова главная дорога
-    for (let i = 0; i < 60 * 12 && c.s > F - 40; i++) G.update(1 / 60, { steer: 0, thr: 0, brk: 1, hb: 0 });
-    out.push(
-      `задним ходом из трубы: дорога «${T.way}», ${T.on(F + 5).type}, x = ${c.x.toFixed(1)}, кузов ${(100 - c.dmg) | 0}%`,
-    );
-    ok &&= T.way === '' && T.on(F + 5).type === 'fork' && c.x > 9;
+    ok &&= gap < 0.004 && gap2 < 0.03 && Math.abs(c.x + 10.8 - x0) < 1e-6 && c.s === s0;
+    ok &&= o.length > 6 && left.length === o.length && jump < 0.05;
+    // передумал: через клин обратно на главную
+    const way = T.way;
+    c.start(-3.4, F - 60, 20);
+    G.update(1 / 60, idle);
+    out.push(`через клин обратно: было «${way}», стало «${T.way}», ${T.on(F + 5).type}, x = ${c.x.toFixed(1)}`);
+    ok &&= way === '1' && T.way === '' && T.on(F + 5).type === 'fork' && c.x > 7;
     return [ok, out.join('\n')];
   },
 };

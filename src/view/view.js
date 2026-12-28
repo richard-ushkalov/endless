@@ -3,7 +3,6 @@ import { flicker } from '../draw/lamps.js';
 import * as THREE from 'three';
 import { clamp, damp, sat } from '../rng.js';
 import { KIND } from '../road/plan.js';
-import { FORK } from '../road/fork.js';
 import { lotNear } from '../road/lot.js';
 import { BAG } from '../cabin/bag.js';
 import { A0, blade } from '../water/wipers.js';
@@ -57,14 +56,8 @@ function frame(G, dt) {
   sh.uTime.value = t % 3600;
   flicker(sh.tLamp.value, sh.uTime.value);
   sh.uTun.value.set(T.tun[0], T.tun[1]);
-  const pipe = T.pipe(sc);
-  if (pipe) {
-    sh.uTube.value.set(pipe.x, pipe.s - sc, pipe.s + FORK.tube - sc, 1);
-    sh.uFork.value.set(pipe.s - sc, 1, pipe.dx, 0);
-  } else {
-    sh.uTube.value.set(0, 1e6, 1e6, 0);
-    sh.uFork.value.set(1e6, 0, 0, 0);
-  }
+  const part = T.parting(sc);
+  sh.uFork.value.set(part ? part.s - sc : 1e6, part ? 1 : 0, part?.dx ?? 0, part?.turn ?? 0);
   const deck = T.unlit(sc);
   sh.uDeck.value.set(deck ? deck.s0 - sc : 1e6, deck ? deck.s1 - sc : 1e6);
   sh.uXoff.value = T.xoff;
@@ -73,6 +66,7 @@ function frame(G, dt) {
   sh.uMe.value.set(c.x, 0);
   sh.uJoin.value.set(T.join ? T.join.s - sc : 0, T.join ? (T.join.main ? 1 : 2) : 0);
   W.update(T, sc, G.face);
+  k.side.update(c.x, sc, G.face);
   gusts(G, sc);
   sh.uWet.value = T.val('WET', sc);
   k.pipe.wet = Math.max(sh.uWet.value, T.val('WET', sc - 40), T.val('WET', sc + 220)); // мокро ли хоть где-то на виду
@@ -104,6 +98,7 @@ function frame(G, dt) {
   const cam = aim(G, dt, ds, all),
     { mode, cabin } = cam;
   W.woods.look(P.cam);
+  if (k.side.on) k.side.W.woods.look(P.cam);
   {
     const l = Math.min(1, lit + tn);
     sh.uFill.value = G.dbg ? G.dbg.fill || 0 : mode === WITNESS ? 0.55 + 0.45 * l : 0;

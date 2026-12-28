@@ -455,7 +455,7 @@ export class Police {
       if (!u.live) continue;
       const d = (u.c.s - c.s) * f;
       if (
-        this.tr.flow.lost(u.c) ||
+        this.tr.apart.passed(u.c) || // проскочил развилку по другой дороге
         d < (u.mode === 'dead' || u.mode === 'wait' || u.mode === 'block' ? -160 : u.mode === 'home' ? -170 : -330) ||
         d > 860
       )

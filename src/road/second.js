@@ -79,7 +79,6 @@ export class Net {
       uRd: F(T.rd),
       uS: F(0),
       uTun: F(new THREE.Vector2(1e6, 1e6)),
-      uTube: F(new THREE.Vector4(0, 1e6, 1e6, 0)),
       uFork: F(new THREE.Vector4(1e6, 0, 0, 0)),
       uDeck: F(new THREE.Vector2(1e6, 1e6)),
       uOver: F(new THREE.Vector2(1e6, 0)),

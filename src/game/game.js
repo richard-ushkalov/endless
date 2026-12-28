@@ -539,7 +539,7 @@ export class Game {
         score: r.score,
         dist,
         seed: this.seed,
-        way: this.kit.track.way, // куда сворачивал на развилках
+        way: this.kit.track.taken(this.car.s), // куда сворачивал на развилках
         yaw: clamp(c.wreck ? c.yaw() : 0, -0.6, 0.6),
         wreck: packWreck(c, this.fit),
         when: Date.now(),

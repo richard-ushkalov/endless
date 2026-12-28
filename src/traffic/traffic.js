@@ -10,6 +10,7 @@ import { Fittings } from '../sim/fittings.js';
 import { Ride } from '../sim/ride.js';
 import { chassis } from '../sim/specs.js';
 import { Victim } from './victim.js';
+import { Apart } from './apart.js';
 
 const VL = [112, 100, 89, 80]; // км/ч по рядам слева направо
 const WAY = 28, // машин в своём потоке; остальные — встречные, поперечные и стоящие
@@ -67,6 +68,7 @@ export class Traffic {
     this.gate = null; // полиция держит поток: где встать и какой ряд оставить пустым
     this.cross = new Cross(this);
     this.rows = new Kerb(this, kit);
+    this.apart = new Apart(this, kit.side);
     this.reset(seed);
   }
   make(i) {
@@ -121,6 +123,7 @@ export class Traffic {
   }
   hide(c) {
     c.state = 'off';
+    c.far = false;
     c.view.mesh.visible = false;
     c.body = c.fit = null;
   }
@@ -252,7 +255,6 @@ export class Traffic {
       if (c.state === 'off') continue;
       const d = (c.s - p.s) * F;
       if (c.state === 'onc' ? d < -150 || d > 640 : d < -110 || d > 620) this.hide(c);
-      else if (this.flow.lost(c)) this.hide(c);
       else if (!ASIDE[c.state] && c.dir > 0) live++;
     }
     const W = road.nextWork(p.s),
@@ -288,16 +290,18 @@ export class Traffic {
       if (n >= this.side) break;
       if (c.state !== 'off') continue;
       n++;
-      const far = first ? -80 + r.next() * 620 : 470 + r.next() * 160,
-        s = p.s + far * this.face;
+      const off = first ? -80 + r.next() * 620 : 470 + r.next() * 160,
+        s = p.s + off * this.face;
       const L = [0, 1, 2, 3].find(i => road.lane(i, s) < 0);
       if (L !== undefined) {
         // встреча должна случиться уже на серпантине, а не на въезде
-        if (road.on(s).s0 + 130 < p.s + 0.6 * far && this.face > 0 && this.free(s, L, 34) && this.scarce(s, WAY, -1))
+        if (road.on(s).s0 + 130 < p.s + 0.6 * off && this.face > 0 && this.free(s, L, 34) && this.scarce(s, WAY, -1))
           this.spawn(c, s, L, -1);
         continue;
       }
-      if (!road.on(s).shape.opp || road.val('OX', s) < -30) continue;
+      // на съезде встречные едут по главной дороге, пока она рядом
+      const far = this.apart.side.turned && s > this.apart.nose;
+      if (far ? s > this.apart.nose + 380 : !road.on(s).shape.opp || road.val('OX', s) < -30) continue;
       const k = r.int(4);
       if (this.cars.some(o => o.state === 'onc' && o.k === k && Math.abs(o.s - s) < 26)) continue;
       this.setType(c, this.pickType(k > 1 ? 1 : 3, s), r.int(1e9));
@@ -310,7 +314,10 @@ export class Traffic {
         state: 'onc',
         yaw: Math.PI,
       });
-      this.pass(c, 0);
+      if (far) {
+        this.apart.oncoming(c);
+        this.apart.place(c);
+      } else this.pass(c, 0);
     }
   }
   /** Машина за отбойником: место на встречном полотне */
@@ -346,8 +353,9 @@ export class Traffic {
     this.cross.step(dt, p);
     this.rows.step(p);
     for (const c of this.cars) {
+      if (c.state === 'drive' && this.apart.passed(c)) this.apart.leave(c);
       if (c.state === 'drive') this.flow.drive(c, dt, p, ctl);
-      else if (c.state === 'onc') this.pass(c, dt);
+      else if (c.state === 'onc') c.far ? this.apart.drive(c, dt) : this.pass(c, dt);
       else if (c.state === 'cross') this.cross.drive(c, dt, p, ctl);
     }
     if ((this.half = !this.half)) this.rock(dt * 2, p.s);

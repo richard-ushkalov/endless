@@ -73,21 +73,29 @@ void main(){
     float b=dot(l,d);
     vec3 q=l-d*b;
     float hh=max(dot(q,q),.0016),h1=sqrt(hh);
-    float I=(atan((T-b)/h1)+atan(b/h1))/h1;
+    float a0=-atan(b/h1),a1=atan((T-b)/h1),I=(a1-a0)/h1;
     float w=1.;
     if(uL[i].w>.5&&uL[i].w<1.5){
-      float t=clamp(b,0.,T);
-      vec3 e=normalize(uCam+d*t-uL[i].xyz);
-      w=smoothstep(.12,.55,-e.y)*(.55+.7*(1.+e.y))+.05; // светильник светит вниз: в дымке виден конус
+      // светильник светит вниз, и в дымке виден конус. Сила света падает как косинус угла от отвеса и у горизонта
+      // обрывается, поэтому сумма вдоль взгляда берётся точно: от глаза и до того, во что он упёрся
+      vec2 k=vec2(q.y/h1,-d.y);
+      float R=length(k);
+      I*=.05;
+      if(R>.121){
+        float m=acos(.12/R),f=atan(k.y,k.x),u=clamp(a0-f,-m,m),v=clamp(a1-f,-m,m);
+        I+=1.15*(R*(sin(v)-sin(u))-.12*(v-u))/h1;
+      }
     } else if(uL[i].w>1.5){
       float t=clamp(b,0.,T);
       vec3 e=normalize(uCam+d*t-uL[i].xyz);
       w=pow(max(e.z*(uL[i].w>2.5?-1.:1.),0.),3.)+.12;
     }
-    // туман и водяная пыль висят клочьями: конус под лампой рвётся тёмными просветами
-    vec3 g=uCam+d*clamp(b,0.,T)+uDrift;
+    // туман и водяная пыль висят клочьями: конус под лампой рвётся тёмными просветами. Свет далёкой лампы набирается на
+    // длинном пути, клочья на нём усредняются
+    vec3 g=uCam+d*clamp(b,0.,T),far=g-uL[i].xyz;
+    g+=uDrift;
     float lump=textureLod(tNoise,vec2(g.x+g.y*.7,g.z+g.y*1.3)/38.,0.).g*.65+textureLod(tNoise,vec2(g.x-g.y,g.z*.8+g.y)/11.,0.).r*.35;
-    c+=uLc[i]*w*I*exp(-length(l)*uSig*1.1)*(.30+1.4*lump);
+    c+=uLc[i]*w*I*exp(-length(l)*uSig*1.1)*(1.+1.4*(lump-.5)*exp(-dot(far,far)*.004));
   }
   c*=uAirK;
   // сдвиг проб: шестнадцать разных в квадрате 4×4. При увеличении такой квадрат усредняется, и узора не видно

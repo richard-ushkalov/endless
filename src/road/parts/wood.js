@@ -238,9 +238,9 @@ export class Woods {
     this.update(...this.last);
   }
   /** Разложить растения по уровням вокруг метра s. x — где машина поперёк дороги */
-  update(t, s, x, base) {
+  update(t, s, x, base, span) {
     this.thin();
-    this.last = [t, s, x, base];
+    this.last = [t, s, x, base, span];
     if (Math.abs(s - this.at) < STEP && Math.abs(x - this.x) < STEP && base === this.b) return;
     this.x = x;
     this.at = s;
@@ -255,7 +255,7 @@ export class Woods {
     for (let k = Math.floor((s - back) / CELL); k <= Math.floor((s + fore) / CELL); k++)
       for (const e of plants(t, k).all) {
         const ds = e.s - s;
-        if (ds < -back || ds > fore) continue;
+        if (ds < -back || ds > fore || (span && (e.s < span[0] || e.s > span[1]))) continue;
         const d = Math.hypot(ds, e.x - x),
           L = this.sets[e.kind],
           c = this.casts?.[e.kind],

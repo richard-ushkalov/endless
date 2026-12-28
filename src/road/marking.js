@@ -35,16 +35,22 @@ function coat(seed, s, old) {
 /** @param T дорога. Вернёт художника для Canvas: art(мазки, метр от, метр до, лист, грунт поверх всего) */
 export function paintRoad(T) {
   const at = (k, s) => T.val(k, s);
-  let ink, a, b;
+  let ink,
+    a,
+    b,
+    nose = 1e9; // «нос» развилки: на нём край дороги перескакивает на несколько метров
+  const straight = (p, q, t0, t1, w, paint) =>
+    ink.box((p + q) / 2, (t0 + t1) / 2 - a, w, Math.hypot(t1 - t0, q - p), -Math.atan2(q - p, t1 - t0), paint);
   /** Линия вдоль дороги от s0 до s1: x — функция метра, w — ширина */
   const run = (x, s0, s1, w, paint) => {
     const first = Math.max(0, Math.floor((a - 0.3 - s0) / PIECE));
     for (let t0 = s0 + first * PIECE; t0 < Math.min(s1, b + 0.3); t0 += PIECE) {
       const t1 = Math.min(t0 + PIECE, s1);
       if (t1 < a - 0.3 || t1 - t0 < 0.02) continue;
-      const p = x(t0),
-        q = x(t1);
-      ink.box((p + q) / 2, (t0 + t1) / 2 - a, w, Math.hypot(t1 - t0, q - p), -Math.atan2(q - p, t1 - t0), paint);
+      if (t0 < nose && t1 >= nose) {
+        straight(x(t0), x(nose - 1), t0, nose, w, paint);
+        if (t1 > nose) straight(x(nose), x(t1), nose, t1, w, paint);
+      } else straight(x(t0), x(t1), t0, t1, w, paint);
     }
   };
   const near = (s, r) => s + r > a && s - r < b;
@@ -117,6 +123,7 @@ export function paintRoad(T) {
       city = kind === KIND.CITY,
       old = kind === KIND.OLD;
     if (kind === KIND.DIRT) return;
+    nose = T.parting(mid)?.s ?? 1e9;
     const join = T.join?.s ?? 1e9;
     if (Math.abs(mid - join) > 5) {
       lanes(
@@ -179,10 +186,9 @@ export function paintRoad(T) {
 
   /** Развилка: клин из косых полос, по краям сплошные, перед ним стрелки по рядам */
   function island(mid) {
-    const p = T.pipe(mid);
+    const p = T.parting(mid);
     if (!p) return;
-    const nose = p.s,
-      dx = p.dx, // на съезде та же дорога до «носа», но от своей оси
+    const dx = p.dx, // на съезде та же дорога до «носа», но от своей оси
       d0 = a - nose,
       d1 = b - nose,
       c = coat(T.seed, nose, false),
@@ -197,9 +203,8 @@ export function paintRoad(T) {
         for (const o of [-1, 1])
           ink.box(x0 + (o * h) / 2, d + nose - a + h * 0.55, h * 1.487, 0.68, Math.atan2(1.1, o), fresh); // на метр вбок — 1,1 м вперёд
       }
-    if (d1 > -GORE && d0 < (dx ? 0 : FORK.tube))
-      for (const o of [-1, 1])
-        run(s => x0 + o * half(Math.min(s - nose, 0)), nose - GORE, nose + (dx ? 0 : FORK.tube), 0.22, c.white);
+    if (d1 > -GORE && d0 < 0)
+      for (const o of [-1, 1]) run(s => x0 + o * half(Math.min(s - nose, 0)), nose - GORE, nose, 0.22, c.white);
     for (const d of [-318, -232, -150]) {
       if (!near(nose + d, 4)) continue;
       const s = nose + d,
@@ -213,10 +218,11 @@ export function paintRoad(T) {
   function rumble() {
     const slot = { color: SLOT, thick: -0.009, wear: 0, id: 0.2 };
     for (let k = Math.floor(a / 0.32); k * 0.32 < b + 0.2; k++) {
-      const s = k * 0.32;
+      const s = k * 0.32,
+        e = s < nose ? Math.min(s, nose - 1) : s;
       if (T.on(s).type === 'bridge') continue;
-      ink.box(at('EL', s) - 0.36, s - a, 0.36, 0.15, 0, slot);
-      ink.box(at('ER', s) + 0.36, s - a, 0.36, 0.15, 0, slot);
+      ink.box(at('EL', e) - 0.36, s - a, 0.36, 0.15, 0, slot);
+      ink.box(at('ER', e) + 0.36, s - a, 0.36, 0.15, 0, slot);
     }
   }
   /** Лесная дорога: земля и прелая листва наползают на край языками */

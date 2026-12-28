@@ -286,6 +286,10 @@ export class Flow {
       u.uWn.value = n + 1;
     });
   }
+  /** Ось дороги сместилась: колёса начинают след заново, а воду зальют перепечатанные куски полотна */
+  slide() {
+    this.was = new WeakMap();
+  }
   /** Начать кадр: s0 — первый метр окна */
   begin(s0) {
     this.s0 = Math.round(s0 / this.cell) * this.cell;

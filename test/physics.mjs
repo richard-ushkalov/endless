@@ -4,7 +4,7 @@ import { Vector4 } from 'three';
 import { Car } from '../src/game/car.js';
 import { packWreck, unpackWreck } from '../src/game/save.js';
 import { Road } from '../src/road/road.js';
-import { TRUNK } from '../src/road/grove.js';
+import { HIGH, TRUNK } from '../src/road/grove.js';
 import { GROW } from '../src/road/parts/wood.js';
 import { advance } from '../src/sim/arena.js';
 import { Fittings } from '../src/sim/fittings.js';
@@ -291,13 +291,19 @@ function girth(M, y) {
 }
 {
   let off = 0,
+    high = 0,
     who = '';
   for (const [kind, list] of Object.entries(TRUNK))
     list.forEach((r, i) => {
-      const d = Math.abs(girth(GROW[kind].make(i, 0), 0.55) / r - 1);
+      const M = GROW[kind].make(i, 0),
+        d = Math.abs(girth(M, 0.55) / r - 1);
       if (d > off) ((off = d), (who = kind + i));
+      let top = 0;
+      for (let v = 0; v < M.count; v++) top = Math.max(top, M.p[v * 3 + 1]);
+      high = Math.max(high, Math.abs(top / HIGH[kind][i] - 1));
     });
   between('толщина стволов в таблице и в сетке расходится на', off * 100, 0, 6, `% (${who})`);
+  between('рост деревьев в таблице и в сетке расходится на', high * 100, 0, 2, '%');
 }
 {
   const T = new Road(34034, 'grove'),
