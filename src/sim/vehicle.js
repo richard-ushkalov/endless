@@ -14,6 +14,8 @@ const RPM = 9.5493,
   HUB = 0.16, // колесо оторвало — стойка ложится на тормозной диск
   clamp = (x, a, b) => (x < a ? a : x > b ? b : x),
   sat = x => (x < 0 ? 0 : x > 1 ? 1 : x);
+/** Рожь на метр ширины машины: сила, чтобы её согнуть, Н; масса, которую бампер увлекает за собой, кг на м² поля */
+const STALK = { bend: 130, push: 0.75 };
 const m4 = new Matrix4(),
   at = new Vector3(),
   push = new Vector3(),
@@ -97,6 +99,8 @@ export class Vehicle extends Rigid {
         vx: 0,
         torque: 0,
         abs: false,
+        coat: 0,
+        hush: 0,
         ...(keep
           ? null
           : { toe: 0, camber: 0, egg: 0, lost: false, dx: 0, dz: 0, hole: false, flat: 0, at: undefined }),
@@ -173,6 +177,8 @@ export class Vehicle extends Rigid {
   }
   open() {
     this.sum = this.sum?.set(0, 0, 0) || new Vector3();
+    const e = this.R.elements;
+    this.straw = this.surface.straw?.(this.p.x - e[6] * 1.6, -this.p.z + e[8] * 1.6) ?? 0;
     for (const w of this.wheels) w.bump = 0;
   }
   forces(h, vk) {
@@ -232,6 +238,12 @@ export class Vehicle extends Rigid {
       k = -(c.big ? 3.2 : 0.3 * c.W * c.H * 0.62) * sp;
     this.F.x += v.x * k;
     this.F.z += v.z * k;
+    if (this.straw && sp > 0.1) {
+      // перед бампером стена стеблей: каждый надо согнуть и разогнать до своей скорости
+      const q = (-this.straw * c.W * (STALK.bend * Math.min(1, sp) + STALK.push * sp * sp)) / sp;
+      this.F.x += v.x * q;
+      this.F.z += v.z * q;
+    }
     if (c.wing) {
       const e = this.R.elements,
         f = c.wing * sp * sp;

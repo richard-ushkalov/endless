@@ -26,20 +26,5 @@ void main(){
   o=vec4(texture(tB,vQ).rgb+s/16.*uW,1.);
 }`;
 
-const streakFS = /* glsl */ `uniform sampler2D t;
-uniform vec2 px;
-uniform float uLod;
-void main(){
-  vec3 c=vec3(0.);
-  float w=0.;
-  for(int i=-6;i<=6;i++){
-    float k=exp(-float(i*i)*.075);
-    c+=min(textureLod(t,vQ+px*float(i),uLod).rgb,vec3(30.))*k;
-    w+=k;
-  }
-  o=vec4(c/w,1.);
-}`;
-
 export const downPass = () => new Pass(downFS, { t: null, px: new THREE.Vector2(), uFirst: 0 });
 export const upPass = () => new Pass(upFS, { t: null, tB: null, px: new THREE.Vector2(), uW: 1 });
-export const streakPass = () => new Pass(streakFS, { t: null, px: new THREE.Vector2(), uLod: 0 });

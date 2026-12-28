@@ -20,8 +20,8 @@ const RUN = 2400, // бегущих капель разом
   // там хватает каждой третьей, а то, чего из-за руля не видно, копит воду совсем медленно
   FLUX = 330,
   SHARE_OF = [1, 0.35, 0.035],
-  /** Сколько чисел у капли в буфере: место, радиус; нормаль, вытянутость; куда ползёт; карта и стекло */
-  FIELDS = 10,
+  /** Сколько чисел у капли в буфере: место, радиус; нормаль, вытянутость; куда ползёт; карта и стекло; длина следа, м */
+  FIELDS = 11,
   R = Math.random;
 
 /** Радиус капли, растёкшейся по поверхности, из радиуса в полёте: край стоит под шестьдесят градусов */
@@ -33,7 +33,8 @@ export class Beads {
     this.hull = hull;
     this.panes = panes;
     const f = () => new Float32Array(ALL);
-    for (const k of ['u', 'v', 'r', 'vu', 'vv', 'trail', 'seed', 'x', 'y', 'z', 'nx', 'ny', 'nz']) this[k] = f();
+    for (const k of ['u', 'v', 'r', 'vu', 'vv', 'trail', 'path', 'seed', 'x', 'y', 'z', 'nx', 'ny', 'nz'])
+      this[k] = f();
     this.chart = new Uint8Array(ALL);
     this.pane = new Uint8Array(ALL);
     this.buf = new Float32Array(ALL * FIELDS);
@@ -163,6 +164,7 @@ export class Beads {
     A[k + 7] = s > 0.01 ? 1 + Math.min(1.6, s * 3) : hang ? 1 + 60 * this.r[i] : 1.04;
     A[k + 8] = s > 0.01 ? Math.atan2(this.vv[i], this.vu[i]) : hang ? -1.5708 : this.seed[i] * 6.28;
     A[k + 9] = c + (this.pane[i] ? 8 : 0);
+    A[k + 10] = s > 0.02 ? Math.min(0.13, s * 0.45, this.path[i]) : 0; // след не длиннее пройденного
   }
   kill(i) {
     this.unlink(i);
@@ -190,6 +192,7 @@ export class Beads {
     if (i < 0) return;
     this.seed[i] = R();
     this.trail[i] = 0.02 * R();
+    this.path[i] = 0;
     this.vu[i] = i < RUN ? vu : 0;
     this.vv[i] = i < RUN ? vv : 0;
     if (!this.seat(i, c, u, v)) {
@@ -219,6 +222,7 @@ export class Beads {
     this.r[i] = this.r[j];
     this.seed[i] = this.seed[j];
     this.trail[i] = 0.01;
+    this.path[i] = 0;
     this.vu[i] = this.vv[i] = 0;
     this.kill(j);
     this.link(i);
@@ -243,11 +247,13 @@ export class Beads {
       wz = air.z - nz * an,
       // с подветренной стороны поток сорван, там почти тихо
       lee = an > 0 ? Math.max(0.12, 1 - (1.5 * an) / (speed + 0.01)) : 1,
-      k = (AIR * Math.sqrt(wx * wx + wy * wy + wz * wz) * lee * lee) / this.r[i],
+      c = this.chart[i],
+      // вдоль борта поток обтекает стойку и идёт быстрее самой машины
+      k =
+        (AIR * (c === LEFT || c === RIGHT ? 1.6 : 1) * Math.sqrt(wx * wx + wy * wy + wz * wz) * lee * lee) / this.r[i],
       fx = g.x - nx * gn + wx * k,
       fy = g.y - ny * gn + wy * k,
-      fz = g.z - nz * gn + wz * k,
-      c = this.chart[i];
+      fz = g.z - nz * gn + wz * k;
     this.fu = c === LEFT || c === RIGHT ? fz : fx;
     this.fv = c === TOP ? fz : fy;
     this.pullF = Math.sqrt(fx * fx + fy * fy + fz * fz);
@@ -395,9 +401,10 @@ export class Beads {
       this.panes.trace(pane, this.gu, this.gv, du * (way / speed), dv * (way / speed), r);
     }
     this.trail[i] -= way;
+    this.path[i] += way;
     if (this.trail[i] > 0) return;
-    this.trail[i] = pane ? (0.004 + 0.01 * R()) * (1 + 1.5 * fast) : 0.012 + 0.03 * R();
-    const q = r * (0.17 + 0.22 * R()),
+    this.trail[i] = pane ? (0.004 + 0.01 * R()) * (1 + 1.5 * fast) : 0.008 + 0.02 * R();
+    const q = r * (0.2 + 0.24 * R()),
       side = (R() - 0.5) * r * 0.7;
     this.r[i] = Math.max(0.0009, Math.cbrt(Math.max(0, r * r * r - q * q * q * 1.6)));
     if (pane) {
@@ -597,8 +604,9 @@ export class Beads {
       this.carry[k] += dt * this.o.rain * 30; // морось с карты стекла тоже идёт в валик
       // собранная вода выходит за конец щётки
       for (let n = Math.min(3, this.carry[k] * dt * 7); n > R(); n--) {
-        const l = q.r1 + 0.002 + 0.012 * R() * R();
-        this.onGlass(q.x + Math.cos(a1) * l, q.y + Math.sin(a1) * l, 0.0014 + 0.0019 * R());
+        const l = q.r1 + 0.002 + 0.02 * R() * R(),
+          a = a1 + (a0 - a1) * 2.5 * R(); // щётка плюётся неровно, иначе капли встают рядком через равные промежутки
+        this.onGlass(q.x + Math.cos(a) * l, q.y + Math.sin(a) * l, 0.0009 + 0.0024 * R() * R());
         this.carry[k] = Math.max(0, this.carry[k] - 1);
       }
       if (!turned) continue;
@@ -630,3 +638,4 @@ export class Beads {
   }
 }
 const TWO = [0, 0];
+export { FIELDS };

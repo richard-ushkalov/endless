@@ -207,7 +207,8 @@ export class Unit {
       l = T.sideL(s, want) + 1.25,
       r = T.sideR(s, want) - 1.25,
       o = [clamp(want, l, r)];
-    if (T.on(s).type === 'field') for (const q of [-7, -3.6, 0, 3.6, 7]) o.push(clamp(T.laneX(2, s) + q, l, r));
+    if (T.on(s).type === 'field')
+      for (const q of [-2, -1, 0, 1, 2]) o.push(clamp(T.laneX(2, s) + q, T.val('BL', s) + 0.6, T.val('BR', s) - 0.6));
     else {
       for (const i of T.lanes(s)) o.push(T.laneX(i, s));
       if (T.int('O', s)) for (let i = 0; i < 4; i++) if (T.lane(i, s) < 0) o.push(T.laneX(i, s));

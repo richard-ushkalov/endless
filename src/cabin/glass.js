@@ -152,10 +152,11 @@ void main(){
     int id=uKind<.5?0:uKind>1.5?5:(vC.x<0.?1:2)+(p.x<-.165?2:0);
     vec2 a=uAtlas[id].xy+(id==5?vC.xz:p)*uAtlas[id].zw,e=uTexel;
     vec4 w=texture(tWater,a);
-    n=vec2(texture(tWater,a+vec2(e.x,0.)).r-texture(tWater,a-vec2(e.x,0.)).r,
-      texture(tWater,a+vec2(0.,e.y)).r-texture(tWater,a-vec2(0.,e.y)).r)*(id>1?-2.1:-4.5);
+    const vec2 H=vec2(1.,.62); // высота воды: мелкие капли и следы бегущих
+    n=vec2(dot(texture(tWater,a+vec2(e.x,0.)).ra-texture(tWater,a-vec2(e.x,0.)).ra,H),
+      dot(texture(tWater,a+vec2(0.,e.y)).ra-texture(tWater,a-vec2(0.,e.y)).ra,H))*(id>1?-2.1:-4.5);
     n/=max(1.,length(n));
-    cov=smoothstep(.020,.085,w.r);
+    cov=max(smoothstep(.020,.085,w.r),.8*smoothstep(.10,.34,w.a));
     film=w.g;
     dirt=w.b;
     vec4 t=texture(tTop,a);

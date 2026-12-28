@@ -22,7 +22,7 @@ window.__mkbot = (skill = 0.7, vmax = 58, raw = false, way = '') => {
       open = i =>
         (my.includes(i) && !(Y && T.cut?.s !== Y.nose && !turn && i > 3)) ||
         (one && (wild ? i === 1 || i === 3 : T.lane(i, at) === -1 || (i === 3 && soft)));
-    if (wild) ((X[1] = X[2] - 5.5), (X[3] = X[2] + 5.5));
+    if (wild) ((X[1] = X[2] - 3), (X[3] = X[2] + 3));
     else if (soft) X[3] = Math.min(X[2] + 3.3, hard);
     if (c.wreck) return;
     // упёрлись в аварию: отъехать и объехать

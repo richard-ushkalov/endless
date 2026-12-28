@@ -17,8 +17,8 @@ const ROW = {
   W: 6, // край асфальта и стены: слева, справа, слева, справа
   E: 7, // краевые линии и маски рядов
   S: 8, // покрытие, стороны, встречное полотно
-  L: 9, // земля вокруг: город, поле, вода, горы
-  F: 11, // лес: сколько листьев на земле, хвоя ли это, старая ли дорога
+  L: 9, // земля вокруг: город, рожь слева, вода, горы
+  F: 11, // лес: сколько листьев на земле, хвоя ли это; рожь справа; мокро ли
   K: 10, // край полотна слева и справа, высота тротуара, близость шпильки
 };
 const ROWS = 12,
@@ -28,7 +28,7 @@ const SOD = [1, 0.55, 0.205],
   LED = [0.74 * 0.92, 0.9 * 0.92, 0.92]; // те же цвета, что fogCol и lampCol в glsl.js
 /** Из чего состоит дорога: этим обмениваются ветви развилки */
 const STATE = [
-  ...['way', 'cut', 'xoff', 'route', 'sections', 'joints'],
+  ...['way', 'cut', 'xoff', 'from', 'base', 'route', 'sections', 'joints'],
   ...['pages', 'last', 'memo', 'tunnels', 'dug'],
 ];
 const near = (data, w, h, format) => {
@@ -110,9 +110,9 @@ export class Track extends Road {
       put(ROW.W, p.AL[j], p.AR[j], p.WL[j], p.WR[j]);
       put(ROW.E, p.EL[j], p.ER[j], p.M[j], p.O[j]);
       put(ROW.S, p.KIND[j], p.TL[j], p.TR[j], p.OX[j]);
-      put(ROW.L, p.CITY[j], p.RYE[j], p.WATER[j], p.HILLS[j]);
+      put(ROW.L, p.CITY[j], p.RYEL[j], p.WATER[j], p.HILLS[j]);
       put(ROW.K, p.BL[j], p.BR[j], p.KERB[j], p.HAIR[j]);
-      put(ROW.F, p.LEAF[j], p.PINE[j], p.wood[j], p.WET[j]);
+      put(ROW.F, p.LEAF[j], p.PINE[j], p.RYER[j], p.WET[j]);
     }
     const r0 = Math.floor(i0 / 4);
     if (r0 !== this.r0) {
@@ -120,8 +120,8 @@ export class Track extends Road {
       for (let r = 0; r < LAND; r++) {
         const q = r0 + r,
           n = Math.floor((q * 4) / PAGE),
-          D = this.land(Math.max(-2, n)),
-          j = Math.max(0, q - Math.max(-2, n) * (PAGE / 4));
+          D = this.land(Math.max(this.base, n)),
+          j = Math.max(0, q - Math.max(this.base, n) * (PAGE / 4));
         this.relData.set(D.subarray(j * NB * 4, (j + 1) * NB * 4), r * NB * 4);
       }
       this.rel.needsUpdate = true;

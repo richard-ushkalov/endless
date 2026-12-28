@@ -5,8 +5,8 @@ import { FORK, part } from './fork.js';
 import { FIGURES, figure } from './figure.js';
 
 const PLAIN = ['led', 'half', 'forest', 'mist', 'city'];
-const SPECIAL = ['grove', 'alley', 'bridge']; // touge, avenue и field живы: впиши их сюда, и они снова попадутся на трассе
-const LONG = { avenue: [820, 1240], bridge: [700, 920], field: [720, 1050], grove: [1500, 2300], alley: [700, 1100] };
+const SPECIAL = ['grove', 'alley', 'bridge', 'field']; // touge и avenue живы: впиши их сюда, и они снова попадутся на трассе
+const LONG = { avenue: [820, 1240], bridge: [700, 920], field: [900, 1300], grove: [1500, 2300], alley: [700, 1100] };
 
 /**
  * Кривизна и уклон шоссе: дуги от 560 м радиусом, подъёмы до 6 %. Круче нельзя: на 260 км/ч машина не удержится. Подъёмы
@@ -59,8 +59,11 @@ function corners(seed) {
   return { list, len: Math.ceil(s + 130) };
 }
 
-/** Участок: кто он, где кончается, как вьётся и куда клонится. list — куски фигуры, from — развилка, если это съезд с неё */
-function build(type, mood, s0, seed, i, list, from) {
+/**
+ * Участок: кто он, где кончается, как вьётся и куда клонится. list — куски фигуры, from — развилка, если это съезд с неё,
+ * after — какой участок был до него
+ */
+function build(type, mood, s0, seed, i, list, from, after) {
   const own = (hash(seed, 7001, i) * 1e9) | 0,
     q = { type, mood, s0, i, seed: own, shape: SHAPE[type === 'fork' ? 'hw' : type], amb: MOOD[mood] };
   if (type === 'hw') {
@@ -120,7 +123,15 @@ function build(type, mood, s0, seed, i, list, from) {
   const [a, b] = LONG[type],
     len = Math.round(a + (b - a) * hash(own, 1));
   q.s1 = s0 + len;
-  const edge = s => smooth(0, 90, s - s0) * smooth(0, 90, q.s1 - s);
+  const edge = s => smooth(0, 90, s - s0) * smooth(0, 90, q.s1 - s),
+    // на стыках дорога продолжает изгиб и уклон шоссе, иначе она бы там ломалась. Съезд к своему концу уже ровный
+    base = s => (after === 'ramp' ? 0 : 1 - smooth(0, 90, s - s0)) + 1 - smooth(0, 90, q.s1 - s),
+    joined = () => {
+      const { k, g } = q;
+      q.k = s => k(s) + bend(s, seed) * base(s);
+      q.g = s => g(s) + hill(s, seed) * base(s);
+      return q;
+    };
   if (type === 'grove' || type === 'alley') {
     // лесная дорога петляет: радиусы от 110 м, холмы до 5 %. Аллея почти прямая
     const m = type === 'alley' ? 0.0016 : 0.0078;
@@ -130,8 +141,9 @@ function build(type, mood, s0, seed, i, list, from) {
     };
     q.g = s => edge(s) * (0.036 * noise1(s / 120, own + 8) + 0.014 * noise1(s / 47, own + 9));
   } else if (type === 'field') {
-    q.k = s => edge(s) * (0.0085 * noise1(s / 74, own) + 0.004 * noise1(s / 31, own + 1));
-    q.g = s => edge(s) * (0.052 * noise1(s / 66, own + 2) + 0.02 * noise1(s / 27, own + 3));
+    // поле ровное: дорога по нему вьётся, но не поднимается, поэтому рядом с ней можно построить другую на той же земле
+    q.k = s => edge(s) * (0.0062 * noise1(s / 92, own) + 0.0024 * noise1(s / 41, own + 1));
+    q.g = () => 0;
   } else if (type === 'bridge') {
     q.k = () => 0;
     q.g = s => 0.03 * edge(s) * Math.cos(((s - s0) / len) * Math.PI);
@@ -143,23 +155,35 @@ function build(type, mood, s0, seed, i, list, from) {
     q.cross = [];
     for (let c = Math.ceil((s0 + 112) / 16) * 16 + 8; c < q.s1 - 90; c += BLOCK) q.cross.push(c);
   }
-  return q;
+  return joined();
 }
 
 /** Выдаёт участки по порядку. Между особенными всегда есть кусок шоссе, чтобы разогнаться. Перед каждым вторым
- *  особенным — развилка; way — куда на них свернули: '0' — прямо, '1' — направо. Что не выбрали, будет следующим */
-export function* route(seed, only = null, way = '') {
+ *  особенным — развилка; way — куда на них свернули: '0' — прямо, '1' — направо. Что не выбрали, будет следующим.
+ *  from — дорога, которую строят посреди поля перед тем, кто едет по нему без дороги, см. game/field.js */
+export function* route(seed, only = null, way = '', from = null) {
   let s = -1024,
     i = 0,
     mixes = 0,
     bag = [],
     prev = 'city',
-    last = '';
+    last = '',
+    was = '';
   const put = (type, mood, len, list, from) => {
-    const q = build(type, mood, s, seed, i++, list, from);
+    const q = build(type, mood, s, seed, i++, list, from, was);
     if (len) q.s1 = s + len;
     s = q.s1;
+    was = type;
     return q;
+  };
+  /** Два куска обычного шоссе */
+  const plains = function* (n) {
+    for (let j = 0; j < 2; j++) {
+      const rest = PLAIN.filter(m => m !== prev),
+        m = rest[(hash(seed, 7200 + n * 7 + j, s) * rest.length) | 0];
+      prev = m;
+      yield put('hw', m, 700 + Math.round(hash(seed, 7300 + j, n) * 900));
+    }
   };
   /** Достать из мешка первый особенный участок, которого нет среди but. Не нашлось — в мешок кладём ещё по одному */
   const draw = (...but) => {
@@ -175,13 +199,25 @@ export function* route(seed, only = null, way = '') {
     }
     return bag.splice(find(), 1)[0];
   };
-  if (only?.list) {
+  if (from) {
+    // там, где на неё выезжают, дорога прямая и ровная, а дальше вьётся, как все
+    s = from.base * 512 - 8;
+    i = 1;
+    const q = put(from.type, from.mood, from.until + 340 + Math.round(hash(seed, 2) * 520) - s),
+      { k, g } = q;
+    q.k = t => k(t) * smooth(from.at + 40, from.at + 260, t);
+    q.g = t => g(t) * smooth(from.until + 20, from.until + 240, t);
+    yield q;
+    last = from.type;
+    prev = from.mood;
+    if (from.type !== 'hw') yield* plains(99);
+  } else if (only?.list) {
     const q = put(only.shape || 'knot', only.mood || 'line', 0, only.list);
     q.fig.lift = only.lift || 0;
     yield q;
     only = 'hw';
   }
-  {
+  if (!from) {
     const q = put('hw', only === 'over' ? 'half' : 'city', 1024 + 1150 + Math.round(hash(seed, 1) * 350));
     if (only === 'over') q.k = q.g = () => 0;
     yield q;
@@ -195,7 +231,7 @@ export function* route(seed, only = null, way = '') {
     }
     only = 'hw';
   }
-  for (let n = 0, f = 0; ; n++) {
+  for (let n = from ? 1 : 0, f = from ? from.f : 0; ; n++) {
     if (only !== 'hw') {
       if (only) last = only;
       else if (n % 2 === 0) {
@@ -213,11 +249,6 @@ export function* route(seed, only = null, way = '') {
       } else last = draw(last);
       yield put(last, last);
     }
-    for (let j = 0; j < 2; j++) {
-      const rest = PLAIN.filter(m => m !== prev),
-        m = rest[(hash(seed, 7200 + n * 7 + j, s) * rest.length) | 0];
-      prev = m;
-      yield put('hw', m, 700 + Math.round(hash(seed, 7300 + j, n) * 900));
-    }
+    yield* plains(n);
   }
 }

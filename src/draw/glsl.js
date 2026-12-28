@@ -4,7 +4,7 @@ import { AIR } from '../road/plan.js';
 import { BEAM } from './beam.js';
 import { STREET } from './street.js';
 
-const ROAD = /* glsl */ `
+export const ROAD = /* glsl */ `
 uniform sampler2D tRoad;
 uniform vec4 uRd; // сдвиг строки, сдвиг земли, путь по модулю 16 м, курс по компасу
 uniform float uMirror;

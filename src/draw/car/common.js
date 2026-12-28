@@ -32,6 +32,33 @@ vec3 envC(vec3 p,vec3 r,float rough,vec4 A,vec4 B){
   vec3 c=textureLod(tCube,w,log2(1.+rough*rough*200.)).rgb;
   return k>.996?c:mix(env(p,r,rough,A,B),c,k);
 }
+#ifdef BACK
+// Свой капот отражает саму улицу, а не формулу. Берём её с картинки «снизу», той же, что лежит в мокрой дороге: луч от
+// лака за три шага находит место, куда он попал. foot — на сколько луч расходится от точки к точке экрана
+uniform sampler2D tBack;
+uniform highp sampler2D tBackD;
+uniform mat4 uBackP;
+uniform vec3 uBackN; // ближняя и дальняя границы; есть ли картинка
+uniform vec2 uDeep; // на сколько метров фары заехали в рожь
+vec4 behold(vec3 r,float foot){
+  if(uBackN.z<.5||uCheap>.5)return vec4(0.);
+  vec3 w=mat3(uFr)*r;
+  float t=14.,f=max(uBackP[0][3]*w.x-uBackP[1][3]*w.y+uBackP[2][3]*w.z,.2);
+  vec4 c;
+  for(int i=0;i<4;i++){
+    vec3 q=vW+w*t;
+    c=uBackP*vec4(q.x,2.*rd(-q.z,0).y-q.y,q.z,1.);
+    if(i==3||c.w<.3)break;
+    float d=textureLod(tBackD,vec2(c.x,-c.y)/c.w*.5+.5,0.).r;
+    t=clamp(t+(uBackN.x*uBackN.y/(uBackN.y-d*(uBackN.y-uBackN.x))-c.w)/f,1.,400.);
+  }
+  if(c.w<.3)return vec4(0.);
+  vec2 u=vec2(c.x,-c.y)/c.w*.5+.5,e=smoothstep(vec2(0.),vec2(.05),u)*smoothstep(vec2(1.),vec2(.95),u);
+  float thick=smoothstep(-.3,1.2,max(uDeep.x,uDeep.y)),lod=log2(foot*uBackP[1][1]*.5*float(textureSize(tBack,0).y)+1.);
+  // во ржи стебли стоят вплотную к капоту, и зеркало под дорогой их уже не знает: там отражение размывается
+  return vec4(min(textureLod(tBack,u,min(lod+3.*thick,5.)).rgb,vec3(90.)),e.x*e.y*smoothstep(-.12,.0,r.y)*(1.-.75*thick));
+}
+#endif
 struct Surf{
   vec3 alb;
   vec3 em;

@@ -51,6 +51,7 @@ const life = [
   'ghost',
   'reverse',
   'fork',
+  'field',
   'cop',
   'tap',
   'escape',

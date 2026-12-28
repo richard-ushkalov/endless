@@ -133,6 +133,16 @@ export class Police {
     this.heli.slide(dx);
     this.block.reset();
   }
+  /** Игрок ушёл полем на другую дорогу: экипажи остались на прежней */
+  away() {
+    for (const u of this.units) u.hide();
+    this.heli.reset();
+    this.block.reset();
+    if (!this.on) return;
+    if (!this.search) this.say('search');
+    this.search = true;
+    this.cool = Math.max(this.cool, 0.4);
+  }
   /** Во сколько раз дороже обгоны */
   get pay() {
     return this.on ? this.law.pay : 1;
@@ -324,10 +334,11 @@ export class Police {
     this.charge(G, dt);
     this.command(G, dt, hunters);
   }
-  /** Как далеко видно беглеца: на серпантине до поворота, в тумане до стены */
+  /** Как далеко видно беглеца: на серпантине до поворота, в тумане до стены, во ржи — только вблизи */
   sight(s) {
     const T = this.road,
       type = T.on(s).type;
+    if (this.G.car.lost > 0.5) return 24;
     return (
       (type === 'touge' ? 85 : type === 'field' ? 130 : type === 'avenue' ? 170 : 210) *
       (1 - 0.45 * sat(T.val('fog', s) * 110 - 0.4)) *

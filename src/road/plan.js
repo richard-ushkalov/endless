@@ -15,6 +15,7 @@ export const KIND = { ROAD: 0, OLD: 1, CITY: 2, DIRT: 3 };
  * op — какие из них встречные. Остальное — отступы наружу от краевой линии: al, ar — край асфальта,
  * wl, wr — обочина: здесь стоит отбойник, а где его нет — дальше не ставят машин и знаков. opp — рядом идёт встречное
  * полотно за бетонным отбойником. deep — сколько метров леса за обочиной открыто: стены там нет, машину держат деревья.
+ * В поле стен нет вовсе: съехал с дороги — едешь по ржи, куда хочешь, см. game/field.js.
  * Номера рядов общие для всей дороги: ряд 2 — тот, что остаётся всегда.
  */
 export const SHAPE = {
@@ -177,8 +178,8 @@ export const SHAPE = {
     op: 0,
     al: 0.7,
     ar: 0.7,
-    wl: 34,
-    wr: 34,
+    wl: 1.5,
+    wr: 1.5,
     tl: SIDE.OPEN,
     tr: SIDE.OPEN,
     kind: KIND.DIRT,
@@ -197,7 +198,7 @@ export const MOOD = {
   half: { lamp: 0.55, led: 0, fog: 1 / 340, town: 0.35, wood: 0.7 },
   avenue: { lamp: 1, led: 0.25, fog: 1 / 520, town: 1, wood: 0 },
   touge: { lamp: 0, led: 0, fog: 1 / 260, town: 0.03, wood: 1 },
-  field: { lamp: 0, led: 0, fog: 1 / 480, town: 0.05, wood: 0 },
+  field: { lamp: 0, led: 0, fog: 1 / 480, town: 0, wood: 0 },
   // leaf — сколько опавших листьев, pine — хвоя вместо них, dry — дождя здесь не было
   grove: { lamp: 0, led: 0, fog: 1 / 620, town: 0, wood: 1, leaf: 0.16, pine: 1, dry: 1 },
   alley: { lamp: 0, led: 0, fog: 1 / 560, town: 0, wood: 1, leaf: 0.62, pine: 0, dry: 1 },

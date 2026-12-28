@@ -44,11 +44,22 @@ export class Gaze {
       yaw = Math.atan2(-m[8], m[10]),
       pitch = Math.asin(clamp(-m[9], -1, 1)),
       roll = -Math.asin(clamp(m[1], -1, 1)),
-      go = sat((v - 3) / 9) * (1 - smooth(0.7, 1.25, Math.abs(wrap(yaw)))) * (G.face > 0 ? 1 : 0);
+      // в поле дороги не видно, и смотреть остаётся перед собой
+      go =
+        sat((v - 3) / 9) *
+        (1 - smooth(0.7, 1.25, Math.abs(wrap(yaw)))) *
+        (G.face > 0 ? 1 : 0) *
+        (1 - T.astray(c.x, c.s));
     if (!this.on || G.cut) {
       this.reset();
       Object.assign(this, { on: true, yaw, pitch: pitch * 0.15, roll: roll * 0.3, y: eye.y, grip: c.wreck ? 0 : 1 });
     }
+    // дорога сменилась посреди поля: оси другие, а голова не повернулась
+    if (this.of && this.of !== T.sections && Math.abs(wrap(yaw - this.was)) > 0.02) {
+      this.yaw += yaw - this.was;
+      this.y += eye.y - this.high;
+    }
+    Object.assign(this, { of: T.sections, was: yaw, high: eye.y });
     const dt = Math.min(ds, 0.1);
     this.key = damp(this.key, c.wreck ? 0 : G.inp.steer, 5, dt);
     const bend = T.bearing(c.s, clamp(v * AHEAD, 9, 75)) * INTO,
@@ -87,7 +98,8 @@ export function tremor(G, mesh) {
     v = sat(Math.abs(c.vS) / 60),
     run = c.rpm > 300 && !c.wreck ? 1 : 0,
     a =
-      (0.00022 * run + 0.0009 * v * v + 0.0042 * G.rum + 0.012 * Math.min(G.shake, 0.6)) * (0.4 + 0.6 * (G.sway ?? 1));
+      (0.00022 * run + 0.0009 * v * v + 0.0042 * G.rum + 0.0024 * G.line + 0.012 * Math.min(G.shake, 0.6)) *
+      (0.4 + 0.6 * (G.sway ?? 1));
   if (a < 1e-5) return;
   const n = (f, i) => noise1(G.t * f, 930 + i);
   R.makeRotationFromEuler(e.set(a * n(11.3, 1), a * 0.5 * n(8.1, 2), a * 1.3 * n(9.7, 3)));

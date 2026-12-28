@@ -99,6 +99,8 @@ const own = (tDecal, mir) => ({
   tDecal,
   tMirL: mir?.l ?? null,
   tMirR: mir?.r ?? null,
+  // улица «снизу» для своего капота, см. behold() в common.js
+  ...(mir && { tBack: null, tBackD: null, uBackP: new THREE.Matrix4(), uBackN: V3() }),
 });
 
 export function makeCarMaterials(shared, tDecal, mir) {
@@ -107,7 +109,7 @@ export function makeCarMaterials(shared, tDecal, mir) {
   const base = { glslVersion: THREE.GLSL3, uniforms: { ...shared, ...u }, vertexShader: VS },
     two = { side: THREE.DoubleSide };
   return {
-    solid: new THREE.ShaderMaterial({ ...base, ...two, fragmentShader: FS_SOLID }),
+    solid: new THREE.ShaderMaterial({ ...base, ...two, fragmentShader: FS_SOLID, defines: mir ? { BACK: 1 } : {} }),
     glass: new THREE.ShaderMaterial({ ...base, ...KEEP_ALPHA, side: THREE.FrontSide, fragmentShader: FS_GLASS }),
     // моторный отсек, проёмы и изнанка дверей: рисуем, когда их видно
     inside: new THREE.ShaderMaterial({ ...base, ...two, fragmentShader: FS_SOLID, visible: false }),

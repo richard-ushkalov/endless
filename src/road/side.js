@@ -3,7 +3,7 @@
 // Когда её строить и когда меняться местами, решает game/forks.js.
 import * as THREE from 'three';
 import { FORK } from './fork.js';
-import { hop } from './join.js';
+import { hop } from './hop.js';
 import { Track } from './track.js';
 import { World } from './world.js';
 import { Flood, PAGE } from '../sim/flood.js';

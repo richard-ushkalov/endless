@@ -97,6 +97,18 @@ export class Splash {
   slide(dx) {
     for (let i = 0; i < this.n; i++) this.p[i * N] += dx;
   }
+  /** Дорога другая: место и скорость капель записаны теперь в её осях */
+  turn(M) {
+    for (let i = 0; i < this.n * N; i += N) {
+      const p = this.p,
+        vx = p[i + 3],
+        vs = p[i + 5];
+      [p[i], p[i + 2]] = M.at(p[i], p[i + 2]);
+      p[i + 1] += M.up;
+      p[i + 3] = vx * M.cos + vs * M.sin;
+      p[i + 5] = vs * M.cos - vx * M.sin;
+    }
+  }
   put(x, y, s, vx, vy, vs, r, vol, t, film) {
     if (this.n >= MANY * Q.rain) return;
     const i = this.n++ * N,

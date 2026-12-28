@@ -241,6 +241,78 @@ module.exports = {
     const same = Math.abs(g.body.crush.worst - d0) < 0.01 && g.fit.open === open && g.fit.hide === (hide | ARMS);
     return [same && d0 > 0.1, text];
   },
+  field: () => {
+    // съехал с просёлка в рожь: стены нет, а за рожью нашлась другая дорога, и мир при этом не дёрнулся
+    const G = __G,
+      T = __kit.track,
+      c = G.car,
+      out = [];
+    let ok = true;
+    const go = (psi, v, half, back) => {
+      G.reset(777);
+      G.begin();
+      G.police.at = 1e9;
+      const side = Math.sign(psi),
+        log = [];
+      c.start(side, 6500, v);
+      c.reset(side, 6500, psi, v);
+      let gap = 0,
+        rise = 0,
+        spin = 0,
+        slow = 99,
+        kind = '';
+      for (let i = 0; i < 60 * 12 && G.state === 'run'; i++) {
+        const F = T.from,
+          home = F && c.x > T.val('BL', c.s) && c.x < T.val('BR', c.s),
+          a = T.spot(c.x, c.s, {}),
+          [y, h, n] = [c.p.y, T.val('H', c.s) + c.psi, G.turned];
+        if (home) kind = T.on(c.s).type;
+        // на новой дороге — вдоль неё; back — ещё в поле разворачиваемся обратно
+        const steer = home
+            ? Math.max(-1, Math.min(1, ((T.laneX(2, c.s) - c.x) * 0.12 - c.psi) * 2.2))
+            : back && F
+              ? 1
+              : 0,
+          inp = { steer, thr: home ? 0.2 : 0.6, brk: 0, hb: 0 };
+        if (half) {
+          G.update(1 / 120, inp);
+          G.update(1 / 120, inp);
+        } else G.update(1 / 60, inp);
+        slow = Math.min(slow, Math.hypot(c.v.x, c.v.z));
+        if (G.turned === n) continue;
+        const b = T.spot(c.x, c.s, {});
+        gap = Math.max(gap, Math.abs(Math.hypot(b.x - a.x, b.z - a.z) - Math.hypot(c.v.x, c.v.z) / 60));
+        rise = Math.max(rise, Math.abs(c.p.y - y));
+        spin = Math.max(
+          spin,
+          Math.abs(Math.atan2(Math.sin(T.val('H', c.s) + c.psi - h), Math.cos(T.val('H', c.s) + c.psi - h))),
+        );
+        log.push(T.on(c.s).type);
+      }
+      return { gap, rise, spin, slow, kind, log, end: [G.state, T.way, c.x, c.s, G.past, G.score].join() };
+    };
+    for (const [psi, v, back] of [
+      [0.35, 18],
+      [-0.5, 26],
+      [0.8, 16, true],
+    ]) {
+      const a = go(psi, v, false, back),
+        b = go(psi, v, true, back),
+        good =
+          a.end === b.end &&
+          a.log.length &&
+          a.gap < 0.12 &&
+          a.rise < 0.12 &&
+          a.spin < 0.06 &&
+          (back || a.slow > 6) &&
+          (back || (a.kind && a.kind !== 'field'));
+      ok &&= good;
+      out.push(
+        `${psi > 0 ? 'направо' : 'налево'}${back ? ' и кругом' : ''}: ${a.log.join(' → ') || 'дорога не нашлась'}${a.kind ? `, выехал на ${a.kind}` : ''}, сдвиг ${(a.gap * 1000).toFixed(0)} мм, высота ${(a.rise * 1000).toFixed(0)} мм, поворот ${((a.spin * 180) / Math.PI).toFixed(1)}°, не медленнее ${(a.slow * 3.6).toFixed(0)} км/ч, повтор ${a.end === b.end ? 'совпал' : 'разошёлся'}`,
+      );
+    }
+    return [ok, out.join('; ')];
+  },
   fork: () => {
     // обе дороги развилки: переезд на съезд не должен ничего сдвинуть, назад — тоже, а повтор обязан совпасть
     const G = __G,

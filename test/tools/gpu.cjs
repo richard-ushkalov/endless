@@ -1,11 +1,12 @@
 // Честная скорость видеокарты: пачка кадров подряд, ждём только последний — частоты не падают, как при ожидании
 // каждого. Включённое и выключенное меряем вперемежку и берём быструю треть пачек: чужие программы на том же
 // компьютере только замедляют, и медиана от них плывёт. node test/tools/gpu.cjs [масштаб] [что,выключать]
-// AT=9900 — на каком метре трассы мерить, CAM=1 — какой камерой, HEAT=5 — с погоней такого уровня,
+// SEED=777 — номер трассы, AT=9900 — на каком её метре мерить, CAM=1 — какой камерой, HEAT=5 — с погоней такого уровня,
 // LEVEL=low — на каком уровне качества, W и H — размер кадра, LOT=2 — на стоянке через столько секунд после начала,
 // N=6 — сколько пар пачек на каждую строку: меньше — быстрее, но грубее
 const run = require('../run.cjs'),
   K = +(process.argv[2] || 1),
+  SEED = +(process.env.SEED || 34034),
   AT = +(process.env.AT || 600),
   CAM = +(process.env.CAM || 0),
   HEAT = +(process.env.HEAT || 0),
@@ -17,13 +18,13 @@ const run = require('../run.cjs'),
   LIST = process.argv[3]
     ? process.argv[3].split(',').filter(Boolean)
     : (
-        'street,refl,cabin,trim,arms,glass,water,mirror,side,halo,vel,gather,inner,smear,streak,bloom,meter,opt,fsr,' +
+        'street,refl,cabin,trim,arms,glass,water,mirror,side,halo,vel,gather,inner,smear,gloss,bloom,meter,opt,fsr,' +
         'shade,flow,wood,leaves,drops'
       ) // тени фар, вода на дороге, лес, листья, дождь с каплями и брызгами
         .split(',');
 run(async p => {
   const r = await p.evaluate(
-    async ([K, LIST, AT, CAM, HEAT, LEVEL, W, H, LOT, N]) => {
+    async ([K, LIST, AT, CAM, HEAT, LEVEL, W, H, LOT, N, SEED]) => {
       window.__manual = true;
       if (LEVEL) {
         __set.set('gfx.quality', LEVEL);
@@ -40,11 +41,11 @@ run(async p => {
       const c = G.car;
       G.cam = CAM;
       if (LOT) {
-        G.reset(34034, true);
+        G.reset(SEED, true);
         G.state = 'menu';
         G.start.go(G);
       } else {
-        G.reset(34034);
+        G.reset(SEED);
         G.begin();
         c.start(kit.track.laneX(2, AT), AT, 36 * kit.track.at(AT, 'PACE'));
         G.tr.fill(c, true);
@@ -75,7 +76,9 @@ run(async p => {
         [P.smear, 'smear'],
         [P.down, 'bloom'],
         [P.up, 'bloom'],
-        [P.strk, 'streak'],
+        [P.gloss?.far, 'gloss'],
+        [P.gloss?.thin, 'gloss'],
+        [P.gloss?.sum, 'gloss'],
         [P.meter, 'meter'],
         [P.expo, 'meter'],
         [P.opt, 'opt'],
@@ -156,7 +159,7 @@ run(async p => {
       if (!LIST.length) for (let i = 0; i < 40; i++) all.push(time([]));
       return `весь кадр ${low(all).toFixed(1)} мс, масштаб ${K}\n` + out.join('\n');
     },
-    [K, LIST, AT, CAM, HEAT, LEVEL, W, H, LOT, N],
+    [K, LIST, AT, CAM, HEAT, LEVEL, W, H, LOT, N, SEED],
   );
   console.log(r);
 });

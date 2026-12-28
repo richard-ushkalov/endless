@@ -80,7 +80,6 @@ export class Forks {
     k.contact.slide(dx);
     for (const p of k.fx.p) p.x += dx;
     G.tracks.slide(dx);
-    G.trample.reset(G);
     if (G.xc) G.xc.x += dx;
     G.camS = -1;
     k.tarmac.slide(dx);

@@ -3,7 +3,7 @@
 import { hash } from '../rng.js';
 import { KIND } from './plan.js';
 import { FORK, GORE } from './fork.js';
-import { INK } from '../draw/brush.js';
+import { INK } from './ink.js';
 
 const WHITE = [0.46, 0.45, 0.41],
   AGED = [0.27, 0.262, 0.235],

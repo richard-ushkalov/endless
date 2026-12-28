@@ -2,7 +2,8 @@
 // два сантиметра, дальний — на оба полотна шоссе. В каждом три картинки: рельеф (уклоны, тень от бугра, высота),
 // изъяны (трещины, битум, тон, глубина лужи) и краска. Шейдер дороги читает их одной функцией top().
 import * as THREE from 'three';
-import { Brush, INK, PASS, Strokes } from '../draw/brush.js';
+import { Brush, PASS } from '../draw/brush.js';
+import { INK, Strokes } from './ink.js';
 import { HEAD, QUAD } from '../draw/post/pass.js';
 import { PAGE, ROWS as POND, STEP } from '../sim/flood.js';
 import { WAVES } from '../sim/surface.js';
@@ -12,6 +13,7 @@ import { FORK } from './fork.js';
 const ROWS = 2048,
   COLS = 1024,
   PART = 128, // строк печатается за раз
+  SLOW = 40, // столько кадров новая дорога печатается не спеша
   WATER = 0.032, // такая глубина — единица в карте
   LOW = -0.044, // высоты в карте: от этой
   HIGH = 0.02; // до этой
@@ -244,7 +246,7 @@ export class Canvas {
       uSlip: { value: new Int32Array(4) },
     };
     this.slip = sheets.map(() => new Int8Array(ROWS / PART)); // на сколько съездов кусок левее или правее оси
-    this.done = 0;
+    this.done = this.slow = 0;
   }
   reset() {
     for (const h of this.have) h.fill(1 << 30);
@@ -268,6 +270,13 @@ export class Canvas {
     );
     this.flow?.slide();
   }
+  /** Дорога другая, но до неё ещё ехать: печатаем её по куску за кадр */
+  renew() {
+    this.of = this.wear.road.sections;
+    this.reset();
+    this.slow = SLOW;
+    this.flow?.slide();
+  }
   /** Допечатать куски вокруг метра s. face — куда смотрит машина; all — всё сразу, пока экран тёмный */
   update(s, face = 1, all = false) {
     const of = this.wear.road?.sections ?? this.wear;
@@ -276,7 +285,9 @@ export class Canvas {
       this.reset();
       all = true;
     }
-    let left = all ? 1e9 : 3;
+    // в самом кадре обмена печатать некогда
+    let left = all ? 1e9 : this.slow > 0 ? +(this.slow < SLOW) : 3;
+    this.slow--;
     {
       // страница, которая понадобится следующей: готовим понемногу
       const q = this.sheets[1],

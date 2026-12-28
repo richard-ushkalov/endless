@@ -6,7 +6,8 @@ import { HEAD, rt } from './post/pass.js';
 import { LIGHTS, haloPass } from './post/halo.js';
 import { Motion, TILE } from './post/motion.js';
 import { Inner } from './post/inner.js';
-import { downPass, streakPass, upPass } from './post/bloom.js';
+import { downPass, upPass } from './post/bloom.js';
+import { LEVELS, farPass, glossPass, thinPass } from './post/gloss.js';
 import { opticsPass } from './post/optics.js';
 import { smearPass } from './post/smear.js';
 import { GRID, expoPass, meterPass } from './post/expo.js';
@@ -69,7 +70,7 @@ export class Pipeline {
     this.shutter = 1 / 60; // сколько секунд открыт затвор: ночью дешёвая камера держит его, пока идёт кадр
     this.down = downPass();
     this.up = upPass();
-    this.strk = streakPass();
+    this.gloss = { far: farPass(), thin: thinPass(), sum: glossPass(kit.shared) };
     this.opt = opticsPass();
     this.smear = smearPass();
     this.meter = meterPass();
@@ -122,8 +123,7 @@ export class Pipeline {
       'big',
       'out',
       'refl',
-      'rv0',
-      'rv1',
+      'rfl',
       'hal',
       'scn',
       'raw',
@@ -138,7 +138,9 @@ export class Pipeline {
     ])
       this[k]?.dispose();
     this.out?.depthTexture?.dispose();
+    this.refl?.depthTexture?.dispose();
     for (const b of this.blm || []) b.dispose();
+    for (const b of this.thin || []) b.dispose();
     for (const b of this.blu || []) b.dispose();
     this.w = W;
     this.h = Hh;
@@ -151,8 +153,10 @@ export class Pipeline {
     this.out = rt(W, Hh, { depthBuffer: true, samples: this.samples });
     this.out.depthTexture = new THREE.DepthTexture(W, Hh, THREE.UnsignedIntType);
     this.refl = rt(W * Q.refl, Hh * Q.refl, { depthBuffer: true, mips: true });
-    this.rv0 = rt(W / 4, Hh / 8);
-    this.rv1 = rt(W / 4, Hh / 8);
+    this.refl.depthTexture = new THREE.DepthTexture(this.refl.width, this.refl.height, THREE.UnsignedIntType);
+    // та же картинка мельче, с расстояниями, и сам блеск, см. post/gloss.js
+    this.thin = Array.from({ length: LEVELS }, (_, i) => rt(W / 4, Hh / (4 << i)));
+    this.rfl = rt(W / 4, Hh / 4);
     this.hal = rt(W / 4, Hh / 4);
     this.raw = rt(W, Hh);
     this.scn = rt(W, Hh, { mips: true });
@@ -395,6 +399,40 @@ export class Pipeline {
     this.r.setClearAlpha(1);
     this.r.render(k.scene, cam);
   }
+  /** Улица «снизу», какой её видно в воде. По ней же отражает свой капот. Сухой дороге она не нужна */
+  below(f, hu) {
+    const back = hu.uBackN.value,
+      wet = this.wet > 0.03 || f.cut,
+      see = !f.outside && (wet || Q.hood);
+    hu.tBack.value = this.ex[0].texture;
+    hu.tBackD.value = null;
+    back.set(f.near, this.rcam.far, see ? 1 : 0);
+    if (!wet && !see) return;
+    this.view(this.rcam, this.refl, -1, false);
+    if (see) {
+      hu.tBack.value = this.refl.texture;
+      hu.tBackD.value = this.refl.depthTexture;
+      hu.uBackP.value.multiplyMatrices(this.rcam.projectionMatrix, this.rcam.matrixWorldInverse);
+    }
+    if (!wet) return;
+    const { far, thin, sum } = this.gloss,
+      u = sum.u;
+    far.u.t.value = this.refl.texture;
+    far.u.tD.value = this.refl.depthTexture;
+    far.u.uN.value.set(f.near, this.rcam.far);
+    this.pass(far, this.thin[0]);
+    this.thin.forEach((q, i) => {
+      if (i) {
+        thin.u.t.value = this.thin[i - 1].texture;
+        this.pass(thin, q);
+      }
+      u['t' + i].value = q.texture;
+    });
+    u.uInvP.value.copy(this.rcam.projectionMatrixInverse);
+    u.uCamR.value.setFromMatrix4(this.rcam.matrixWorld);
+    u.uCam.value.setFromMatrixPosition(this.rcam.matrixWorld);
+    this.pass(sum, this.rfl);
+  }
   /** Снимок улицы вокруг машины: по нему отражают кузова и стёкла. Нужен только на проспекте: на шоссе ряд фонарей
    *  точнее и дешевле даёт формула. Грань за кадр; из салона — через кадр, там своё время берут зеркала */
   around(f) {
@@ -431,7 +469,7 @@ export class Pipeline {
     c.quaternion.setFromRotationMatrix(this._m);
     this.view(c, left ? this.mL : this.mR, 1, true);
   }
-  // f: { eye:Vector3, quat, fov, near, car:Matrix4 (кузов), cabin:bool, vel:Vector3, omega:Vector3, tau, dt, time, hero:CarView, hideMain, hideMir }
+  // f: { eye:Vector3, quat, fov, near, car:Matrix4 (кузов), cabin:bool, outside:bool (смотрим на свою машину со стороны), vel:Vector3, omega:Vector3, tau, dt, time, hero:CarView, hideMain, hideMir }
   render(f) {
     const r = this.r,
       k = this.kit,
@@ -484,23 +522,12 @@ export class Pipeline {
     hu.tMirR.value = this.mR.texture;
     W.road.tRefl.value = this.ex[0].texture;
     hu.uHide.value = f.hideMain;
-    f.cabin ? this.rcam.layers.disable(3) : this.rcam.layers.enable(3);
+    // с капота и из салона отражение своей машины в дороге не видно, а капоту оно загородило бы улицу
+    f.outside ? this.rcam.layers.enable(3) : this.rcam.layers.disable(3);
     f.cabin ? this.cam.layers.enable(4) : this.cam.layers.disable(4);
-    // сухая дорога ничего не отражает: весь второй вид на мир можно не рисовать
-    if (this.wet > 0.03 || f.cut) {
-      this.view(this.rcam, this.refl, -1, false);
-      const u = this.strk.u;
-      u.t.value = this.refl.texture;
-      u.uLod.value = 1;
-      u.px.value.set(0, 0.0085);
-      this.pass(this.strk, this.rv0);
-      u.t.value = this.rv0.texture;
-      u.uLod.value = 0;
-      u.px.value.set(0, 0.017);
-      this.pass(this.strk, this.rv1);
-    }
+    this.below(f, hu);
     W.road.tRefl.value = this.refl.texture;
-    W.road.tReflV.value = this.rv1.texture;
+    W.road.tReflV.value = this.rfl.texture;
     this.view(this.cam, this.out, 1, false);
     const inv = this.cam.projectionMatrixInverse,
       R3 = this.halo.u.uCamR.value.setFromMatrix4(this.cam.matrixWorld);

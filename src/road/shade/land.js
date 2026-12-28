@@ -1,6 +1,7 @@
 // Шейдер земли по сторонам дороги: обочина и трава, скала над серпантином, поле, вода под мостом, улицы города.
 import { VERT, STAND, FRAG } from '../../draw/glsl.js';
 import { ANCHOR, CARPET } from './road.js';
+import { SIFT } from './crop.js';
 
 export const landVS =
   VERT +
@@ -8,11 +9,12 @@ export const landVS =
   ANCHOR +
   /* glsl */ `
 uniform sampler2D tRel;
+uniform vec2 uMe,uDeep;
 in vec4 aS;
 out vec3 vP,vN;
 out vec4 vA,vB,vL,vF;
 out float vD; // метры от края полотна
-out float vTop; // земля поднята до колосьев: вдали отдельные стебли уже не видны
+out vec3 vRye; // есть ли рожь на этой стороне; насколько земля поднята до колосьев: вдали за крайними стеблями стоит она; где фары, см. SIFT
 vec2 rel(int k,float d){
   float r=clamp((d+uRd.x+uRd.y)*.25,0.,319.99);
   int i=int(r);
@@ -31,23 +33,26 @@ void main(){
   if(vN.y<0.)vN=-vN;
   vec3 p=vec3(q,-d);
   vL=rd(d,9);
-  vTop=vL.y*smoothstep(3.,9.,abs(q.x-(side==1?K.y:K.x)))*smoothstep(13.,30.,length(p.xz-uBeam.xz));
-  p.y+=1.36*vTop;
-  vP=p;
+  vF=rd(d,11);
   vD=abs(q.x-(side==1?K.y:K.x));
+  vRye=side==1?vec3(vF.z,0.,uDeep.y):vec3(vL.y,0.,uDeep.x);
+  vRye.y=vRye.x*smoothstep(3.,6.5,vD)*smoothstep(9.,14.,distance(p.xz,uMe));
+  p.y+=1.72*vRye.y;
+  vP=p;
   vA=rd(d,3);
   vA.w=0.;
   vB=rd(d,4);
-  vF=rd(d,11);
   gl_Position=stand(p);
 }`;
 export const landFS =
   FRAG +
   CARPET +
+  SIFT +
   /* glsl */ `
 in vec3 vP,vN;
 in vec4 vA,vB,vL,vF;
-in float vD,vTop;
+in float vD;
+in vec3 vRye;
 uniform vec2 uJoin;
 void main(){
   if(uFork.y>.5){
@@ -92,11 +97,12 @@ void main(){
     rough=mix(.95,mix(.62,.30,drip),steep);
     wet=steep*uWet;
   }
-  if(vL.y>.01){
+  float vTop=vRye.y;
+  if(vRye.x>.01){
     // земля под рожью: борозды и стерня
     float row=.5+.5*sin(vP.x*8.2+.6*g2.g);
     vec3 so=mix(vec3(.040,.030,.018),vec3(.105,.080,.036),row*.5+.5*g1.r)*(.5+.6*g3.r);
-    alb=mix(alb,so,vL.y);
+    alb=mix(alb,so,vRye.x*smoothstep(0.,.8,vD));
     if(vTop>.01){
       // верх поля: колосья, тени между рядами и волны от порывов
       vec4 e1=texture(tNoise,q*vec2(.9,.55)),e2=texture(tNoise,q*vec2(.21,.13)),wv=texture(tNoise,(q+uAir.xy*vec2(-1.,1.)*uTime)*.011);
@@ -106,14 +112,14 @@ void main(){
       nn=normalize(mix(nn,normalize(normalize(vH)*.55+vec3((e1.r-.5)*.7,.75,(e1.b-.5)*.7)),vTop));
     }
   }
-  if(vF.z>.02&&steep<.99){
+  if(vB.w>.02&&steep<.99){
     // лесная подстилка: хвоя или листва, поверх — свежие листья, у самой дороги — земля под травой
     float near=1.-smoothstep(.9,2.4,vD+.8*(g1.r-.5));
     vec3 nl;
     vec4 F=forestFloor(q,vF.x,vF.y,g2.g,nl);
     vec3 sod=mix(vec3(.030,.028,.014),vec3(.050,.038,.022),g1.g)*(.6+.7*g3.r);
-    float k=vF.z*(1.-steep)*mix(1.,.45+.55*step(.62,g3.r*.6+F.a*.5),near);
-    alb=mix(mix(alb,sod,vF.z*near),F.rgb,k);
+    float k=vB.w*(1.-steep)*mix(1.,.45+.55*step(.62,g3.r*.6+F.a*.5),near);
+    alb=mix(mix(alb,sod,vB.w*near),F.rgb,k);
     nn=normalize(mix(nn,normalize(n+nl),k));
   }
   if(vL.x>.01){
@@ -144,8 +150,13 @@ void main(){
   lamps(vP,nn,v,max(rough,.2),vA.z,vB.x,L);
   if(uSpotN>0)spots(vW,frameAt(D),nn,v,max(rough,.2),L);
   vec3 bd=normalize(vH),hb=beamE(vW);
-  vec3 E=L.d+ambient(nn,vA,vB)*1.7+hb*max(dot(nn,bd)*.9+.1,0.)+shotE(vP,nn)+crossE(vP,nn)*vL.x;
-  if(uBmN>0)E+=farE(vW,nn,frameAt(D));
+  float shut=1.; // сколько неба и чужого света видит земля между стеблями
+  if(vRye.x>.01){
+    hb*=mix(1.,sift(length(vH),vD,vRye.z,vTop),vRye.x);
+    shut=mix(1.,mix(.10,1.,vTop),vRye.x*smoothstep(.2,1.6,vD));
+  }
+  vec3 E=(L.d+ambient(nn,vA,vB)*1.7)*shut+hb*max(dot(nn,bd)*.9+.1,0.)+shotE(vP,nn)+crossE(vP,nn)*vL.x;
+  if(uBmN>0)E+=farE(vW,nn,frameAt(D))*shut;
   vec3 c=alb*E/PI*mix(1.,.62,wet);
   if(wet>.01){
     vec3 r=reflect(-v,nn);

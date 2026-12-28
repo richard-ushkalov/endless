@@ -48,6 +48,11 @@ export function cues(G, snd, inp) {
       hear('bump', (0.2 + 0.8 * k) * (front ? 1 : 0.75), side * 0.4);
       inp.rumble(0.35 * k, 0.5 * k, 90);
     },
+    // колесо поднялось на слой краски или сошло с него
+    line: (k, side, front) => {
+      hear('seam', (front ? 0.42 : 0.34) * k, side * 0.35);
+      inp.rumble(0, 0.3 * k, 35);
+    },
     puncture: side => hear('puncture', 1, 0.5 * side),
     handbrake: up => hear('handbrake', up ? 1 : 0, 0.1),
     // удары

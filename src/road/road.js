@@ -7,6 +7,7 @@ import { LOT, lotNear, paved, rim } from './lot.js';
 import { YardWear } from './yard.js';
 import { litter, posts } from './city.js';
 import { CELL, plants, trunk } from './grove.js';
+import { CELL as COAT, dry, under } from './paint.js';
 import { decor } from './decor.js';
 import { rainAt, windAt } from './weather.js';
 
@@ -17,11 +18,11 @@ const WORK_P = 3800; // раз в столько метров попадаетс
 export const YARD = new YardWear();
 
 export class Road extends Path {
-  start(seed, only, way) {
-    super.start(seed, only, way);
+  start(seed, only, way, from) {
+    super.start(seed, only, way, from);
     this.memo = {}; // место под номером k спрашивают каждый такт, а считать его долго
     this.tunnels = [];
-    this.dug = { s: 1900 + hash(seed, 21) * 900, i: 0 };
+    this.dug = { s: (from ? from.until + 400 : 1900) + hash(seed, 21) * 900, i: 0 };
   }
   /** Построить заранее всё, что видно на отрезке, по кусочку за раз */
   *jobs(a, b) {
@@ -190,6 +191,15 @@ export class Road extends Path {
   swell(x, s) {
     return lotNear(s) && x > LOT.left && paved(x, s) ? YARD.height(x, s) : 0;
   }
+  /** Толщина краски под шиной, м; прорези шумовой полосы — со знаком минус */
+  paint(x, s) {
+    const k = Math.floor(s / COAT);
+    return under(
+      this.once('paint', k, () => dry(this, k)),
+      x,
+      s,
+    );
+  }
   /** Где справа нет фонарей шоссе: выезд со стартовой площадки или мост. { s0, s1 } рядом с метром s или null */
   unlit(s) {
     return s < 1200 ? { s0: LOT.dark[0], s1: LOT.dark[1] } : this.deck(s);
@@ -231,17 +241,23 @@ export class Road extends Path {
           const t = trunk(e);
           if (t) o.push(t);
         }
-      // там, где лесная дорога выходит на шоссе, отбойник начинается торцом
-      for (const q of new Set([this.on(a), this.on(a + 31)])) {
-        const was = this.sections[this.sections.indexOf(q) - 1];
-        if (!was || q.s0 < a || q.s0 >= a + 32 || !was.shape.deep === !q.shape.deep) continue;
-        o.push(
-          { x: this.sideR(q.s0) + THICK / 2, s: q.s0, r: 0.16, h: 0.82 },
-          { x: this.sideL(q.s0) - THICK, s: q.s0, r: 0.3, h: 0.9 },
-        );
-      }
+      // там, где лесная или полевая дорога выходит на шоссе, отбойник начинается торцом
+      for (let s = a; s < a + 32; s++)
+        for (const side of [-1, 1]) {
+          const w = this.wallLess(side, s);
+          if (w === this.wallLess(side, s - 1)) continue;
+          o.push(
+            side > 0
+              ? { x: this.sideR(s) + THICK / 2, s, r: 0.16, h: 0.82 }
+              : { x: this.sideL(s) - THICK, s, r: 0.3, h: 0.9 },
+          );
+        }
       return o;
     });
+  }
+  /** Отбойника с этой стороны нет: там лес или поле */
+  wallLess(side, s) {
+    return this.deep(side, s) > 0;
   }
   /** Всё, что можно сбить, в клетке номер k по 32 м: { kind, x, y, s, r, h, turn, k, gone } */
   things(k) {

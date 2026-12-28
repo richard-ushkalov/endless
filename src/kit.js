@@ -146,6 +146,7 @@ export async function makeKit(canvas, seed, level) {
     uShot: F(new THREE.Vector4(0, 6, 0, 0)),
     uShotC: F(new THREE.Vector4(1, 1, 1, 9)),
     tTramp: F(null),
+    uDeep: F(new THREE.Vector2(-60, -60)), // на сколько метров фары заехали в рожь: слева и справа
     uJoin: F(new THREE.Vector2(0, 0)), // перекрёсток: метров до него; 1 — мы на главной, 2 — на боковой
     uMe: F(new THREE.Vector2()), // где своя машина в осях этой дороги: поперёк и вдоль
     tCarpet: F(null), // листва и хвоя на земле: четыре слоя
@@ -228,6 +229,7 @@ export async function makeKit(canvas, seed, level) {
   kit.crowd = new Crowd(scene, shared, models, pic.people);
   kit.plain.push(on => kit.crowd.plain(on));
   for (const W of [kit.world, kit.side.W]) kit.plain.push(on => W.woods.plain(on));
+  kit.plain.push(on => kit.world.crop.plain(on));
   kit.shade = new Shade(kit);
   kit.pipe = new Pipeline(renderer, kit);
   kit.cockpit = new Cockpit(models, shared, kit.pipe.cabScene, scene, kit.panes);

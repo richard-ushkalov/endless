@@ -42,7 +42,7 @@ const filmFS = /* glsl */ `
 uniform sampler2D t,tB,tL1,tL2,tW,tOpt,tExp,tOsd,tNoise,tGrain;
 uniform vec2 uRes;
 uniform float uFrame,uCA,uBloom,uVeil,uSharp,uRcas,uOsd,uLens,uFade;
-uniform float uBlackLift,uBlockStrength,uGrain,uChroma,uToe;
+uniform float uGrain,uChroma,uToe;
 uniform vec3 uTint;
 ${LENS}
 ${LUMA}
@@ -87,11 +87,9 @@ void main(){
   vec3 m=curve(c*K);
   vec3 lo=curve(max(mix(l2,b,uBloom),0.)*K);
   float Y=luma(m),Yl=max(luma(lo),.004); // цвет беднее яркости: видео 4:2:0
-  vec3 ch=m-Y,cl=(lo-Yl)*min(1.,(Y+.012)/Yl);
+  vec3 ch=m-Y,cl=(lo-Yl)*min(1.,Y*1.3/Yl); // в чёрное цвет от соседней лампы не затекает: иначе вокруг неё бурый диск
   m=Y+mix(ch,cl,uChroma)*.94;
-  float mb=hash(floor(vQ*uRes/8.)+floor(uTime*7.5))-.5;
-  m+=mb*uBlockStrength*(1.-smoothstep(.05,.34,Y))*smoothstep(0.,.03,Y); // блоки сжатия в тенях, но не в чёрном
-  m+=vec3(.0055,.0075,.0085)*(1.-Y)*uBlackLift;
+  m-=.0014*exp(-Y*70.); // точка чёрного: всё, что темнее, камера не различает
   if(uDead>0.){
     float n=hash(vec2(floor(vQ.y*uRes.y*.25),floor(uTime*24.)));
     m=mix(m,vec3(n)*.35,uDead*.22*step(.8,n));
@@ -141,8 +139,6 @@ export function filmPass(noise) {
     uOsd: 1,
     uLens: 0.05,
     uFade: 1,
-    uBlackLift: 0.11, // сколько от прежнего подъёма теней осталось: с ним уровни сошлись с записью настоящей камеры
-    uBlockStrength: 0,
     uGrain: 0.021,
     uShake: new THREE.Vector4(),
     uTint: new THREE.Vector3(1, 1, 1),

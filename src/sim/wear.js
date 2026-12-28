@@ -13,6 +13,10 @@ export const FORM = { DIP: 0, PIT: 1, PATCH: 2 };
 export const ragged = (a, id) =>
   1 + 0.15 * Math.sin(3 * a + id * 17) + 0.1 * Math.sin(5 * a + id * 41) + 0.06 * Math.sin(9 * a + id * 73);
 
+/** Во сколько раз неровности больше, чем на шоссе */
+export const roughness = (T, s, kind = T.int('KIND', s)) =>
+  kind === KIND.DIRT ? 1.7 : kind === KIND.OLD ? 1.5 : T.tunnelAt(s) ? 0.45 : 1;
+
 export class Wear {
   /** @param road дорога: ряды, края, покрытие, туннели */
   constructor(road) {
@@ -31,6 +35,7 @@ export class Wear {
   }
   /** Глубина колеи на метре s */
   rut(s) {
+    if (this.road.int('KIND', s) === KIND.DIRT) return 0.036 * (0.8 + 0.45 * noise1(s / 21, this.road.seed ^ 77));
     const k = 430 * Math.round(s / 430),
       near = sat(Math.abs(s - k) / 6), // у шва новой и старой дороги колея сходит на нет
       a = this.age(s) * near;
@@ -41,7 +46,7 @@ export class Wear {
     const T = this.road,
       kind = T.int('KIND', s);
     if (kind === KIND.OLD) return -0.0055 * Math.abs(x - (T.val('EL', s) + T.val('ER', s)) / 2);
-    return -0.005 * x;
+    return kind === KIND.DIRT ? 0 : -0.005 * x;
   }
 
   /** Поперечник для полотна и воды: края, ряды, колея, уклон. mid — середина горба, null — наклон в одну сторону */
@@ -50,7 +55,8 @@ export class Wear {
       kind = T.int('KIND', s),
       el = T.val('EL', s),
       er = T.val('ER', s),
-      hump = kind === KIND.OLD;
+      hump = kind === KIND.OLD,
+      dirt = kind === KIND.DIRT;
     return {
       el,
       er,
@@ -59,11 +65,11 @@ export class Wear {
       al: T.val('AL', s),
       ar: T.val('AR', s),
       rut: this.rut(s),
-      rough: hump ? 1.5 : T.tunnelAt(s) ? 0.45 : 1,
-      tilt: hump ? -0.0055 : -0.005,
+      rough: roughness(T, s, kind),
+      tilt: hump ? -0.0055 : dirt ? 0 : -0.005,
       mid: hump ? (el + er) / 2 : null,
       xoff: T.xoff,
-      wet: kind !== KIND.DIRT && !T.tunnelAt(s),
+      wet: !T.tunnelAt(s),
     };
   }
   /** Всё, что есть в клетке k. Считается один раз */
@@ -85,9 +91,25 @@ export class Wear {
       sm = s0 + CELL / 2,
       kind = T.int('KIND', sm),
       out = { forms: [], cracks: [], nets: [] };
-    if (kind === KIND.DIRT || s0 < -400) return out;
-    const h = (a, b = 0) => hash(seed, 340 + a, k * 64 + b),
-      age = this.age(sm),
+    if (s0 < -400) return out;
+    const h = (a, b = 0) => hash(seed, 340 + a, k * 64 + b);
+    if (kind === KIND.DIRT) {
+      // колея грунтовки: колёса выбили в ней длинные ямы, в них и стоит вода
+      for (let i = 0; i < 5; i++)
+        if (h(1, i * 8) < 0.8)
+          out.forms.push({
+            form: FORM.DIP,
+            x: T.laneX(2, sm) + (h(1, i * 8 + 1) < 0.5 ? -0.8 : 0.8) + (h(1, i * 8 + 2) - 0.5) * 0.16,
+            s: s0 + CELL * h(1, i * 8 + 3),
+            rx: 0.26 + 0.16 * h(1, i * 8 + 4),
+            rs: 0.7 + 2.3 * h(1, i * 8 + 5) ** 1.5,
+            amp: -(0.012 + 0.03 * h(1, i * 8 + 6) ** 1.3),
+            rot: (h(1, i * 8 + 7) - 0.5) * 0.12,
+            id: h(2, i),
+          });
+      return out;
+    }
+    const age = this.age(sm),
       old = kind === KIND.OLD,
       el = T.val('EL', sm),
       er = T.val('ER', sm),

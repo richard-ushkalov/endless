@@ -165,11 +165,14 @@ export class Driver {
       // отпустил клавишу — водитель плавно ставит машину вдоль дороги
       // пологую дугу шоссе ведёт сам, крутой поворот — дело игрока: водитель только чуть подруливает
       const turn = kappa * c.sdot * lerp(1, 0.3, smooth(0.004, 0.014, Math.abs(kappa))),
-        rd = clamp(
-          turn - (c.psi + 0.25 * Math.atan2(c.vy, Math.max(v, 5))) / F.align,
-          turn - (0.42 * G) / Math.max(v, 8),
-          turn + (0.42 * G) / Math.max(v, 8),
-        );
+        // в поле дороги не видно, и выравниваться не по чему: водитель просто держит руль прямо
+        rd =
+          (1 - (c.lost || 0)) *
+          clamp(
+            turn - (c.psi + 0.25 * Math.atan2(c.vy, Math.max(v, 5))) / F.align,
+            turn - (0.42 * G) / Math.max(v, 8),
+            turn + (0.42 * G) / Math.max(v, 8),
+          );
       const need = (v * rd + (rd - c.r) * lerp(2.2, 5.5, sat(sp / 50))) / (mu * G),
         own = inverse(clamp(need, -0.9, 0.9)) * c.c.peakY;
       const grip = F.slip * lerp(1, 0.84, sat((sp - 30) / 35)),

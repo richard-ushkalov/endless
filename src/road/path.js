@@ -1,7 +1,7 @@
 // Ось дороги и её поперечник: страницы по 512 м, в каждой на каждый метр — место в пространстве, кривизна, уклон,
 // ряды, стены, свет. Страницы считаются по порядку от начала, поэтому один номер трассы даёт одну дорогу.
 import { lerp, noise1, sat, smooth } from '../rng.js';
-import { BLOCK, SIDE } from './plan.js';
+import { BLOCK, MOOD, SIDE } from './plan.js';
 import { FORK, between, tight, widen } from './fork.js';
 import { LOT, beyond, isle, lotNear, rim } from './lot.js';
 import { route } from './route.js';
@@ -14,7 +14,8 @@ const F32 = [
   ...['K', 'G', 'VK', 'NX', 'NZ', 'UX', 'UY', 'UZ'], // кривизна, уклон, кривизна профиля, вправо и вверх
   ...['L0', 'LW', 'EL', 'ER', 'AL', 'AR', 'WL', 'WR', 'OX', 'GRIP', 'PACE'], // ряды, краевые линии, асфальт, стены, встречная
   ...['BL', 'BR', 'KERB'], // край полотна, за которым начинается земля; высота тротуара
-  ...['lamp', 'led', 'fog', 'town', 'wood', 'CITY', 'RYE', 'WATER', 'HILLS'], // настроение и земля вокруг
+  ...['lamp', 'led', 'fog', 'town', 'wood', 'CITY', 'WATER', 'HILLS'], // настроение и земля вокруг
+  ...['RYEL', 'RYER'], // рожь слева и справа: 0 — её нет, 1 — подступает к самой дороге
   'LEAF', // сколько на земле листьев, 0…1
   'PINE', // земля в хвое: 1 — сосновая роща, 0 — лиственный ковёр
   'WET', // мокрая ли дорога: 0 — дождя здесь не было
@@ -30,10 +31,20 @@ const NB = BANDS.length;
 /** Отбойник: до его середины и до другой стороны; сколько леса за ним, м */
 const THIN = 0.25,
   WILD = 34,
+  OPEN = 390, // м поля по каждую сторону: дальше земля не нарисована, но туда и не доехать — раньше найдётся другая дорога
+  OUT = 70, // кто заехал по полю так далеко вбок, того стены чужого участка уже не касаются
   AROUND = { hw: true, bridge: true, fork: true, ramp: true }; // где за отбойником лес, а не стена
 /** Ряд закрывается за Z метров, следующий — через GAP */
 const Z = 80,
   GAP = 105;
+
+/**
+ * Поле: пологие волны, одни и те же для любой дороги, потому что считаются от места в мире. Свернул на другую — земля под
+ * колёсами осталась прежней
+ */
+const rise = (x, z, seed) =>
+  0.2 * noise1(x / 47 + noise1(z / 83, seed + 5), seed + 11) +
+  0.13 * noise1(z / 39 + noise1(x / 71, seed + 6), seed + 12);
 
 function joint(a, b) {
   const A = a.shape,
@@ -73,17 +84,21 @@ export class Path {
   constructor(seed, only) {
     this.start(seed, only);
   }
-  start(seed, only = this.only, way = '') {
+  /** from — дорогу строят на ходу посреди поля: { base — первая страница, pose — курс и место её начала, at — метр, где на
+   *  неё выезжают, side — с какой стороны рожь, until — докуда она тянется, type, mood, key — из какого числа её рисунок } */
+  start(seed, only = this.only, way = '', from = null) {
     this.seed = seed;
+    this.from = from;
+    this.base = from ? from.base : FIRST; // первая страница
     this.only = only; // 'hw' — одно шоссе, для проверок
     this.way = way; // куда свернули на развилках
     this.cut = null; // последняя развилка, на которой ушли направо: позади неё ось и номера рядов чужие
     this.xoff = FORK.off * [...way].filter(c => c === '1').length; // узор асфальта у обеих ветвей общий
-    this.route = route(seed, only, way);
+    this.route = route(from ? from.key : seed, only, way, from);
     this.sections = [this.route.next().value];
     this.joints = [null];
     this.pages = new Map();
-    this.last = FIRST - 1;
+    this.last = this.base - 1;
   }
 
   // ---------- участки
@@ -119,15 +134,16 @@ export class Path {
   }
   /** Стать второй ветвью развилки q дороги main: до «носа» та же дорога, но от своей оси, дальше — съезд */
   branch(main, q) {
-    this.start(main.seed, main.only, main.way.slice(0, q.f).padEnd(q.f, '0') + '1');
+    this.start(main.seed, main.only, main.way.slice(0, q.f).padEnd(q.f, '0') + '1', main.from);
     this.cut = { s: q.nose, turn: q.turn };
     this.last = Math.floor((q.nose - 1100) / PAGE) - 1;
-    if (this.last < FIRST) this.last = FIRST - 1;
+    if (this.last < this.base) this.last = this.base - 1;
     for (const [n, p] of main.pages) if (n <= this.last) this.pages.set(n, p);
     return this;
   }
   /** Отрезок целиком лежит на шоссе, и до стыков с другими участками не ближе m метров */
   plain(a, b, m = 0) {
+    if (this.from && a - m < this.from.until + 60) return false; // здесь выезжают из поля
     for (let i = this.section(a - m); i < this.sections.length; i++) {
       const q = this.sections[i];
       if (q.type !== 'hw') return false;
@@ -139,7 +155,7 @@ export class Path {
 
   // ---------- страницы
   page(n) {
-    if (n < FIRST) n = FIRST;
+    if (n < this.base) n = this.base;
     while (this.last < n) this.grow();
     return this.pages.get(n);
   }
@@ -160,6 +176,7 @@ export class Path {
       y = 0,
       z = 0;
     if (prev) [h, x, y, z] = prev.end;
+    else if (this.from) [h, x, y, z] = this.from.pose;
     else if (this.origin) [h, x, y, z] = this.origin;
     const nose = this.cut?.s ?? -1e9;
     for (let j = 0; j <= PAGE; j++) {
@@ -260,11 +277,15 @@ export class Path {
     p.WR[j] = ER + mixR('wr');
     p.OX[j] = p.WL[j] - 1 - 62 * ox * ox;
     const land = T => (q.type === T ? smooth(0, 60, s - q.s0) * smooth(0, 60, q.s1 - s) : 0);
-    // в поле стена далеко, а земля начинается сразу за колеёй
-    const rye = land('field'),
-      soft = Math.max(rye, land('grove'), land('alley'));
-    p.BL[j] = lerp(Math.min(p.AL[j] - 0.02, p.WL[j] - 0.15), p.AL[j] - 0.02, soft);
-    p.BR[j] = lerp(Math.max(p.AR[j] + 0.02, p.WR[j] + 0.15), p.AR[j] + 0.02, soft);
+    // в поле рожь с обеих сторон, а вдоль дороги, на которую из него выехали, — только с той, откуда приехали
+    const F = i ? null : this.from,
+      rye = (F ? 1 - smooth(F.until - 50, F.until, s) : 0) || land('field'),
+      ryeL = (p.RYEL[j] = F && F.side > 0 ? 0 : rye),
+      ryeR = (p.RYER[j] = F && F.side < 0 ? 0 : rye),
+      // там, где нет отбойника, земля начинается сразу за асфальтом
+      soft = Math.max(land('grove'), land('alley'));
+    p.BL[j] = lerp(Math.min(p.AL[j] - 0.02, p.WL[j] - 0.15), p.AL[j] - 0.02, Math.max(soft, ryeL));
+    p.BR[j] = lerp(Math.max(p.AR[j] + 0.02, p.WR[j] + 0.15), p.AR[j] + 0.02, Math.max(soft, ryeR));
     p.KERB[j] = 0.15 * ((S.tl === SIDE.KERB) * smooth(0, 14, s - q.s0) * smooth(0, 14, q.s1 - s) * this.dip(q, s));
     p.GRIP[j] = mix('grip');
     p.PACE[j] = mix('pace');
@@ -273,14 +294,18 @@ export class Path {
     p.KIND[j] = (t < 0.5 ? A : B).kind;
     // настроение перетекает плавно, лампы — быстрее
     const pr = i > 0 ? this.sections[i - 1] : q,
-      w = smooth(0, 160, s - q.s0),
+      // дорогу посреди поля сначала накрывает та же погода, что и поле: смены дорог не должно быть видно
+      sky0 = F ? MOOD.field : pr.amb,
+      w = F ? smooth(F.at, F.at + 240, s) : smooth(0, 160, s - q.s0),
       wl = smooth(0, 50, s - q.s0);
-    for (const k of ['led', 'fog', 'town', 'wood']) p[k][j] = lerp(pr.amb[k], q.amb[k], w);
+    for (const k of ['led', 'fog', 'town']) p[k][j] = lerp(sky0[k], q.amb[k], w);
+    if (F) p.led[j] = q.amb.led;
+    p.wood[j] = lerp(pr.amb.wood, q.amb.wood, w);
     p.LEAF[j] =
       lerp(pr.amb.leaf ?? pr.amb.wood * 0.22, q.amb.leaf ?? q.amb.wood * 0.22, w) *
       (0.75 + 0.5 * noise1(s / 37, this.seed + 41));
     p.PINE[j] = lerp(pr.amb.pine ?? 0.5, q.amb.pine ?? 0.5, w);
-    p.WET[j] = lerp(pr.amb.dry ? 0 : 1, q.amb.dry ? 0 : 1, w);
+    p.WET[j] = lerp(sky0.dry ? 0 : 1, q.amb.dry ? 0 : 1, w);
     p.lamp[j] =
       lerp(pr.type === 'ramp' ? 0 : pr.amb.lamp, q.amb.lamp, wl) *
       // съезд освещён, пока он рядом с шоссе, дальше по нему едут в темноту
@@ -288,7 +313,6 @@ export class Path {
       (q.fig && q.fig.roof[Math.max(0, s - q.s0)] < 13 ? 0 : 1) *
       (this.roofAt?.(s) ? 0 : 1);
     p.CITY[j] = land('avenue');
-    p.RYE[j] = rye;
     p.WATER[j] = land('bridge');
     p.HILLS[j] = land('touge');
     p.fog[j] = Math.min(1 / 62, p.fog[j] * lerp(sky(this.seed, s, 'murk'), 1, Math.max(p.HILLS[j], p.WATER[j])));
@@ -310,7 +334,9 @@ export class Path {
       }
     }
     // у въезда на стартовую площадку и у выезда с неё отбойника нет
-    if (i === 0 && lotNear(s) && !isle(s)) tr = SIDE.OPEN;
+    if (i === 0 && !F && lotNear(s) && !isle(s)) tr = SIDE.OPEN;
+    if (ryeR > 0) tr = SIDE.OPEN;
+    if (ryeL > 0) tl = SIDE.OPEN;
     if (this.open?.r?.some(e => s > e[0] && s < e[1])) tr = SIDE.OPEN;
     if (this.open?.l?.some(e => s > e[0] && s < e[1])) tl = SIDE.OPEN;
     p.TL[j] = tl;
@@ -446,29 +472,47 @@ export class Path {
     if (x !== undefined && lotNear(s) && (beyond(x) || !isle(s))) return rim(s);
     return this.val('WR', s);
   }
-  /** Есть ли тут где ехать мимо дороги: лес или полоса за отбойником. В туннеле — нет */
+  /** Сколько ржи со стороны side на метре s, 0…1 */
+  rye(side, s) {
+    return this.val(side > 0 ? 'RYER' : 'RYEL', s);
+  }
+  /** Сколько метров за обочиной открыто с этой стороны: лес или поле. 0 — там отбойник */
+  deep(side, s) {
+    const q = this.on(s),
+      F = this.from;
+    if (q.type === 'field' || (F && F.side === side && s < F.until && q === this.sections[0])) return OPEN;
+    return q.shape.deep ?? 0;
+  }
+  /** Потерял ли едущий дорогу: 0 — он на ней, 1 — в поле, откуда её не видно */
+  astray(x, s) {
+    const side = x > 0 ? 1 : -1,
+      rye = this.rye(side, s);
+    return rye > 0 ? rye * smooth(0.5, 3.5, side > 0 ? x - this.val('BR', s) : this.val('BL', s) - x) : 0;
+  }
+  /** Есть ли тут где ехать мимо дороги: лес, поле или полоса за отбойником. В туннеле — нет */
   wild(s) {
     const { type, shape } = this.on(s);
-    return !!shape.deep || (AROUND[type] && !this.shut?.(s));
+    return !!shape.deep || type === 'field' || (AROUND[type] && !this.shut?.(s));
   }
   /** По какую сторону отбойников точка: 0 — на дороге, 1 — за правым, −1 — за левым. Там, где их нет, — всегда 0 */
   past(s, x) {
     if (x === undefined || (this.join && Math.abs(s - this.join.s) < 24)) return 0;
-    if (this.on(s).shape.deep || !this.wild(s)) return 0;
+    if (this.deep(x > 0 ? 1 : -1, s) || !this.wild(s)) return 0;
     return x > this.sideR(s, x) + THIN ? 1 : x < this.sideL(s, x) - THIN ? -1 : 0;
   }
   /** Кто едет мимо дороги, упрётся в холм туннеля: на каком метре. way — куда едет */
   brow(s, x, way) {
-    if (!this.past(s, x) && !(this.on(s).shape.deep && this.verge(x, s) > 0)) return null;
+    if (!this.past(s, x) && !(this.deep(x > 0 ? 1 : -1, s) && this.verge(x, s) > 0)) return null;
     for (let d = 0; d <= 9; d += 0.5) if (!this.wild(s + d * way)) return s + d * way;
     return null;
   }
   /** Стена: то, что не пустит машину. На шоссе это отбойник, а кто оказался за ним, того держит его обратная сторона.
-   *  У лесной дороги стены нет до конца леса */
+   *  У лесной дороги стены нет до конца леса, в поле её нет вовсе */
   wallL(s, x) {
     const e = this.sideL(s, x),
-      deep = this.on(s).shape.deep,
+      deep = this.deep(-1, s),
       p = deep ? 0 : this.past(s, x);
+    if (x < e - OUT) return -1e3;
     if (deep) return Math.max(e - deep, 1 - this.room(-1, s));
     if (p > 0) return this.sideR(s, x) + 2 * THIN;
     if (!p) return e;
@@ -482,8 +526,9 @@ export class Path {
   }
   wallR(s, x) {
     const e = this.sideR(s, x),
-      deep = this.on(s).shape.deep,
+      deep = this.deep(1, s),
       p = deep ? 0 : this.past(s, x);
+    if (x > e + OUT) return 1e3;
     if (deep) return Math.min(e + deep, this.room(1, s) - 1);
     return p < 0 ? this.sideL(s, x) - 2 * THIN : p > 0 ? e + this.slot(1, s, e) : e;
   }
@@ -491,9 +536,10 @@ export class Path {
   verge(x, s) {
     const bl = this.val('BL', s),
       ox = this.val('OX', s),
-      out = Math.max(x - this.val('BR', s), (ox > bl - 40 ? ox - 19.6 : bl) - x); // слева может идти встречное полотно
+      right = x - this.val('BR', s),
+      out = Math.max(right, (ox > bl - 40 ? ox - 19.6 : bl) - x); // слева может идти встречное полотно
     if (out <= 0 || (this.join && Math.abs(s - this.join.s) < 24)) return -1;
-    return (this.on(s).shape.deep || this.past(s, x)) && !this.paved(x, s) ? out : -1;
+    return (this.deep(right > 0 ? 1 : -1, s) || this.past(s, x)) && !this.paved(x, s) ? out : -1;
   }
   /** Ось главной дороги относительно своей: на съезде всё, что стоит до «носа», левее */
   seam(s) {
@@ -543,7 +589,7 @@ export class Path {
       for (let d = 6; d < 620; d += 6)
         for (const g of [-1, 1]) {
           const u = s + d * g;
-          if (u < -1000) continue;
+          if (u < this.base * PAGE + 24) continue;
           const dx = this.val('X', u) - px,
             dz = this.val('Z', u) - pz,
             l2 = dx * dx + dz * dz,
@@ -558,7 +604,6 @@ export class Path {
       tr = this.int('TR', s),
       wtr = this.val('WATER', s),
       city = this.val('CITY', s),
-      rye = this.val('RYE', s),
       opp = ox > BL - 40,
       part = this.beside(s);
     const S0 = { grove: q.type === 'grove' || q.type === 'alley' };
@@ -567,6 +612,7 @@ export class Path {
         e = side ? BR : opp ? ox - 19.6 : BL,
         sg = side ? 1 : -1,
         type = side ? tr : tl,
+        rye = this.rye(sg, s),
         half = part && side === (part.side ? 0 : 1) ? between(part.q, part.side, part.d) : null, // до соседней дороги
         room = half ? Math.max(0.2, half.x - Math.abs(e)) : Math.max(0.3, c - Math.abs(e));
       for (let b = 0; b < NB; b++) {
@@ -613,7 +659,6 @@ export class Path {
             slope = -0.2 - Math.max(0, w - 0.6) / 1.5;
           y = up > 3.2 ? -up - 0.9 + 0.2 * rough : Math.max(-up - 0.9 + 0.2 * rough * smooth(3, 12, w), slope);
         }
-        if (rye > 0) y = lerp(y, 0.03 * rough * smooth(0, 6, w) + (rough * 5.5 + 1.5) * smooth(34, 190, w), rye);
         if (half) y += half.up * sat((w - 0.8) / Math.max(0.2, room - 0.8)); // откос от одной дороги к другой
         if (S0.grove) {
           // лесная обочина: неглубокая канава, за ней земля волнами, местами откос
@@ -629,6 +674,12 @@ export class Path {
             (bank * smooth(3, 11, w) + 0.5 * rough * smooth(3, 9, w) + 7 * smooth(24, 36, w) * dim) * own * cross -
             0.2 * (1 - cross) * smooth(0, 2, w);
         }
+        if (rye > 0)
+          y = lerp(
+            y,
+            lerp(-0.07 * smooth(0, 1, w), this.level(q) + rise(wx, wz, this.seed) - py, smooth(1.5, 9, w)),
+            rye,
+          );
         if (city > 0) y = lerp(y, kerb, city);
         if (wtr > 0) y = lerp(y, -16 - (py - this.val('Y', q.s0)), smooth(0.05, 0.6, wtr) * smooth(0, 1, w));
         if (side) y = lerp(y, -0.07, smooth(-2.5, 0, this.inYard(x, s))); // под площадкой земля ровная
@@ -636,6 +687,16 @@ export class Path {
         D[i + 1] = y;
       }
     }
+  }
+  /** На какой высоте лежит поле участка q: дорога по нему идёт ровно, начиная с девяностого метра */
+  level(q) {
+    return (q.level ??= this.from && q === this.sections[0] ? this.from.pose[2] : this.val('Y', q.s0 + 92));
+  }
+  /** Где точка дороги стоит в мире: { x, z } */
+  spot(x, s, out) {
+    out.x = this.val('X', s) + this.val('NX', s) * x;
+    out.z = this.val('Z', s) + this.val('NZ', s) * x;
+    return out;
   }
   /** Другая дорога развилки идёт рядом: { q — чья развилка, side — мы на съезде, d — метров от «носа» } */
   beside(s) {
@@ -646,6 +707,7 @@ export class Path {
   }
   /** Ближе r метров к точке — уже земля другой дороги. Здесь ничего не растёт и не стоит */
   avoid(x, s, r) {
+    if (this.rye(x > 0 ? 1 : -1, s) > 0.3) return true; // здесь поле
     const p = this.beside(s);
     return !!p && x > 0 !== p.side && Math.abs(x) > this.room(p.side ? -1 : 1, s) - r;
   }
@@ -660,7 +722,7 @@ export class Path {
   /** Высота земли в точке x, s — туда ставятся деревья и столбы */
   ground(x, s) {
     const r = Math.floor(s / 4),
-      n = Math.max(FIRST, Math.floor(r / ROWS)),
+      n = Math.max(this.base, Math.floor(r / ROWS)),
       p = this.page(n),
       D = p.land,
       j = Math.max(0, r - n * ROWS),
@@ -685,7 +747,7 @@ export class Path {
   /** Сколько места сбоку от оси до соседней ветви дороги */
   room(side, s) {
     const r = Math.floor(s / 4),
-      n = Math.max(FIRST, Math.floor(r / ROWS)),
+      n = Math.max(this.base, Math.floor(r / ROWS)),
       p = this.page(n),
       D = p.land,
       j = Math.max(0, r - n * ROWS);

@@ -278,15 +278,29 @@ void main(){
   float tar=0.,bump=1.,lfA=0.; // листья поверх всего: сколько, цвет, нормаль
   vec3 lfC=vec3(0.),lfN=vec3(0.,1.,0.);
   if(kd==3){
-    // грунтовка: две колеи с водой, грива травы посередине, глина и камешки
-    vec4 g1=texture(tNoise,q/3.),g2=texture(tNoise,q/24.);
-    float rut=exp(-sq((abs(xl)-.82+.16*(nB.r-.5))/.36));
-    vec3 clay=mix(vec3(.085,.058,.036),vec3(.050,.036,.024),g2.g)*(.55+.75*g1.g+.35*(nD.a-.5)*near);
-    float st=smoothstep(.62,.80,texture(tNoise,q*1.7).r)*near;
-    clay=mix(clay,vec3(.14,.13,.115),st*.6*(1.-rut));
+    // просёлок: две укатанные мокрые колеи с отпечатком протектора, между ними и по краям комья, посередине дёрн
+    vec4 g1=texture(tNoise,q/3.),g2=texture(tNoise,q/24.),g3=texture(tNoise,q*.9);
+    float w=abs(xl)-.82+.16*(nB.r-.5),rut=exp(-sq(w/.34)),clod=smoothstep(.42,.70,g3.r*.6+nD.r*.4)*(1.-rut);
+    vec3 clay=mix(vec3(.105,.074,.046),vec3(.062,.047,.033),g2.g)*(.50+.70*g1.g+.55*(nD.a-.5)*near);
+    clay*=mix(1.,1.45,clod)*mix(1.,.50,rut);
+    // протектор: ёлочка поперёк хода, местами затёрта
+    float tread=smoothstep(.10,.32,abs(fract(s*9.+abs(w)*9.)-.5))*smoothstep(.13,.09,abs(w))*step(.42,g1.r+.2*(nB.g-.5));
+    clay*=1.-.45*tread*near;
+    // камешки и соломины лежат по одному, каждый под своим углом: повтор шума здесь сразу виден сеткой
+    for(int i=0;i<2;i++){
+      float cell=i==0?.23:.37;
+      vec2 g=q/cell+float(i)*7.3,id=floor(g);
+      float r1=hash2(id+float(i)*31.),r2=hash2(id+17.),r3=hash2(id+43.);
+      vec2 d=(fract(g)-.5-.55*(vec2(r2,r3)-.5))*cell;
+      float a=r1*37.,ca=cos(a),sa=sin(a);
+      d=vec2(d.x*ca-d.y*sa,d.x*sa+d.y*ca);
+      if(i==0)clay=mix(clay,vec3(.17,.155,.13)*(.6+.8*r2),step(.72,r3)*smoothstep(1.,.6,length(d/vec2(.021,.015)))*(1.-.8*rut)*near);
+      else clay=mix(clay,vec3(.25,.19,.095)*(.6+.7*r3),step(.5,r2)*smoothstep(1.,.7,max(abs(d.x)/.09,abs(d.y)/(.004+aa)))*.8*near);
+    }
     float grass=smoothstep(.50,.12,abs(xl)+.35*(nA.g-.5))*smoothstep(.30,.55,g2.r+.25*g1.r);
-    alb=mix(clay*mix(1.,.62,rut),vec3(.046,.052,.020)*(.4+1.1*g1.r),grass*.85);
-    pud=smoothstep(.50,.66,rut*.42+nB.g*.62+(nA.g-.5)*.30)*wet*(1.-grass);
+    alb=mix(clay,vec3(.040,.043,.018)*(.3+1.2*g1.r),grass*.85);
+    // вода та же, что на асфальте: сколько её натекло в колею, посчитано; плёнка поверх глины неровная
+    pud=smoothstep(1.7,3.8,t.pond*1000.*sat(wet*1.5)+wet*(2.6*rut+1.5*(nB.g-.5)+.9*(nA.g-.5)-.6-1.2*tread));
     alb*=mix(1.,.60,wet);
     bump=2.2;
   } else{
@@ -510,19 +524,33 @@ void main(){
     mat3 ax=frameAt(D);
     float fine=stone*smoothstep(.16,.03,as)*(1.-.92*fill);
     vec3 nm=normalize(vec3(-(aG.x*fine+G.x*(1.-pud)),1.,aG.y*fine+G.y*(1.-pud)));
+    // вода между камней почти ровная; её дорожку рвут камни, которые торчат наружу
+    vec3 nw_=normalize(vec3((-aG.x*stone+(nA.r-.5)*.05)*mix(1.,.10,fill)-G.x*(1.-pud),1.,(aG.y*stone+(nC.r-.5)*.05)*mix(1.,.10,fill)+G.y*(1.-pud)));
+    float cut0=mix(mix(1.,.70+.60*aH,near),1.,max(fill,pud));
     for(int i=0;i<${BEAMS};i++){
       // чужие фары: светят издалека и низко, поэтому каждый бугор и камень отбрасывает тень
       if(i>=uBmN)break;
-      vec3 l;
+      vec3 l,q=vec3(-uBmD[i].y,0.,uBmD[i].x)*uBmK[i].x*ax; // q — от середины машины к правой лампе
       float e=beamI(i,vW,0.,l);
       if(e<1e-5)continue;
-      l=normalize(-l*ax);
+      vec3 d=-l*ax,C=uBmC[i]*(e*LAMP);
+      l=normalize(d);
       float nl=max(dot(nm,l),0.);
-      pool+=uBmC[i]*(e*LAMP*mix(max(l.y,0.)+.06,nl*.95+.03,fine*.85+.15*(1.-pud)));
-      // навстречу свету асфальт блестит, и сухой тоже: по этому блеску и видна тень того, кто едет впереди
-      vec3 h=normalize(l+v);
-      float a2=sq(mix(mix(.46,.30,wet),.10,pud)),nh=dot(nm,h),z=nh*nh*(a2-1.)+1.;
-      sheen+=uBmC[i]*(e*LAMP*nl*a2/(PI*z*z)*smithV(nl,max(v.y,.02),a2)*(.03+.97*pow(1.-max(dot(l,h),0.),5.)));
+      pool+=C*mix(max(l.y,0.)+.06,nl*.95+.03,fine*.85+.15*(1.-pud));
+      // навстречу свету асфальт блестит, и сухой тоже: по этому блеску и видна тень того, кто едет впереди. Блик у каждой
+      // лампы свой. Камень рассеивает широко, вода между камней — узкой дорожкой
+      vec2 on2=uBmK[i].yz/max(uBmK[i].y+uBmK[i].z,.01);
+      float a1=sq(mix(mix(.46,.34,wet),.10,pud)),a2=sq(mix(mix(.15,.085,fill),.03,pud)),film=wet*mix(.30,.75,fill)*cut0;
+      for(int k=0;k<2;k++){
+        float part=k==0?on2.x:on2.y;
+        if(part<.01)continue;
+        l=normalize(k==0?d-q:d+q);
+        nl=max(dot(nm,l),0.);
+        vec3 h=normalize(l+v);
+        float nh=dot(nm,h),z=nh*nh*(a1-1.)+1.,ny=max(l.y,0.),nw=dot(nw_,h),y=nw*nw*(a2-1.)+1.,nv=max(v.y,.02);
+        sheen+=C*(part*(.03+.97*pow(1.-max(dot(l,h),0.),5.))*((1.-film)*nl*a1/(PI*z*z)*smithV(nl,nv,a1)
+          +film*ny*a2/(PI*y*y)*smithV(ny,nv,a2)));
+      }
     }
     E+=pool*mix(1.,.6,wet)*mix(ao,1.,.3);
     for(int i=0;i<2;i++){

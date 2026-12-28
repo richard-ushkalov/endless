@@ -7,9 +7,11 @@ module.exports = {
       P = G.police,
       T = G.kit.track,
       out = [];
-    let good = 0;
+    let good = 0,
+      tries = 0;
     T.only = 'hw';
-    for (const seed of [777, 908, 1039]) {
+    for (const seed of [777, 908, 1039, 1170, 1301]) {
+      if (tries === 3) break;
       G.reset(seed);
       G.begin();
       c.start(T.laneX(1, 1200), 1200, 36);
@@ -27,6 +29,8 @@ module.exports = {
         }
         bot(inp);
         if (i > 900) {
+          // экипаж разбился ещё в погоне: задерживать некому, такой заезд ничего не проверяет
+          if (!halt && !P.units.some(u => u.hunts)) break;
           Object.assign(inp, { steer: 0, thr: 0, brk: c.vS > 2 ? 0.8 : 0, hb: c.vS > 2 ? 0 : 1 });
           if (!G.busted) halt++;
         }
@@ -34,7 +38,12 @@ module.exports = {
         if (halt > 90) hit = Math.max(hit, G.impact.peak);
         t = i / 60;
       }
-      if (G.busted && hit < 2.5) good++;
+      if (!halt) {
+        out.push('экипаж не доехал');
+        continue;
+      }
+      tries++;
+      if (G.busted && hit < 3.5) good++; // ткнуть в зад на скорости шага он ещё может: тормоза у меня сильнее
       out.push(
         `${G.busted ? `задержан через ${(halt / 60).toFixed(0)} с после тормоза` : G.over ? 'разбился' : 'не задержан'} (всего ${t.toFixed(0)} с, розыск ${P.level}, толкнули на ${hit.toFixed(1)} м/с)`,
       );

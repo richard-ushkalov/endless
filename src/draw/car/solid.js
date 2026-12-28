@@ -198,7 +198,11 @@ void solidPass(vec3 n,vec3 v,float dist,bool back){
     outC=vec4(safe(q*.82),.5+uSpeed/200.);
     return;
   }
-  vec4 nz=texture(tNoise,vL.zy*.55+uSeed*3.1),nf=texture(tNoise,vL.zy*3.3+vL.x*2.7);
+  // шум ложится на панель спереди, сбоку или сверху — смотря куда она повёрнута, иначе на бамперах он тянется полосами
+  vec3 an=abs(vNl),gx=dFdx(vL),gy=dFdy(vL);
+  bool end=an.z>.72,top=!end&&an.y>.72;
+  vec2 pj=end?vL.xy:top?vL.zx:vL.zy,px=end?gx.xy:top?gx.zx:gx.zy,py=end?gy.xy:top?gy.zx:gy.zy;
+  vec4 nz=textureGrad(tNoise,pj*.55+uSeed*3.1,px*.55,py*.55),nf=textureGrad(tNoise,pj*3.3+.37,px*3.3,py*3.3);
   Surf m;
   m.alb=vec3(.04);
   m.em=vec3(0.);
@@ -231,6 +235,10 @@ void solidPass(vec3 n,vec3 v,float dist,bool back){
   n=m.n;
   // мокрый лак чуть рябит. Сами капли на своей машине живут отдельно, в src/water
   vec3 nb=m.coat>.3&&!back?normalize(n+(nz.rgb-.5)*.012*uWet):n;
+#ifdef BACK
+  vec3 r0=reflect(-v,nb);
+  float foot=max(length(dFdx(r0)),length(dFdy(r0)));
+#endif
   Lit L;
   L.d=vec3(0.);
   L.s=vec3(0.);
@@ -258,12 +266,21 @@ void solidPass(vec3 n,vec3 v,float dist,bool back){
     c+=L.s*uColor*step(.93,hash2(id))*3.*smoothstep(9.,3.,dist);
   }
   float fr=pow(1.-sat(dot(n,v)),5.);
-  if(m.coat>0.)c+=envC(vP,r,.07+.05*(1.-m.coat),vA,vB)*(.045+.75*fr)*m.coat*mix(.25,1.,m.ao);
+  float seen=0.;
+  if(m.coat>0.){
+    vec3 e=envC(vP,r,.07+.05*(1.-m.coat),vA,vB);
+#ifdef BACK
+    vec4 b=behold(r,foot);
+    e=mix(e,b.rgb+envLamps(vP,r,.07,on,led),b.a);
+    seen=b.a;
+#endif
+    c+=e*(.045+.75*fr)*m.coat*mix(.25,1.,m.ao);
+  }
   if(m.metal>.4)c+=envC(vP,r,m.rough,vA,vB)*m.alb*m.metal*m.ao;
   else if(m.coat<=0.)c+=envC(vP,r,max(m.rough,.4),vA,vB)*(.02+.18*fr)*m.ao;
   // блики чужих и своих фар на лаке
   float shine=max(m.coat,m.metal*.8);
-  c+=gl*(.045+.55*fr)*shine;
+  c+=gl*(.045+.55*fr)*shine*(1.-seen); // на своём лаке лампы соседей уже есть в отражении улицы
   if(m.coat>.02&&own){
     float bh=max(dot(nb,normalize(bd+v)),0.);
     c+=(hb+uFill*vec3(1.,.96,.88)*30./(dist*dist+14.))*m.coat*(.24*pow(bh,520.)+.03*pow(bh,40.)); // иначе вся корма впереди идущей белеет, и стопов не видно

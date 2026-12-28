@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { LIGHT, VERT } from '../draw/glsl.js';
 import { KEEP_ALPHA } from '../draw/car/index.js';
+import { FIELDS } from './beads.js';
 
 const VS =
   VERT +
@@ -10,13 +11,13 @@ const VS =
   /* glsl */ `
 in vec4 iP; // место на кузове и радиус
 in vec4 iN; // нормаль и вытянутость
-in vec2 iD; // куда ползёт: угол в осях своей карты; номер карты, +8 — капля на стекле
+in vec3 iD; // куда ползёт: угол в осях своей карты; номер карты, +8 — капля на стекле; длина следа, м
 uniform mat4 uBody,uFr;
 uniform float uSeat; // 1 — смотрим из салона: капли на стёклах рисует само стекло
 uniform vec3 uNearB;
 uniform vec4 uNearP[2],uNearD[2];
 uniform int uNearN;
-out vec2 vQ;
+out vec3 vQ; // место в капле; сколько следа за спиной, 0…1
 out float vFade;
 flat out vec3 vEye,vUp,vRim,vC0,vC1,vC2; // взгляд в осях капли; что над ней и вокруг неё; цвет ламп
 flat out vec4 vL0,vL1,vL2; // откуда светит лампа, в осях капли, и насколько резок её блик
@@ -40,7 +41,7 @@ void offer(vec3 d,vec3 E){
   }
 }
 void main(){
-  vQ=position.xy;
+  vQ=vec3(position.xy,0.);
   vEye=vUp=vRim=vC0=vC1=vC2=vec3(0.);
   vL0=vL1=vL2=vec4(0.);
   gl_Position=vec4(2.,2.,2.,0.);
@@ -61,7 +62,11 @@ void main(){
   vec3 b=cross(n,t);
   vec4 e=screen(at);
   if(any(greaterThan(abs(e.xy),vec2(e.w*1.02+iP.w*big*4.)))||e.w<.05)return; // за краем кадра
-  vec4 q=uBody*vec4(iP.xyz+n*iP.w*.2+(t*position.x*iN.w+b*position.y/sqrt(iN.w))*iP.w*big,1.);
+  // след тянется назад от середины капли: дальний край прямоугольника уезжает на его длину
+  float back=position.x<0.?iD.z:0.;
+  vQ.x-=back/(iP.w*big*iN.w);
+  vQ.z=back>0.?1.:0.;
+  vec4 q=uBody*vec4(iP.xyz+n*iP.w*.2+(t*vQ.x*iN.w+b*position.y/sqrt(iN.w))*iP.w*big,1.);
   gl_Position=screen(uFr[3].xyz+uFr[0].xyz*q.x+uFr[1].xyz*q.y+uFr[2].xyz*q.z);
   // свет нужен только вершине, которая отвечает за весь треугольник: где бы видеокарта её ни искала, в начале тройки
   // или в конце, это нулевая и вторая
@@ -122,7 +127,7 @@ void main(){
 const FS = /* glsl */ `precision highp float;
 layout(location=0) out vec4 outC;
 uniform vec3 uColor;
-in vec2 vQ;
+in vec3 vQ;
 in float vFade;
 flat in vec3 vEye,vUp,vRim,vC0,vC1,vC2;
 flat in vec4 vL0,vL1,vL2;
@@ -133,14 +138,23 @@ vec3 lamp(vec4 L,vec3 C,vec3 r,vec3 in_,float F){
   return C*(s*F*2.2+(uColor*.6+.045)*pow(max(dot(in_,L.xyz),0.),5.));
 }
 void main(){
-  float k=dot(vQ,vQ);
-  if(k>1.)discard;
+  vec2 q=vQ.xy;
+  float k=dot(q,q),thin=1.;
+  if(k>1.){
+    // за каплей — лента воды: к концу она худеет, рвётся на бусины и сохнет
+    if(q.x>0.)discard;
+    float y=q.y/mix(.62,.30,vQ.z),bead=.5+.5*sin(q.x*2.3);
+    thin=(1.-vQ.z)*mix(1.,smoothstep(.15,.7,bead),smoothstep(.15,.6,vQ.z));
+    q=vec2(0.,y);
+    k=y*y;
+    if(k>1.||thin<.02)discard;
+  }
   // край капли стоит к лаку под шестьдесят градусов, верх плоский
-  vec3 n=normalize(vec3(vQ*(.35+.55*k),1.08-.72*k)),r=reflect(-vEye,n),in_=normalize(vec3(vQ*-1.1,.75));
+  vec3 n=normalize(vec3(q*(.35+.55*k),1.08-.72*k)),r=reflect(-vEye,n),in_=normalize(vec3(q*-1.1,.75));
   float F=.02+.98*pow(1.-clamp(dot(n,vEye),0.,1.),5.);
   vec3 c=mix(vRim,vUp,clamp(r.z,0.,1.))*F;
   c+=lamp(vL0,vC0,r,in_,F)+lamp(vL1,vC1,r,in_,F)+lamp(vL2,vC2,r,in_,F);
-  float a=smoothstep(1.,.72,k)*vFade;
+  float a=smoothstep(1.,.72,k)*vFade*thin;
   outC=vec4(clamp(c*a,0.,80.),1.-a*.62);
 }`;
 
@@ -150,10 +164,10 @@ export class Skin {
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
     g.setIndex([0, 1, 2, 2, 3, 0]);
-    this.buf = new THREE.InstancedInterleavedBuffer(beads.buf, 10).setUsage(THREE.DynamicDrawUsage);
+    this.buf = new THREE.InstancedInterleavedBuffer(beads.buf, FIELDS).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('iP', new THREE.InterleavedBufferAttribute(this.buf, 4, 0));
     g.setAttribute('iN', new THREE.InterleavedBufferAttribute(this.buf, 4, 4));
-    g.setAttribute('iD', new THREE.InterleavedBufferAttribute(this.buf, 2, 8));
+    g.setAttribute('iD', new THREE.InterleavedBufferAttribute(this.buf, 3, 8));
     Object.assign(this, { g, scene, shared });
     this.u = { uBody: { value: new THREE.Matrix4() }, uSeat: { value: 0 } };
   }
@@ -185,7 +199,7 @@ export class Skin {
     this.u.uSeat.value = inside ? 1 : 0;
     const n = this.beads.end;
     this.buf.clearUpdateRanges();
-    this.buf.addUpdateRange(0, n * 10);
+    this.buf.addUpdateRange(0, n * FIELDS);
     this.buf.needsUpdate = true;
     this.g.instanceCount = n;
   }

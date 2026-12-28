@@ -24,6 +24,7 @@ const QUIET = {
   poolL: 0, // лужа под левыми колёсами
   poolR: 0,
   litter: 0, // листва под колёсами
+  straw: 0, // рожь хлещет по кузову
   rain: 0,
   under: 0, // под мостом
   slip: 0, // юз
@@ -67,7 +68,7 @@ export class World {
     this.to = { ...QUIET };
     this.now = { ...QUIET };
     this.f = {}; // фильтры по именам
-    for (const n of 'windLow windL windR hissL hissR whistle tyreL tyreR cavL cavR low wetL wetR poolL poolR litL litR skid sq1 sq2 scrape rub flat leafL leafR pineL pineR heli slap'.split(
+    for (const n of 'windLow windL windR hissL hissR whistle tyreL tyreR cavL cavR low wetL wetR poolL poolR litL litR strawL strawR skid sq1 sq2 scrape rub flat leafL leafR pineL pineR heli slap'.split(
       ' ',
     ))
       this.f[n] = new Svf(sr);
@@ -200,6 +201,8 @@ export class World {
     f.poolR.set((430 + 620 * now.poolR) * ts, 0.6);
     f.litL.set((2400 + 40 * v) * ts, 0.7);
     f.litR.set((2700 + 40 * v) * ts, 0.7);
+    f.strawL.set((1500 + 45 * v) * (1 + 0.2 * g.a) * ts, 0.6);
+    f.strawR.set((1750 + 45 * v) * (1 + 0.2 * g.c) * ts, 0.6);
     f.skid.set(1150 * ts, 1.6);
     f.sq1.set(1080 * ts, 3.4);
     f.sq2.set(2250 * ts, 4);
@@ -234,6 +237,7 @@ export class World {
       pL = now.poolL ** 1.5 * wade,
       pR = now.poolR ** 1.5 * wade,
       gLit = at * now.litter * sat(v / 9) * 0.5,
+      gStraw = at * now.straw * sat(v / 14) ** 1.3 * 0.75,
       slide = at * now.slip,
       gSkid = slide * 0.5,
       gSq = slide > 0.18 ? sat((slide - 0.18) / 0.5) * sat(v / 7) * (0.05 + 0.3 * now.dry) : 0,
@@ -321,6 +325,18 @@ export class World {
           y += b;
           l += a * 0.2;
           r += b * 0.2;
+        }
+        if (gStraw > 1e-4) {
+          // стебель бьёт по бамперу коротко и сухо, но их сотни в секунду: выходит хруст. Толстые пучки гулко лупят по капоту
+          const p = (40 + 60 * v) * dt,
+            a = f.strawL.band(this.rnd() < p ? (this.rnd() * 2 - 1) * 5 : n1 * 0.3) * gStraw * gustL,
+            b = f.strawR.band(this.rnd() < p ? (this.rnd() * 2 - 1) * 5 : n2 * 0.3) * gStraw * gustR;
+          l += a * 0.6;
+          r += b * 0.6;
+          x += a;
+          y += b;
+          if (this.rnd() < v * 1.4 * dt)
+            this.queue.push({ t: 0, p: PLACE.HOOD, k: gStraw * (0.5 + 4 * this.rnd() ** 3), x: 0 });
         }
         if (gStrip > 1e-4) {
           ph.strip = (ph.strip + (v / 0.3) * dt * ts) % 1;

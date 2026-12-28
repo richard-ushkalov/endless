@@ -138,7 +138,7 @@ export function forest(W, sh, tex) {
         type === 'bridge' ||
         type === 'grove' ||
         type === 'alley' ||
-        t.val('RYE', s) > 0.5 ||
+        type === 'field' ||
         t.val('WATER', s) > 0.2
       )
         return null;

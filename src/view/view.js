@@ -98,6 +98,7 @@ function frame(G, dt) {
   const cam = aim(G, dt, ds, all),
     { mode, cabin } = cam;
   W.woods.look(P.cam);
+  W.crop.touch(G);
   if (k.side.on) k.side.W.woods.look(P.cam);
   {
     const l = Math.min(1, lit + tn);
@@ -200,6 +201,7 @@ function frame(G, dt) {
     quat: G.q,
     fov: cam.fov,
     cabin,
+    outside: G.dbg ? !G.dbg.cabin : mode !== CABIN && mode !== HOOD,
     car: cp.car,
     vel: G.vel,
     omega: om,

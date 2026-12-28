@@ -72,6 +72,7 @@ export class Ear {
         poolR: deep(1),
         // на обочине листвы больше, чем на полосе: её туда сдувает
         litter: wreck ? 0 : leaf * (1 - 0.6 * kit.shared.uWet.value) * (0.12 + 0.88 * sat(1.1 - edge)),
+        straw: wreck ? 0 : (c.straw ?? 0),
         rain,
         under: q.under,
         slip: wreck ? sat(wreck.scr / 12) : sat(c.slip * 5),

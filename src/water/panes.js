@@ -129,8 +129,15 @@ const MAX = {
     blendDst: THREE.SrcColorFactor,
   };
 
-// мелкая капля — параболоид; лист воды от брызг — рваное пятно плёнки и грязи
+// мелкая капля — параболоид; след капли — лента воды, выпуклая поперёк; лист воды от брызг — рваное пятно плёнки и грязи
 const BORN = /* glsl */ `
+  if(vI.z>1.5){
+    // лента толще у капли, края у неё неровные
+    float w=.72+.28*texture(tNoise,vPx*.021).g,y=vQ.y/w;
+    if(abs(y)>1.)discard;
+    o=vec4(0.,0.,0.,(1.-y*y)*vC.x);
+    return;
+  }
   if(k>1.)discard;
   if(vI.z<.5)o=vec4((1.-k*k)*vC.x,vC.y*(1.-k*k),vC.z,0.);
   else{
@@ -164,7 +171,7 @@ const target = () =>
 
 export class Panes {
   constructor(noise) {
-    this.map = target(); // r — высота мелких капель, g — плёнка, b — грязь
+    this.map = target(); // r — высота мелких капель, g — плёнка, b — грязь, a — следы бегущих капель
     this.top = target(); // крупные капли, рисуются каждый кадр заново
     this.born = new Stamps(STAMPS, BORN, MAX, noise);
     this.gone = new Stamps(STAMPS, ERASE, MUL, noise);
@@ -202,7 +209,7 @@ export class Panes {
         vertexShader: `out float vR; void main(){vR=position.z;gl_Position=vec4(position.xy/vec2(${W}.,${H}.)*2.-1.,0.,1.);}`,
         // резина сгоняет воду, но грязь размазывает: за один проход уходит около половины
         fragmentShader: `precision highp float; in float vR; layout(location=0) out vec4 o;
-void main(){float w=.5+.5*sin(vR*410.)*sin(vR*173.+1.);o=vec4(.0,.12,.46+.34*w*w*w,1.);}`,
+void main(){float w=.5+.5*sin(vR*410.)*sin(vR*173.+1.);o=vec4(.0,.12,.46+.34*w*w*w,0.);}`,
         depthTest: false,
         depthWrite: false,
         side: THREE.DoubleSide,
@@ -254,6 +261,17 @@ void main(){float w=.5+.5*sin(vR*410.)*sin(vR*173.+1.);o=vec4(.0,.12,.46+.34*w*w
       0,
       0.35,
     );
+    // за каплей остаётся лента воды в её полширины: секунду она держится, потом рвётся на бусины
+    this.born.add(
+      part(pane, u),
+      u - du / 2,
+      v - dv / 2,
+      l * 0.5 + r * 0.3,
+      r * 0.62,
+      Math.atan2(dv, du),
+      2,
+      sat(r / 0.0028),
+    );
   }
   /**
    * Струя легла листом. ru, rv — размер пятна, wet 0…1 — сколько в нём воды, dirt 0…1 — сколько грязи; du, dv — куда несло
@@ -304,6 +322,7 @@ void main(){float w=.5+.5*sin(vR*410.)*sin(vR*173.+1.);o=vec4(.0,.12,.46+.34*w*w
     if (this.fast < 0.12) return;
     const k = this.fade.material.uniforms.k.value.set(1, 1, 1, 1);
     k.y = Math.exp(-this.fast / (1.3 + 1.2 * (1 - Math.min(1, rain))));
+    k.w = Math.exp(-this.fast / 0.75);
     this.fast = 0;
     this.fade.visible = true;
     if (this.slow < 1.1) return;

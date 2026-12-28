@@ -14,7 +14,7 @@ import { highway } from './parts/highway.js';
 import { land, forest } from './parts/nature.js';
 import { city } from './parts/city.js';
 import { pass } from './parts/pass.js';
-import { field } from './parts/field.js';
+import { Crop } from './parts/crop.js';
 import { span } from './parts/span.js';
 import { fork } from './parts/fork.js';
 import { boards } from './parts/board.js';
@@ -89,12 +89,12 @@ export class World {
     tunnel(this);
     city(this, sh);
     pass(this);
-    field(this, sh, tex);
     span(this);
     fork(this);
     boards(this);
     forest(this, sh, tex); // дальняя стена леса; домов пока нет
     this.woods = new Woods(this, sh, tex.wood);
+    this.crop = new Crop(this, sh);
   }
   /** Этот предмет загораживает свет фар: в карту теней идёт та же сетка с тем же материалом */
   cast(m) {
@@ -258,10 +258,12 @@ export class World {
   refresh() {
     for (const p of this.pools) if (p.m.userData.thing) p.k0 = NaN;
   }
-  reset() {
-    this._b = NaN; // другая трасса: расставить всё заново
+  /** Другая трасса: расставить всё заново. same — мир тот же, сменилась только дорога: рожь остаётся где была */
+  reset(same = false) {
+    this._b = NaN;
     this.dressed = null;
     this.woods?.reset();
+    if (!same) this.crop?.reset();
   }
   update(track, s, face = 1) {
     const base = Math.floor(s / 2048) * 2048;
@@ -294,6 +296,7 @@ export class World {
       p.m.visible = n > 0;
     }
     this.woods?.update(track, this.me?.s ?? s, this.me?.x ?? this.ownX ?? 0, base, this.span);
+    this.crop?.update(track, s, this.ownX ?? 0, base, face);
     const t = track.seenTunnel(s),
       on = t && t[0] - s < 870 && t[1] - s > -870;
     if (!this.tunnel) return;

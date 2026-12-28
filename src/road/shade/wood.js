@@ -251,7 +251,8 @@ void main(){
   outC=vec4(safe(c*vFog.a+vFog.rgb),cov);
 }`.replaceAll('iABase()', '0.');
 
-const COVER = {
+/** Прозрачность у растений — покрытие пикселя: метку скорости в альфе не трогаем */
+export const COVER = {
   alphaToCoverage: true,
   blending: THREE.CustomBlending,
   blendSrc: THREE.OneFactor,

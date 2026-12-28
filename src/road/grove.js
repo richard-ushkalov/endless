@@ -202,8 +202,10 @@ export function plants(t, k) {
           far,
         });
       },
-      // у перекрёстка лес расступается: сама боковая дорога и обзор на неё
-      clear = (x, s, r) => !t.join || Math.abs(s - t.join.s) > (Math.abs(x) > 15 ? 15.5 : 4.4 + r),
+      // у перекрёстка лес расступается: сама боковая дорога и обзор на неё. Во ржи растёт только трава у кромки
+      clear = (x, s, r) =>
+        (!t.join || Math.abs(s - t.join.s) > (Math.abs(x) > 15 ? 15.5 : 4.4 + r)) &&
+        (r < 1 || t.rye(x > 0 ? 1 : -1, s) < 0.3),
       free = (x, s, d) => {
         if (!clear(x, s, d)) return false;
         for (const q of seen) if (Math.hypot(q[0] - x, q[1] - s) < d) return false;
@@ -216,6 +218,28 @@ export function plants(t, k) {
         edge = s => (side > 0 ? t.val('BR', s) : -t.val('BL', s));
       const type = t.on(a + 8).type,
         old = type === 'grove' || type === 'alley';
+      if (t.rye(side, a + 8) > 0.5) {
+        // рожь: трава и бурьян у самых стеблей, а у просёлка слева заодно — грива посередине, между колёсами
+        for (let j = 0; j < 70; j++) {
+          const s = a + h(90, sd + j) * CELL,
+            d = -0.18 + 0.75 * h(91, sd + j);
+          if (h(92, sd + j) > t.rye(side, s)) continue;
+          const u = h(93, sd + j);
+          put(u < 0.8 ? 'turf' : u < 0.94 ? 'reed' : 'weed', side * (edge(s) + d), s, lerp(0.55, 1.15, h(94, sd + j)));
+        }
+        if (side < 0 && type === 'field')
+          for (let j = 0; j < 130; j++) {
+            const s = a + h(95, j) * CELL;
+            if (h(96, j) < 0.55 + 0.8 * noise1(s / 6, t.seed + 34))
+              put(
+                h(99, j) < 0.93 ? 'turf' : 'weed',
+                t.laneX(2, s) + (h(97, j) - 0.5) * 0.62,
+                s,
+                lerp(0.4, 0.95, h(98, j) ** 1.6),
+              );
+          }
+        continue;
+      }
       if (!old && !WIDE[type]) continue;
       if (!old) {
         // КАД: лес стоит за отбойником и канавой, слева — за встречным полотном

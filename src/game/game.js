@@ -20,6 +20,7 @@ import { Trample } from '../view/trample.js';
 import { Exhaust } from '../view/exhaust.js';
 import { Bolt } from '../view/bolt.js';
 import { Clutter } from './clutter.js';
+import { Field } from './field.js';
 import { Forks } from './forks.js';
 import { Street } from '../people/street.js';
 import { Start } from './start.js';
@@ -94,7 +95,9 @@ export class Game {
     this.police = this.use(kit.police);
     this.use(new Street());
     this.timber = this.use(new Timber(kit));
-    this.use(new Forks(kit)); // последним: дорога меняется, когда такт уже посчитан
+    // последними: дорога меняется, когда такт уже посчитан
+    this.field = this.use(new Field(kit));
+    this.forks = this.use(new Forks(kit));
     this.between = new Between(this);
     this.reset(store.seed, true);
   }
@@ -184,6 +187,7 @@ export class Game {
       extOnce: false,
       pud: 0,
       rum: 0,
+      line: 0, // толчок в руле от слоя краски
       eyeY: 1,
       face: 1,
       turnT: 0,
@@ -319,6 +323,7 @@ export class Game {
     this.ctl.horn = this.hornT > 0;
     this.meet(dt);
     this.clutter.step(this, dt);
+    c.lost = T.astray(c.x, c.s);
     c.control(dt, this.inp, kappa, tn);
     tr.minds(dt);
     // экипажи едут по-настоящему и вдали от игрока, поэтому считаем всех до края потока
@@ -347,9 +352,19 @@ export class Game {
   /** Звуки подвески и коробки: колесо ударилось о край ямы, педаль сцепления, рычаг вошёл в передачу */
   feel(dt) {
     const c = this.car;
+    this.line *= Math.exp(-dt / 0.045);
     if (c.wreck) return;
     for (const w of c.wheels) {
       w.hush = Math.max(0, (w.hush || 0) - dt);
+      // краска — ступенька в несколько миллиметров: кузов её почти не замечает, а руль и руки чувствуют
+      const coat = w.load ? this.kit.track.paint(c.p.x + (w.rx ?? 0), -(c.p.z + (w.rz ?? 0))) : 0,
+        step = Math.abs(coat - (w.coat ?? 0)) / 0.004;
+      w.coat = coat;
+      if (step > 0.08 && w.front) this.line = Math.max(this.line, sat(step) * sat(c.vx / 14));
+      if (step > 0.2 && coat > -0.001 && !w.hush && c.vx > 3) {
+        w.hush = 0.09;
+        this.emit('line', sat(step) * sat(c.vx / 25), w.side, w.front);
+      }
       if (w.bump > 0.55 && !w.hush && w.load) {
         w.hush = 0.2;
         this.emit('bump', sat((w.bump - 0.4) / 1.7), w.side, w.front);

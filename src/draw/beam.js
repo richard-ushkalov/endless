@@ -144,12 +144,15 @@ vec4 beamT(vec2 q){
   vec2 t=vec2(q.x/${SIDE.toFixed(2)},(q.y-(${MID.toFixed(2)}))/(q.y>${MID.toFixed(2)}?${UP.toFixed(2)}:${DOWN.toFixed(2)}));
   return textureLod(tBeam,sign(t)*sqrt(min(abs(t),vec2(1.)))*.5+.5,0.);
 }
+// круто вниз свет не уходит: под лампой бампер, он выступает на ладонь вперёд
+float sill(float up){ return smoothstep(-1.15,-.42,up); }
 float headI(int i,vec2 q,float high){
   vec4 b=beamT(q);
   vec2 k=i==0?b.xy:b.zw;
   return k.x+k.y*high;
 }
 // сила фары: столько света она бросает по оси
+const float NEAR_=2.5; // фара — не точка: ближе полутора метров светлее уже не становится
 const float LAMP=250.;
 const vec3 HEAD=vec3(1.,.90,.74)*LAMP;
 `;
@@ -176,6 +179,7 @@ float beamI(int i,vec3 p,float gap,out vec3 d){
   float h=K.x/f,e;
   if(f>24.)e=dot(beamT(q-vec2(0.,D.z)),vec4(1.,D.w,1.,D.w))*(K.y+K.z)*.5; // издали рисунки двух ламп сливаются
   else e=headI(0,q+vec2(h,-D.z),D.w)*K.y+headI(1,q-vec2(h,D.z),D.w)*K.z;
+  e*=sill(q.y);
   if(gap>=0.&&K.w>-.5&&e>1e-4)e*=shadeOf(floor(K.w),q,f-gap);
   return e*uBmP[i].w*smoothstep(120.,80.,f)/(dot(d,d)+.5);
 }
@@ -190,7 +194,7 @@ float headE(int i,vec3 p){
   float c=cos(uBeam.w),s=sin(uBeam.w),f=d.x*s-d.z*c;
   if(f<.06||uHead[i].w<.001)return 0.;
   vec2 q=vec2(d.x*c+d.z*s,d.y)/f;
-  float e=headI(i,q-vec2(0.,uBeamI.z),uBeamI.y)*uHead[i].w/(dot(d,d)+.6);
+  float e=headI(i,q-vec2(0.,uBeamI.z),uBeamI.y)*sill(q.y)*uHead[i].w/(dot(d,d)+NEAR_);
   return e<2e-6?e:e*shadeAt(i,q,f);
 }
 /** Свет обеих своих ламп: p — место в пространстве, а не на дороге, поэтому в повороте он летит прямо */

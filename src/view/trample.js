@@ -1,79 +1,102 @@
-// Примятая рожь: где проехала машина, стебли лежат по ходу колёс и больше не встают. Карта — 72 × 128 м вокруг
-// своей машины, вдоль дороги она замкнута в кольцо: строки далеко впереди и далеко позади стираются.
+// Примятая рожь: где проехала машина, стебли лежат по её ходу. Карта — квадрат 64 × 64 м вокруг своей машины, замкнутый в
+// кольцо и привязанный к миру, а не к дороге: свернул на новую дорогу — колея за спиной осталась на месте.
 import * as THREE from 'three';
+import { SPAN } from '../road/shade/crop.js';
 
-const NX = 256,
-  NS = 512,
-  WX = 72, // м поперёк дороги
-  WS = 128; // м вдоль
-const R = Math.random;
+const N = 256,
+  K = N / SPAN, // клеток на метр
+  R = Math.random,
+  at = { x: 0, z: 0 },
+  mod = a => ((a % N) + N) % N;
 
 export class Trample {
   constructor(shared) {
-    this.data = new Uint8Array(NX * NS * 4);
-    this.tex = new THREE.DataTexture(this.data, NX, NS, THREE.RGBAFormat);
-    this.tex.wrapT = THREE.RepeatWrapping;
+    this.data = new Uint8Array(N * N * 4);
+    this.tex = new THREE.DataTexture(this.data, N, N, THREE.RGBAFormat);
+    this.tex.wrapS = this.tex.wrapT = THREE.RepeatWrapping;
     this.tex.magFilter = this.tex.minFilter = THREE.LinearFilter;
     this.tex.needsUpdate = true;
     shared.tTramp.value = this.tex;
-    this.was = new WeakMap();
   }
-  reset(G) {
+  reset() {
     this.data.fill(0);
-    this.edge = Math.floor((G.car.s / WS) * NS);
+    this.i = null;
     this.dirty = true;
-    this.was = new WeakMap();
   }
   draw(G, ds) {
     const T = G.kit.track,
-      sc = G.car.s;
-    // строка ровно напротив машины по кольцу принадлежит уже новому месту дороги
-    const e = Math.floor((sc / WS) * NS);
-    if (e !== this.edge) {
-      for (let k = Math.max(Math.min(e, this.edge), Math.max(e, this.edge) - NS); k <= Math.max(e, this.edge); k++) {
-        const row = (((k + NS / 2) % NS) + NS) % NS;
-        this.data.fill(0, row * NX * 4, (row + 1) * NX * 4);
-      }
-      this.edge = e;
-      this.dirty = true;
-    }
-    if (ds > 0 && Math.max(T.val('RYE', sc - 40), T.val('RYE', sc + 40)) > 0.02) {
-      this.press(G, G.car, ds);
+      c = G.car,
+      sc = c.s;
+    this.shift(T.spot(c.x, sc, at));
+    if (ds > 0 && this.near(T, sc)) {
+      this.press(G, c, ds);
       for (const o of G.tr.all)
-        if (o.state !== 'off' && Math.abs(o.s - sc) < 50 && o.body?.live) this.press(G, o.body, ds);
+        if (o.state !== 'off' && Math.abs(o.s - sc) < 30 && o.body?.live) this.press(G, o.body, ds);
     }
     if (this.dirty) {
       this.tex.needsUpdate = true;
       this.dirty = false;
     }
   }
-  /** Кузов b ложится на стебли: прямоугольник машины в клетках карты */
+  near(T, s) {
+    return [-20, 20].some(d => T.rye(-1, s + d) + T.rye(1, s + d) > 0.02);
+  }
+  /** Карта едет за машиной: строки и столбцы, которые открылись впереди, ещё не примяты */
+  shift({ x, z }) {
+    const i = Math.floor(x * K),
+      j = Math.floor(z * K),
+      { data } = this;
+    if (this.i === null || Math.abs(i - this.i) >= N || Math.abs(j - this.j) >= N) {
+      if (this.i !== null) data.fill(0);
+      this.dirty = true;
+    } else {
+      const strip = (now, was, clear) => {
+        const d = Math.sign(now - was);
+        for (let k = was; k !== now; k += d) clear(mod(k + d + (d * N) / 2));
+        if (d) this.dirty = true;
+      };
+      strip(i, this.i, k => {
+        for (let r = 0; r < N; r++) data.fill(0, (r * N + k) * 4, (r * N + k + 1) * 4);
+      });
+      strip(j, this.j, k => data.fill(0, k * N * 4, (k + 1) * N * 4));
+    }
+    this.i = i;
+    this.j = j;
+  }
+  /** Кузов b ложится на стебли: колёса прижимают их к земле, между колёс они потом немного поднимаются */
   press(G, b, ds) {
     const T = G.kit.track,
       s = b.s,
-      { W, L } = b.c,
-      e = b.R.elements,
-      out = Math.max(T.val('BL', s) - b.x, b.x - T.val('BR', s)) + W / 2;
-    if (out < 0 || T.val('RYE', s) < 0.05) return;
-    const v = Math.hypot(b.v.x, b.v.z),
-      dx = v > 0.5 ? b.v.x / v : 0,
-      dz = v > 0.5 ? b.v.z / v : -1,
-      kx = NX / WX,
-      ks = NS / WS,
-      r = Math.hypot(W, L) / 2 + 0.2;
-    for (let i = Math.floor((b.x - r + WX / 2) * kx); i <= (b.x + r + WX / 2) * kx; i++)
-      for (let j = Math.floor((s - r) * ks); j <= (s + r) * ks; j++) {
-        if (i < 0 || i >= NX) continue;
-        const px = (i + 0.5) / kx - WX / 2 - b.x,
-          pz = -((j + 0.5) / ks - s),
-          lx = e[0] * px + e[2] * pz,
-          lz = e[6] * px + e[8] * pz;
-        if (Math.abs(lx) > W / 2 + 0.05 || Math.abs(lz) > L / 2 + 0.1) continue;
-        const o = ((((j % NS) + NS) % NS) * NX + i) * 4;
-        if (this.data[o] > 200 && v < 3) continue;
-        this.data[o] = 255;
-        this.data[o + 1] = 128 + 120 * (dx + lx * 0.12);
-        this.data[o + 2] = 128 + 120 * dz;
+      { W, L, track = 0.75 } = b.c,
+      side = b.x > 0 ? 1 : -1;
+    if (T.rye(side, s) < 0.05) return;
+    const out = (side > 0 ? b.x - T.val('BR', s) : T.val('BL', s) - b.x) + W / 2;
+    if (out < 0) return;
+    const e = b.R.elements,
+      h = T.val('H', s),
+      ch = Math.cos(h),
+      sh = Math.sin(h),
+      turn = (x, z) => [ch * x - sh * z, sh * x + ch * z], // из осей дороги в оси мира
+      [rx, rz] = turn(e[0], e[2]),
+      [bx, bz] = turn(e[6], e[8]),
+      v = Math.hypot(b.v.x, b.v.z),
+      [dx, dz] = v > 0.5 ? turn(b.v.x / v, b.v.z / v) : [-bx, -bz],
+      { x: X, z: Z } = T.spot(b.x, s, at),
+      r = Math.hypot(W, L) / 2 + 0.2,
+      D = this.data;
+    for (let i = Math.floor((X - r) * K); i <= (X + r) * K; i++)
+      for (let j = Math.floor((Z - r) * K); j <= (Z + r) * K; j++) {
+        const px = (i + 0.5) / K - X,
+          pz = (j + 0.5) / K - Z,
+          lx = rx * px + rz * pz,
+          lz = bx * px + bz * pz;
+        if (Math.abs(lx) > W / 2 + 0.04 || lz < 0.35 - L / 2 || lz > L / 2 + 0.1) continue;
+        const o = (mod(j) * N + mod(i)) * 4,
+          k = Math.abs(Math.abs(lx) - track) < 0.2 ? 255 : 165;
+        if (D[o] >= k && v < 3) continue;
+        D[o] = Math.max(D[o], k);
+        D[o + 1] = 128 + 120 * dx;
+        D[o + 2] = 128 + 120 * dz;
         this.dirty = true;
       }
     if (out > 0.3 && v > 4) this.chaff(G, b, v, Math.min(1, out / W), ds);
