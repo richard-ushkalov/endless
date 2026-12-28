@@ -240,7 +240,7 @@ export class Police {
   shoulder(s) {
     const T = this.road,
       type = T.on(s).type;
-    if (type === 'field' || type === 'touge' || T.tunnelAt(s) || T.nearGas(s, 70) || this.tr.block) return null;
+    if (type === 'field' || type === 'touge' || T.tunnelAt(s) || this.tr.block) return null;
     if (type === 'avenue' || type === 'fork' || type === 'ramp') return null;
     const w = T.nextWork(s - 60);
     if (w && s > w[0] - 260 && s < w[1] + 30) return null;

@@ -59,7 +59,7 @@ export class Block {
     if ((type !== 'hw' && type !== 'bridge' && type !== 'avenue') || T.lanes(s).length < 3) return false;
     for (const d of [-150, -100, -50, 40, 90])
       if (T.int('M', s + d) !== lanes || T.on(s + d).type !== type) return false;
-    if (!T.clear(s - 170, s + 60) || T.nearGas(s, 120) || T.nearBridge(s, 40)) return false;
+    if (!T.clear(s - 170, s + 60) || T.nearBridge(s, 40)) return false;
     const w = T.nextWork(s - 200);
     if (w && s > w[0] - 320 && s < w[1] + 120) return false;
     if (type === 'avenue') {

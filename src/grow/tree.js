@@ -2,20 +2,23 @@
 // листьями. Одно зерно — одно и то же дерево. Оси: x — к дороге, y — вверх, z — вдоль; корень в нуле.
 import * as THREE from 'three';
 import { Rng, lerp, sat, smooth } from '../rng.js';
-import { TWIG } from './leaf.js';
+import { ROWS, TWIG } from './leaf.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z),
   UP = V(0, 1, 0),
   TAU = Math.PI * 2;
 /** Кора: номер узора в шейдере. Листва — номер клетки атласа + 10 */
-export const BARK = { pine: 0, birch: 1, grey: 2, spruce: 3 };
+export const BARK = { pine: 0, birch: 1, grey: 2, spruce: 3, aspen: 4 };
 const CELL = Object.fromEntries(Object.entries(TWIG).map(([k, q]) => [k, q.at[0] + q.at[1] * 4]));
 export const BLADE = 30;
 
 /** Накопитель вершин: место, нормаль с затенением, картинка с видом поверхности, ветер */
 class Mesh {
-  constructor(seed) {
+  /** lod 3 — для глубины леса: ствол как у третьей сетки, а веток втрое меньше, зато крупнее */
+  constructor(seed, lod = 0) {
     this.r = new Rng(seed);
+    this.skip = lod > 2 ? 3 : 1;
+    this.twigs = 0;
     this.p = [];
     this.n = [];
     this.u = [];
@@ -76,6 +79,8 @@ class Mesh {
     up,
     { k = 1, fold = 0.45, droop = 0.25, rows = 2, ao = 1, phase = 0, flex = 0.3, flut = 1, round } = {},
   ) {
+    if (this.twigs++ % this.skip) return;
+    if (this.skip > 1) k *= 1.5;
     const { l, crop = 1 } = TWIG[cell],
       w = TWIG[cell].w * crop,
       [cx, cy] = TWIG[cell].at,
@@ -107,7 +112,7 @@ class Mesh {
           N,
           ao * lerp(0.7, 1, t),
           (cx + 0.5 + (crop / 2 - m) * x) / 4,
-          1 - (cy + lerp(1 - m, m, t)) / 4,
+          1 - (cy + lerp(1 - m, m, t)) / ROWS,
           10 + CELL[cell],
           phase + t * 0.15,
           flex * (0.7 + 0.5 * t),
@@ -185,11 +190,12 @@ const path = (n, f) => Array.from({ length: n }, (_, i) => f(i / (n - 1)));
 const round = (r, k = 1) => V((r.next() - 0.5) * 2 * k, (r.next() - 0.5) * 2 * k, (r.next() - 0.5) * 2 * k);
 
 /** Сосна: голый ствол, наверху прозрачная крона из лап с пучками хвои */
-export function pine(seed, lod) {
-  const M = new Mesh(seed),
-    r = M.r,
-    H = r.range(16, 21),
-    R = r.range(0.15, 0.22),
+export function pine(seed, lod, { tall = [16, 21], clear = [0.5, 0.62] } = {}) {
+  const M = new Mesh(seed, lod);
+  lod = Math.min(lod, 2);
+  const r = M.r,
+    H = r.range(...tall),
+    R = r.range(0.15, 0.22) * (H / 18.5) ** 0.6,
     b1 = r.range(-0.5, 0.5),
     b2 = r.range(-0.4, 0.4),
     ph = r.next() * 6,
@@ -199,10 +205,10 @@ export function pine(seed, lod) {
         y,
         b2 * Math.sin((y / H) * 3.1 + ph * 2) - b2 * Math.sin(ph * 2),
       ),
-    c0 = r.range(0.5, 0.62) * H,
+    c0 = r.range(...clear) * H,
     rad = y => R * (1 - 0.86 * Math.max(0, y / H) ** 1.35);
-  const N = [17, 9, 4][lod],
-    ys = path(N, t => -0.35 + (H + 0.3) * t ** 1.45);
+  const N = [17, 9, 7][lod], // у дальней сетки кольца внизу чаще: фары достают только до низа ствола
+    ys = path(N, t => -0.35 + (H + 0.3) * t ** (lod > 1 ? 1.9 : 1.45));
   M.tube(ys.map(trunk), ys.map(rad), [12, 6, 4][lod], BARK.pine, { flare: 0.55, flex: [0, 0.05] });
   // сухие сучья
   for (let i = 0; i < (lod ? 0 : 13); i++) {
@@ -285,26 +291,42 @@ export function pine(seed, lod) {
 }
 
 /** Ель: лапы от самой земли, свисают и приподнимают концы */
-export function spruce(seed, lod, small) {
-  const M = new Mesh(seed),
-    r = M.r,
-    H = small ? r.range(1.6, 3.4) : r.range(11, 17),
-    R = 0.0125 * H,
-    wide = small ? 0.34 * H : r.range(2.2, 3);
+export function spruce(seed, lod, small, { tall = [11, 17], low = [0.4, 1.4], kind = 'spruce' } = {}) {
+  const M = new Mesh(seed, lod);
+  lod = Math.min(lod, 2);
+  const r = M.r,
+    H = small ? r.range(1.6, 3.4) : r.range(...tall),
+    gold = kind === 'larch',
+    R = 0.0125 * Math.min(H, 13 + (H - 13) * 0.55),
+    wide = small ? 0.34 * H : r.range(2.2, 3) * (H / 14) ** 0.45;
   M.tube(
     path(lod ? 4 : 8, t => V(0.05 * Math.sin(t * 6), -0.3 + (H + 0.3) * t, 0.04 * Math.cos(t * 5))),
     path(lod ? 4 : 8, t => R * (1 - t) + 0.008),
     lod ? 4 : 8,
-    BARK.spruce,
+    gold ? BARK.pine : BARK.spruce,
     { flare: 0.4, flex: [0, 0.05] },
   );
-  const gap = small ? 0.17 * (1 + lod) : [0.5, 0.9, 1.9][lod];
-  for (let y = small ? 0.12 : r.range(0.4, 1.4); y < H - 0.15; y += gap * r.range(0.8, 1.2) * lerp(1, 0.6, y / H)) {
+  // внутри леса нижние лапы засохли от темноты: торчат голые сучья
+  const y0 = small ? 0.12 : r.range(...low);
+  if (!lod && !small)
+    for (let y = 1.2; y < y0; y += 0.24) {
+      const a = r.next() * TAU,
+        l = r.range(0.4, 1.7);
+      M.tube(
+        path(3, t => V(Math.cos(a) * l * t, y - 0.28 * l * t * t, Math.sin(a) * l * t)),
+        [0.016, 0.01, 0.003],
+        3,
+        BARK.spruce,
+        { phase: r.next(), flex: [0, 0.25] },
+      );
+    }
+  const gap = (small ? 0.17 * (1 + lod) : [0.5, 0.9, 1.9][lod] * Math.max(1, H / 15)) * (gold ? 1.12 : 1);
+  for (let y = y0; y < H - 0.15; y += gap * r.range(0.8, 1.2) * lerp(1, 0.6, y / H)) {
     const f = y / H,
       n = [small ? 5 : 7, 5, 4][lod];
     for (let q = 0; q < n; q++) {
       const a = (q / n) * TAU + r.next() * 0.9 + y * 3,
-        L = wide * (1 - f) ** 0.82 * r.range(0.72, 1.12) + 0.12,
+        L = wide * (1 - f) ** 0.82 * r.range(gold ? 0.5 : 0.72, 1.12) + 0.12,
         out = V(Math.cos(a), 0, Math.sin(a)),
         ph = r.next(),
         o = V(0, y, 0),
@@ -314,7 +336,7 @@ export function spruce(seed, lod, small) {
             .clone()
             .addScaledVector(out, L * u)
             .add(V(0, L * (drop * u + 0.38 * u ** 2.2), 0)),
-        len = TWIG.spruce.l * (small ? 0.5 : 1) * [1, 1.7, 3][lod],
+        len = TWIG[kind].l * (small ? 0.5 : 1) * [1, 1.7, 3][lod],
         m = Math.max(1, Math.ceil(L / (len * 0.62)));
       if (!lod && !small)
         M.tube(
@@ -328,8 +350,8 @@ export function spruce(seed, lod, small) {
         const u = e / m,
           c = at(u * 0.92 + 0.05),
           d = at(Math.min(1, u + 0.3)).sub(c),
-          k = (len / TWIG.spruce.l) * lerp(1.1, 0.72, u) * r.range(0.85, 1.1);
-        M.twig('spruce', c, d, UP, {
+          k = (len / TWIG[kind].l) * lerp(1.1, 0.72, u) * r.range(0.85, 1.1);
+        M.twig(kind, c, d, UP, {
           k,
           fold: 0.42,
           droop: 0.18,
@@ -341,7 +363,7 @@ export function spruce(seed, lod, small) {
         });
         if (!lod && !small && r.next() < 0.5)
           M.twig(
-            'spruce',
+            kind,
             c,
             V()
               .copy(out)
@@ -357,11 +379,12 @@ export function spruce(seed, lod, small) {
 }
 
 /** Берёза: белый ствол, тонкие плети с мелким жёлтым листом. arch — молодая, согнулась к дороге */
-export function birch(seed, lod, arch = 0) {
-  const M = new Mesh(seed),
-    r = M.r,
-    H = arch ? r.range(5, 7) : r.range(12, 16),
-    R = arch ? 0.04 : r.range(0.085, 0.13),
+export function birch(seed, lod, arch = 0, { tall = [12, 16] } = {}) {
+  const M = new Mesh(seed, lod);
+  lod = Math.min(lod, 2);
+  const r = M.r,
+    H = arch ? r.range(5, 7) : r.range(...tall),
+    R = arch ? 0.04 : r.range(0.085, 0.13) * (H / 14) ** 0.9,
     ph = r.next() * 6,
     trunk = y => {
       const t = y / H;
@@ -374,8 +397,8 @@ export function birch(seed, lod, arch = 0) {
             0.25 * Math.sin(t * 3 + ph * 2) - 0.25 * Math.sin(ph * 2),
           );
     },
-    n = [13, 7, 4][lod],
-    ys = path(n, t => -0.3 + (H + 0.3) * t);
+    n = [13, 7, 6][lod],
+    ys = path(n, t => -0.3 + (H + 0.3) * t ** (lod > 1 && !arch ? 1.7 : 1));
   M.tube(
     ys.map(y => trunk(Math.max(0, y)).add(V(0, Math.min(0, y), 0))),
     ys.map(y => R * (1 - 0.93 * sat(y / H) ** 1.1)),
@@ -481,10 +504,11 @@ export function broad(
   seed,
   lod,
   kind,
-  { H = 14, crown = 4.4, clear = 0.3, reach = 0, bark = BARK.grey, dense = 1 } = {},
+  { H = 14, crown = 4.4, clear = 0.3, reach = 0, bark = BARK.grey, dense = 1, tip = 0.0125 } = {},
 ) {
-  const M = new Mesh(seed),
-    r = M.r;
+  const M = new Mesh(seed, lod);
+  lod = Math.min(lod, 2);
+  const r = M.r;
   H *= r.range(0.9, 1.1);
   const mid = V(reach * 0.12 * crown, H * (clear + 1) * 0.5, 0),
     half = (H * (1 - clear)) / 2,
@@ -512,10 +536,9 @@ export function broad(
     N = pts.length,
     area = new Float32Array(N),
     kids = Array.from({ length: N }, () => []);
-  const TIP = 0.0125; // м: радиус самой тонкой ветки
   // толщина по закону труб: сечение ветки — сумма сечений того, что из неё растёт
   for (let i = N - 1; i > 0; i--) {
-    if (!area[i]) area[i] = TIP ** 2.15;
+    if (!area[i]) area[i] = tip ** 2.15; // радиус самой тонкой ветки, м
     area[par[i]] += area[i];
     kids[par[i]].push(i);
   }
@@ -627,6 +650,108 @@ export function bush(seed, lod, kind, { H = 1.9, spread = 1.1, stems = 15, reach
         flut: 1,
       });
     }
+  }
+  return M;
+}
+/** Сухостой: сосна, которая умерла стоя. Кора местами сошла, верхушку сломал ветер, остались обломки сучьев */
+export function snag(seed, lod) {
+  const M = new Mesh(seed, lod);
+  lod = Math.min(lod, 2);
+  const r = M.r,
+    H = r.range(5, 12),
+    R = r.range(0.13, 0.19),
+    lean = r.range(-0.05, 0.05),
+    trunk = y => V(lean * y, y, 0.4 * lean * y);
+  M.tube(
+    path([9, 6, 4][lod], t => trunk(-0.3 + (H + 0.3) * t)),
+    path([9, 6, 4][lod], t => R * (1 - 0.45 * t)),
+    [10, 6, 4][lod],
+    BARK.grey,
+    { flare: 0.5 },
+  );
+  // излом: щепа торчит вверх
+  for (let i = 0; i < (lod ? 0 : 7); i++) {
+    const a = r.next() * TAU,
+      o = trunk(H - 0.05).add(V(Math.cos(a) * R * 0.35, 0, Math.sin(a) * R * 0.35));
+    M.tube(
+      [o, o.clone().add(V(Math.cos(a) * 0.05, r.range(0.15, 0.55), Math.sin(a) * 0.05))],
+      [0.035, 0.006],
+      3,
+      BARK.grey,
+    );
+  }
+  for (let i = 0; i < [16, 7, 0][lod]; i++) {
+    const y = r.range(1.4, H - 0.3),
+      a = r.next() * TAU,
+      l = r.range(0.3, 1.6),
+      o = trunk(y),
+      d = V(Math.cos(a), r.range(-0.3, 0.2), Math.sin(a));
+    M.tube(
+      path(3, t => o.clone().addScaledVector(d, l * t)),
+      [0.03, 0.02, 0.008],
+      3,
+      BARK.grey,
+      { flex: [0, 0.05], phase: r.next() },
+    );
+  }
+  return M;
+}
+/** Поваленный ствол: лежит вдоль z, комель и обломки сучьев */
+export function log(seed, lod) {
+  const M = new Mesh(seed),
+    r = M.r,
+    L = r.range(5, 11),
+    R = r.range(0.13, 0.21),
+    n = [8, 5][lod] ?? 3,
+    bend = r.range(-0.4, 0.4),
+    at = t => V(bend * Math.sin(t * 3), R * lerp(0.75, 0.5, t), (t - 0.5) * L);
+  M.tube(
+    path(n, at),
+    path(n, t => R * (1 - 0.5 * t)),
+    [10, 6, 4][lod],
+    r.next() < 0.5 ? BARK.birch : BARK.grey,
+    {
+      flare: 0.5,
+    },
+  );
+  for (let i = 0; i < (lod ? 3 : 11); i++) {
+    const t = r.range(0.25, 0.98),
+      a = r.range(-0.5, Math.PI + 0.5),
+      l = r.range(0.3, 1.7),
+      o = at(t),
+      d = V(Math.cos(a), Math.abs(Math.sin(a)) * 0.9 + 0.1, r.range(0.1, 0.7));
+    M.tube(
+      path(3, u => o.clone().addScaledVector(d, l * u)),
+      [0.025, 0.015, 0.005],
+      3,
+      BARK.spruce,
+      { flex: [0, 0.2], phase: r.next() },
+    );
+  }
+  return M;
+}
+/** Сухой бурьян: несколько стеблей с зонтиками, каждый — своей веточкой с картинки, крест-накрест */
+export function weed(seed, lod) {
+  const M = new Mesh(seed),
+    r = M.r;
+  for (let i = 0; i < (lod ? 4 : 7); i++) {
+    const a = r.next() * TAU,
+      q = 0.3 * Math.sqrt(r.next()),
+      b = r.next() * TAU,
+      o = V(Math.cos(b) * q, -0.04, Math.sin(b) * q),
+      d = V(Math.cos(a) * 0.16, 1, Math.sin(a) * 0.16),
+      k = r.range(0.62, 1.15),
+      ph = r.next();
+    for (let e = 0; e < (lod ? 1 : 2); e++)
+      M.twig('weed', o, d, V(Math.cos(a + e * 1.57), 0, Math.sin(a + e * 1.57)), {
+        k,
+        fold: 0.35,
+        droop: 0.12,
+        rows: lod ? 2 : 4,
+        phase: ph,
+        flex: 0.7,
+        flut: 0.5,
+      });
   }
   return M;
 }

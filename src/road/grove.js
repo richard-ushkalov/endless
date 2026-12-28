@@ -1,21 +1,27 @@
-// Что растёт вдоль дороги: клетка по 16 м, в ней список [порода, x, y, s, размер, наклон, случайное, поворот].
-// Считается из номера трассы один раз; картинка и опавшие листья берут отсюда одно и то же.
+// Что растёт вдоль дороги: клетка по 16 м, в ней список растений — порода, место, размер, наклон, поворот. Считается из
+// номера трассы один раз; картинка, опавшие листья, звук и сами стволы, о которые бьются, берут отсюда одно и то же.
 import { hash, lerp, noise1, sat, smooth } from '../rng.js';
 
 export const CELL = 16;
 const TAU = Math.PI * 2;
 /** Сколько вариантов у каждой породы */
 export const KINDS = {
-  pine: 3,
-  spruce: 2,
+  pine: 4,
+  spruce: 3,
+  larch: 2,
   sapling: 2,
-  birch: 2,
+  birch: 3,
   arch: 2,
+  aspen: 2,
+  bare: 2,
   maple: 2,
   linden: 2,
-  oak: 1,
+  oak: 2,
+  snag: 2,
+  log: 2,
   rowan: 2,
   hazel: 2,
+  weed: 2,
   fern: 2,
   turf: 3,
   reed: 2,
@@ -25,14 +31,18 @@ export const KINDS = {
  * Сверяет их с сеткой test/physics.mjs
  */
 export const TRUNK = {
-  pine: [0.211, 0.206, 0.203],
-  spruce: [0.228, 0.205],
+  pine: [0.224, 0.21, 0.258, 0.267],
+  spruce: [0.203, 0.239, 0.296],
+  larch: [0.238, 0.268],
   sapling: [0.022, 0.024],
-  birch: [0.12, 0.097],
+  birch: [0.122, 0.137, 0.112],
   arch: [0.038, 0.037],
-  maple: [0.2, 0.193],
-  linden: [0.177, 0.185],
-  oak: [0.221],
+  aspen: [0.09, 0.082],
+  bare: [0.207, 0.143],
+  maple: [0.194, 0.201],
+  linden: [0.236, 0.2],
+  oak: [0.177, 0.156],
+  snag: [0.141, 0.198],
 };
 const SAP = 100e6; // Па: на таком напряжении ломается живая древесина. В покое — вдвое раньше, но удар длится миг
 /**
@@ -46,35 +56,108 @@ export function trunk(e) {
   return { x: e.x, y: e.y, s: e.s, r, h: 9, snap: (SAP * Math.PI * r ** 3) / 4 / 0.55, give: 0.2 + 3 * r, tree: e };
 }
 /** Чьи листья падают */
-export const LEAFY = { birch: 'birch', arch: 'birch', maple: 'maple', linden: 'linden', oak: 'oak', hazel: 'linden' };
+export const LEAFY = {
+  birch: 'birch',
+  arch: 'birch',
+  aspen: 'linden',
+  maple: 'maple',
+  linden: 'linden',
+  oak: 'oak',
+  hazel: 'linden',
+};
 
 const choose = (list, r) => {
   for (const [n, w] of list) if ((r -= w) < 0) return n;
   return list[0][0];
 };
-const MIX = {
-  grove: [
-    ['pine', 0.8],
-    ['birch', 0.12],
-    ['spruce', 0.08],
-  ],
-  alley: [
-    ['birch', 0.3],
-    ['oak', 0.25],
-    ['maple', 0.25],
-    ['pine', 0.2],
-  ],
-  hw: [
-    ['pine', 0.34],
-    ['spruce', 0.27],
-    ['birch', 0.27],
-    ['oak', 0.12],
-  ],
+/**
+ * Какой бывает лес: кто растёт и в какой доле, во сколько раз деревья меньше или больше обычных, как близко стоят, сколько
+ * под ними подлеска
+ */
+const STAND = {
+  pines: {
+    mix: [
+      ['pine', 0.8],
+      ['birch', 0.08],
+      ['spruce', 0.07],
+      ['larch', 0.05],
+    ],
+    size: [0.88, 1.18],
+    gap: 1.8,
+    low: 0.4,
+  },
+  spruces: {
+    mix: [
+      ['spruce', 0.75],
+      ['pine', 0.09],
+      ['birch', 0.08],
+      ['bare', 0.08],
+    ],
+    size: [0.72, 1.12],
+    gap: 1.7,
+    low: 0.5,
+  },
+  birches: {
+    mix: [
+      ['birch', 0.62],
+      ['aspen', 0.18],
+      ['spruce', 0.1],
+      ['bare', 0.1],
+    ],
+    size: [0.72, 1.08],
+    gap: 1.4,
+    low: 0.85,
+  },
+  gold: {
+    mix: [
+      ['larch', 0.44],
+      ['pine', 0.28],
+      ['birch', 0.16],
+      ['spruce', 0.12],
+    ],
+    size: [0.85, 1.15],
+    gap: 1.8,
+    low: 0.55,
+  },
+  // молодняк на старой вырубке: тесно, тонко, сквозь него ничего не видно
+  thicket: {
+    mix: [
+      ['birch', 0.42],
+      ['spruce', 0.32],
+      ['aspen', 0.14],
+      ['pine', 0.12],
+    ],
+    size: [0.26, 0.5],
+    gap: 1,
+    low: 1,
+  },
+  park: {
+    mix: [
+      ['oak', 0.22],
+      ['maple', 0.2],
+      ['birch', 0.2],
+      ['aspen', 0.14],
+      ['bare', 0.12],
+      ['pine', 0.12],
+    ],
+    size: [0.78, 1.14],
+    gap: 2.2,
+    low: 0.8,
+  },
 };
+/** Лес меняется вдоль дороги кусками по сотне метров, у каждой стороны свой; r размывает границу между кусками */
+function stand(t, s, side, r) {
+  const at = s + side * 1700 + (r - 0.5) * 26,
+    young = noise1(at / 90, t.seed + 61),
+    who = noise1(at / 150, t.seed + 62);
+  if (young > 0.42) return STAND.thicket;
+  if (t.on(s).type === 'alley') return STAND.park;
+  return who < -0.32 ? STAND.spruces : who < 0.12 ? STAND.pines : who < 0.36 ? STAND.gold : STAND.birches;
+}
 
 export function plants(t, k) {
   return t.once('wood', k, () => {
-    const base = kind => (kind === 'turf' ? 0.3 : kind === 'arch' ? 5 : 1.6),
+    const base = kind => (kind === 'turf' || kind === 'weed' ? 0.3 : kind === 'arch' ? 5 : 1.6),
       o = [],
       a = k * CELL,
       seen = [];
@@ -113,18 +196,19 @@ export function plants(t, k) {
       if (!old && type !== 'hw') continue;
       if (!old) {
         // КАД: лес стоит за отбойником и канавой, слева — за встречным полотном
-        for (let j = 0; j < 26; j++) {
+        for (let j = 0; j < 40; j++) {
           const s = a + h(10, sd + j) * CELL,
-            row = j % 4,
-            dens = t.at(s, 'wood') * (0.75 + 0.5 * noise1(s / 60, t.seed + 77));
+            row = j % 5,
+            dens = t.at(s, 'wood') * (0.8 + 0.5 * noise1(s / 60, t.seed + 77));
           if (h(11, sd + j) > dens || t.tunnelAt(s) || t.inTunnel(s) > -40 || t.nearBridge(s, 11)) continue;
           const ox = t.val('OX', s),
             e = side > 0 ? edge(s) : ox > t.val('BL', s) - 40 ? -ox + 19.8 : edge(s),
-            x = side * (e + 4.2 + row * 4.6 + h(12, sd + j) * 4);
+            x = side * (e + 4.2 + row * 4.4 + h(12, sd + j) * 4),
+            S = stand(t, s, side, h(15, sd + j));
           if (side > 0 && t.inYard(x, s) > -3) continue;
-          if (t.avoid?.(x, s, 6) || !free(x, s, 2.6)) continue;
-          // мимо них едут на полной скорости и за отбойником: хватает второй, лёгкой сетки
-          put(choose(MIX.hw, h(13, sd + j)), x, s, lerp(0.75, 1.15, h(14, sd + j)), { far: 1 });
+          if (t.avoid?.(x, s, 6) || !free(x, s, Math.max(S.gap, 1.7))) continue;
+          // мимо них едут на полной скорости и за отбойником: хватает второй, лёгкой сетки, а в глубине — третьей
+          put(choose(S.mix, h(13, sd + j)), x, s, lerp(...S.size, h(14, sd + j)), { far: side < 0 || row > 2 ? 2 : 1 });
         }
         for (let j = 0; j < 90; j++) {
           const s = a + h(20, sd + j) * CELL,
@@ -135,8 +219,9 @@ export function plants(t, k) {
           if (side > 0 && t.inYard(x, s) > -0.4) continue;
           if (t.avoid?.(x, s, 4)) continue;
           const u = h(23, sd + j);
-          if (u < 0.72) put('turf', x, s, lerp(0.8, 1.7, h(24, sd + j)));
-          else if (u < 0.9) put('reed', x, s, lerp(0.7, 1.1, h(24, sd + j)));
+          if (u < 0.66) put('turf', x, s, lerp(0.8, 1.7, h(24, sd + j)));
+          else if (u < 0.8) put('reed', x, s, lerp(0.7, 1.1, h(24, sd + j)));
+          else if (u < 0.9) put('weed', x, s, lerp(0.7, 1.25, h(24, sd + j)));
           else if (Math.abs(x) > e + 2) put(u < 0.96 ? 'hazel' : 'rowan', x, s, lerp(0.7, 1.2, h(24, sd + j)));
         }
         continue;
@@ -156,23 +241,32 @@ export function plants(t, k) {
         }
       }
       // сам лес: ближние ряды подробные, дальше стволы проще
-      const M = MIX[type],
-        first = type === 'alley' ? 7 : 2.3;
-      for (let j = 0; j < 30; j++) {
+      const first = type === 'alley' ? 7 : 2.3,
+        here = stand(t, a + 8, side, 0.5);
+      for (let j = 0; j < 66; j++) {
         const s = a + h(30, sd + j) * CELL,
-          u = h(31, sd + j),
-          d = first + 24 * u ** 1.5,
-          x = side * (edge(s) + d);
-        if (h(32, sd + j) > 0.86 || !free(x, s, type === 'grove' ? 1.9 : 2.6)) continue;
-        const kind = choose(M, h(33, sd + j)),
-          near = d < first + 2.4,
-          size = lerp(0.8, 1.14, h(34, sd + j));
+          d = first + 31 * h(31, sd + j) ** 1.75,
+          x = side * (edge(s) + d),
+          S = stand(t, s, side, h(37, sd + j));
+        if (h(32, sd + j) > 0.9 || !free(x, s, S.gap)) continue;
+        const near = d < first + 2.4;
         // у края стволы чуть наклонены к свету, то есть к дороге
-        put(kind, x, s, size, {
-          far: d > 13,
+        put(choose(S.mix, h(33, sd + j)), x, s, lerp(...S.size, h(34, sd + j)), {
+          far: d > 19 ? 2 : d > 11 ? 1 : 0,
           lean: near ? 0.0016 + 0.0035 * h(35, sd + j) : 0,
           rot: near ? rot0 + (h(36, sd + j) - 0.5) * 0.7 : undefined,
         });
+      }
+      // старый лес убирать некому: сухостой стоит, поваленные стволы лежат
+      if (h(38, sd) < 0.24) {
+        const s = a + h(39, sd) * CELL,
+          x = side * (edge(s) + first + 1.5 + 12 * h(45, sd));
+        if (free(x, s, 1.4)) put('snag', x, s, lerp(0.8, 1.2, h(46, sd)));
+      }
+      if (h(47, sd) < 0.26) {
+        const s = a + h(48, sd) * CELL,
+          x = side * (edge(s) + first + 4 + 9 * h(49, sd));
+        put('log', x, s, lerp(0.8, 1.15, h(55, sd)), { sink: 0.03 });
       }
       // согнутые над дорогой: берёзка дугой, раз в несколько десятков метров
       if (h(40, sd) < 0.42) {
@@ -180,10 +274,10 @@ export function plants(t, k) {
           x = side * (edge(s) + 1.5 + 0.9 * h(42, sd));
         put('arch', x, s, lerp(0.85, 1.1, h(43, sd)), { rot: rot0 + (h(44, sd) - 0.5) * 0.9 });
       }
-      for (let j = 0; j < 9; j++) {
+      for (let j = 0; j < 14; j++) {
         const s = a + h(50, sd + j) * CELL,
-          x = side * (edge(s) + 1.7 + 6 * h(51, sd + j)),
-          u = h(52, sd + j);
+          x = side * (edge(s) + 1.7 + 8 * h(51, sd + j)),
+          u = h(52, sd + j) / (0.35 + 0.75 * here.low);
         if (u < 0.34) put('sapling', x, s, lerp(0.6, 1.1, h(53, sd + j)));
         else if (u < 0.62) put(h(54, sd + j) < 0.5 ? 'rowan' : 'hazel', x, s, lerp(0.7, 1.15, h(53, sd + j)));
       }
@@ -203,12 +297,16 @@ export function plants(t, k) {
           side * (edge(s) + d),
           s,
           lerp(0.75, 1.5, h(74, sd + j)) * lerp(0.75, 1.1, sat(d)),
-          {},
         );
       }
+      // бурьян: пятнами, там, где светлее
+      for (let j = 0; j < 9; j++) {
+        const s = a + h(80, sd + j) * CELL,
+          d = 0.9 + 2.6 * h(81, sd + j);
+        if (h(82, sd + j) > 0.42 + 0.9 * noise1(s / 14 + side * 3, t.seed + 33)) continue;
+        put('weed', side * (edge(s) + d), s, lerp(0.6, 1.15, h(83, sd + j)));
+      }
     }
-    const by = {};
-    for (const q of o) (by[q.kind] ??= []).push([q.x, q.y, q.s, q.far, q.size, q.lean, q.r, q.rot]);
-    return { all: o, by };
+    return { all: o };
   });
 }

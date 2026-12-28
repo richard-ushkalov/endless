@@ -244,6 +244,8 @@ export function leaf(g, n, kind, x, y, px, rot, r, { tilt = [0, 0], shade = 1, s
 }
 
 export const CELL = 512;
+/** Рядов в атласе: три с ветками, под ними два с одиночными листьями */
+export const ROWS = 5;
 /** Клетки атласа: [столбец, строка], размеры в метрах — ширина и длина; crop — какая доля ширины занята */
 export const TWIG = {
   maple: { at: [0, 0], w: 0.47, l: 0.47 },
@@ -254,6 +256,10 @@ export const TWIG = {
   spruce: { at: [1, 1], w: 0.8, l: 0.8 },
   rowan: { at: [2, 1], w: 0.48, l: 0.48, crop: 0.9 },
   fern: { at: [3, 1], w: 0.42, l: 0.95 },
+  larch: { at: [0, 2], w: 0.5, l: 0.8, crop: 0.7 },
+  bare: { at: [1, 2], w: 0.9, l: 0.9 },
+  aspen: { at: [2, 2], w: 0.5, l: 0.5, crop: 0.8 },
+  weed: { at: [3, 2], w: 0.62, l: 1.25, crop: 0.9 },
 };
 /** Одиночные листья: по 8 оттенков, клетки по 256 */
 export const LEAVES = ['maple', 'oak', 'birch', 'linden'];
@@ -266,8 +272,8 @@ function pen(w, h) {
   return c.getContext('2d', { willReadFrequently: false });
 }
 export function atlas() {
-  const g = pen(S, S),
-    n = pen(S, S),
+  const g = pen(S, CELL * ROWS),
+    n = pen(S, CELL * ROWS),
     r = new Rng(77);
   n.lineCap = g.lineCap = 'round';
   const stick = (x0, y0, x1, y1, w, c, bend = 0) => {
@@ -334,6 +340,7 @@ export function atlas() {
   spray('linden', 13, 138, 1.3, 1);
   spray('oak', 14, 165, 1.2, 1);
   spray('birch', 20, 48, 0.95, 0);
+  spray('aspen', 12, 104, 1.25, 0);
   // рябина: лист из многих листочков
   inCell(TWIG.rowan.at, () => {
     for (let f = 0; f < 5; f++) {
@@ -430,6 +437,84 @@ export function atlas() {
         twig(x0, CELL - 24 - i * 31, s * (0.95 + 0.12 * r.next()), (235 - i * 13) * (0.8 + 0.25 * r.next()), r.next());
     twig(x0, CELL - 20, 0, CELL - 60, 1);
   });
+  // ---------- лиственница: хвоя пучками, перед тем как осыпаться — золотая
+  inCell(TWIG.larch.at, () => {
+    const tuft = (x, y, z) => {
+        for (let q = 0; q < 34; q++)
+          needle(
+            x,
+            y,
+            r.next() * TAU,
+            17 + 13 * r.next(),
+            2.3,
+            green(0.5 + 0.6 * z, [150, 104, 26], [216, 170, 58]),
+            z,
+          );
+      },
+      shoot = (x, y, a, L, z) => {
+        stick(x, y, x + Math.sin(a) * L, y - Math.cos(a) * L, 4, '#4a3322', 6);
+        for (let d = 14; d < L; d += 15 + 9 * r.next()) tuft(x + Math.sin(a) * d, y - Math.cos(a) * d, z * r.next());
+      };
+    for (let i = 0; i < 9; i++)
+      for (const s of [-1, 1])
+        shoot(CELL / 2, CELL - 40 - i * 48, s * (0.75 + 0.3 * r.next()), (185 - i * 11) * (0.6 + 0.4 * r.next()), 1);
+    shoot(CELL / 2, CELL, 0, CELL - 36, 1);
+  });
+  // ---------- голая ветка: листья уже облетели, остались последние
+  inCell(TWIG.bare.at, () => {
+    const fork = (x, y, a, L, w) => {
+      const X = x + Math.sin(a) * L,
+        Y = y - Math.cos(a) * L;
+      stick(x, y, X, Y, w, w > 3 ? '#3b2f26' : '#4c3b2e', (r.next() - 0.5) * L * 0.16);
+      if (L < 34) {
+        if (r.next() < 0.07) leaf(g, n, 'aspen', X, Y + 14, 34, a + r.next(), r, { tilt: tilt(1), shade: 0.8 });
+        return;
+      }
+      for (let i = 0; i < 3; i++) {
+        const t = 0.35 + 0.3 * i + 0.1 * r.next();
+        fork(
+          lerp(x, X, t),
+          lerp(y, Y, t),
+          a + (i % 2 ? 1 : -1) * (0.45 + 0.4 * r.next()),
+          L * (0.62 - 0.1 * i),
+          w * 0.62,
+        );
+      }
+    };
+    fork(CELL / 2, CELL, 0, 330, 7);
+  });
+  // ---------- сухой бурьян: стебель с зонтиками семян, стоит до снега
+  inCell(TWIG.weed.at, () => {
+    const dry = () => css([lerp(92, 140, r.next()), lerp(70, 108, r.next()), lerp(42, 66, r.next())], 0.9),
+      cap = (x, y, a, R) => {
+        for (let i = 0; i < 13; i++) {
+          const u = (i / 12 - 0.5) * 1.9,
+            X = x + Math.sin(a + u) * R,
+            Y = y - Math.cos(a + u) * R * 0.8;
+          stick(x, y, X, Y, 1.8, dry());
+          for (let k = 0; k < 9; k++) needle(X, Y, a + u + (r.next() - 0.5) * 2.4, 5 + 9 * r.next(), 3.2, dry(), 0.7);
+        }
+      };
+    stick(CELL / 2, CELL, CELL / 2 + 8, 84, 6, '#5d4930', -14);
+    cap(CELL / 2 + 8, 84, 0.05, 66);
+    for (const [y, s, L] of [
+      [330, -1, 150],
+      [270, 1, 140],
+      [200, -1, 96],
+      [176, 1, 84],
+    ]) {
+      const a = s * 0.62;
+      stick(CELL / 2, y, CELL / 2 + Math.sin(a) * L, y - Math.cos(a) * L, 3.4, '#6a5436', s * -10);
+      cap(CELL / 2 + Math.sin(a) * L, y - Math.cos(a) * L, a * 0.6, 46);
+    }
+    // засохшие листья у стебля
+    for (let i = 0; i < 9; i++) {
+      const y = 470 - i * 34,
+        a = (i % 2 ? 1 : -1) * (1.5 + 0.7 * r.next());
+      for (let k = 0; k < 16; k++)
+        needle(CELL / 2, y, a + (r.next() - 0.5) * 0.35, 30 + 34 * r.next(), 3.4, dry(), 0.5);
+    }
+  });
   // ---------- папоротник: перья по обе стороны стебля, осенью бурый с зеленью
   inCell(TWIG.fern.at, () => {
     const x0 = CELL / 2;
@@ -463,7 +548,7 @@ export function atlas() {
   LEAVES.forEach((kind, row) => {
     for (let i = 0; i < 8; i++) {
       const x = i * 256 + 128,
-        y = CELL * 2 + row * 256;
+        y = CELL * 3 + row * 256;
       leaf(g, n, kind, x, y + 206, 188, 0, r, { shade: 1 });
     }
   });

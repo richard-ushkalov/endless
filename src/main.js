@@ -5,7 +5,7 @@ import { Game } from './game/game.js';
 import { present } from './view/view.js';
 import { onDoor } from './view/walk.js';
 import { Pace } from './view/pace.js';
-import { chart } from './ui/map.js';
+import { notes } from './ui/notes.js';
 import { crossing, hop, Joins, swing } from './road/join.js';
 import { Store, SEEDS, HOME_SEED } from './game/store.js';
 import { Settings } from './game/settings.js';
@@ -209,7 +209,7 @@ function missing() {
       dials: G.hud === 'full' || G.view !== 0 || inp.isTouch,
       rec: G.state !== 'menu',
       hide: G.hideHud,
-      map: G.state === 'run' ? chart(G) : null,
+      notes: G.state === 'run' || G.state === 'crash' ? () => notes(G) : null,
     };
     for (const m of G.mods) m.hud?.(h, G);
     return h;

@@ -1,4 +1,4 @@
-// Земля по сторонам, лес и дома вдали.
+// Земля по сторонам и дальний лес.
 import * as THREE from 'three';
 import { hash } from '../../rng.js';
 import { SIDE } from '../plan.js';
@@ -6,7 +6,6 @@ import { LOT, isle, lotNear, rim } from '../lot.js';
 import { BANDS } from '../path.js';
 import { relief, sst, HILL } from '../strip.js';
 import { landVS, landFS } from '../shade/land.js';
-import { bldVS, bldFS } from '../shade/building.js';
 import { plants } from '../shade/tree.js';
 import { card, cross, pick } from '../../draw/flora.js';
 
@@ -20,62 +19,6 @@ export function land(W, sh) {
     side: THREE.DoubleSide,
   });
   for (const g of relief(BANDS.length)) W.add(g, m, 12);
-}
-
-export function houses(W, sh) {
-  const bg = new THREE.InstancedBufferGeometry(),
-    bx = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  for (const n of ['position', 'normal', 'uv']) bg.setAttribute(n, bx.attributes[n]);
-  bg.setIndex(bx.index);
-  const mb = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3,
-    uniforms: sh,
-    vertexShader: bldVS,
-    fragmentShader: bldFS,
-  });
-  const HT = [15, 26, 26, 27, 48, 48, 63, 74];
-  const PER = 4;
-  W.pool(
-    bg,
-    mb,
-    46,
-    860,
-    100,
-    (t, k, j) => {
-      const h = a => hash(t.seed, 80 + j * 7 + a, k),
-        s = (k + h(0) * 0.7) * 46,
-        d = t.at(s, 'town');
-      const type = t.on(s).type;
-      if (
-        type === 'knot' ||
-        type === 'touge' ||
-        type === 'field' ||
-        type === 'avenue' ||
-        type === 'bridge' ||
-        (j < 2 && type !== 'hw')
-      )
-        return null;
-      if (h(1) > d * (j < 2 ? 0.62 : 0.9) || t.tunnelAt(s) || t.tunnelAt(s + 40) || t.nearBridge(s, 62)) return null;
-      const left = j % 2,
-        near = j < 2;
-      if (t.avoid?.(j % 2 ? -110 : 110, s, 150)) return null;
-      const x = near ? 40 + h(2) * 38 + (!left && t.yard(s, 40) ? 38 : 0) : 95 + h(2) * 190;
-      const slab = h(3) < 0.55;
-      const H = HT[(h(4) * (near ? 4 : 8)) | 0];
-      return [
-        left ? -x - 22 : x,
-        -1.2,
-        s,
-        0,
-        slab ? 13 : 20 + h(5) * 8,
-        H,
-        slab ? 44 + h(6) * 60 : 20 + h(5) * 8,
-        h(7) * 0.98 + 0.01,
-      ];
-    },
-    0,
-    PER,
-  );
 }
 
 /** Кто где растёт: доли пород */

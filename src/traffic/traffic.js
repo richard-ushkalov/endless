@@ -320,7 +320,7 @@ export class Traffic {
     c.x = this.road.val('OX', c.s) - 3.2 - c.k * 3.6 + c.off;
     if (dt) c.yaw = Math.atan2((c.x - x) / dt, c.v);
   }
-  /** Сломавшийся на обочине или клиент у колонки */
+  /** Сломавшийся на обочине */
   stands(p) {
     const r = this.r,
       road = this.road,
@@ -329,19 +329,12 @@ export class Traffic {
       this.hide(q);
       this.nextPark = p.s + 900 + r.next() * 1700;
     }
-    if (q.state === 'off' && p.s + 520 > this.nextPark && !road.nearGas(p.s + 420, 460)) {
+    if (q.state === 'off' && p.s + 520 > this.nextPark) {
       const s = this.nextPark < p.s + 200 ? p.s + 520 : this.nextPark;
       if (road.tunnelAt(s) || !road.plain(s, s, 60)) this.nextPark = s + 200;
       else {
         this.setType(q, r.pick(['hatch', 'sedan', 'old', 'van', 'suv']), r.int(1e9));
         Object.assign(q, still, { s, x: road.sideR(s) - 1.33, yaw: 0.03, state: 'parked', seen: false, haz: 1 });
-      }
-    }
-    if (q.state === 'off') {
-      const g = road.nearGas(p.s + 300, 260);
-      if (g && g > p.s + 60) {
-        this.setType(q, r.pick(['hatch', 'sedan', 'suv', 'old']), r.int(1e9));
-        Object.assign(q, still, { s: g + r.pick([-6.3, 1.7, 9.6]), x: 19.35, state: 'parked', seen: true });
       }
     }
   }

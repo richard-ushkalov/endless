@@ -1,7 +1,6 @@
-// Путепровод над трассой: балки, опоры, стенки, насыпи, баннер на перилах и машины наверху.
+// Путепровод над трассой: балки, опоры, стенки, насыпи и машины наверху.
 import * as THREE from 'three';
 import { Build } from './build.js';
-import { SIGN } from '../draw/textures.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z),
   sst = (a, b, x) => {
@@ -83,8 +82,6 @@ export function bridgeGeo() {
       .box(x, 16.7, z + k * 2.9, 0.26, 0.09, 0.74, S, { bottom: [1, 1, 1, 2] });
   return b.geo();
 }
-export const bannerGeo = () =>
-  new Build().box(0.9, 8.93, 5.44, 10.9, 1.17, 0.02, [0.1, 0.1, 0.1, 0], { col: [1, 1, 1, 20], uv: SIGN.ban }).geo();
 export function overCars(dir) {
   // три машины по мосту: из-под него видны только крыши и огни
   const b = new Build(),

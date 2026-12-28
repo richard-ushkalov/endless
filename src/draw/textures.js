@@ -1,4 +1,4 @@
-// Всё нарисованное: номера, ливреи, указатели, щиты, деревья. Рисуем на canvas при старте.
+// Всё нарисованное: номера, ливреи, знаки. Рисуем на canvas при старте.
 import * as THREE from 'three';
 import { Rng } from '../rng.js';
 import { DASH } from '../ui/font.js';
@@ -239,198 +239,27 @@ export function decalAtlas() {
 }
 
 export const SIGN = {}; // имя -> [u0,v0,u1,v1]
+/** Знаки: камера, ремонт, шашечки такси. Куда ведёт дорога, пишут таблички из plates.js */
 export function signAtlas() {
-  const [c, g] = cv(2048, 2048);
+  const W = 1024,
+    H = 512,
+    [c, g] = cv(W, H);
   g.fillStyle = '#000';
-  g.fillRect(0, 0, 2048, 2048);
+  g.fillRect(0, 0, W, H);
   const reg = (n, x, y, w, h) => {
-    SIGN[n] = [(x + 2) / 2048, 1 - (y + h - 2) / 2048, (x + w - 2) / 2048, 1 - (y + 2) / 2048];
+    SIGN[n] = [(x + 2) / W, 1 - (y + h - 2) / H, (x + w - 2) / W, 1 - (y + 2) / H];
     g.save();
     g.beginPath();
     g.rect(x, y, w, h);
     g.clip();
     g.translate(x, y);
   };
-  const arrow = (x, y, s, a = 0) => {
-    g.save();
-    g.translate(x, y);
-    g.rotate(a);
-    g.scale(s, s);
-    g.beginPath();
-    g.moveTo(-9, 50);
-    g.lineTo(-9, -8);
-    g.lineTo(-30, 12);
-    g.lineTo(-30, -14);
-    g.lineTo(0, -46);
-    g.lineTo(30, -14);
-    g.lineTo(30, 12);
-    g.lineTo(9, -8);
-    g.lineTo(9, 50);
-    g.fill();
-    g.restore();
-  };
-  const board = (n, x, y, bg, rows) => {
-    reg(n, x, y, 1024, 340);
-    g.fillStyle = bg;
-    g.fillRect(0, 0, 1024, 340);
-    g.strokeStyle = '#eef1f2';
-    g.lineWidth = 8;
-    g.strokeRect(14, 14, 996, 312);
-    g.fillStyle = '#eef1f2';
-    g.textBaseline = 'middle';
-    rows.forEach(([t, km, a], i) => {
-      const yy = rows.length === 1 ? 170 : 105 + i * 130;
-      arrow(82, yy, 0.95, a);
-      g.textAlign = 'left';
-      fit(g, t, km ? 660 : 820, 112, DASH);
-      g.fillText(t, 152, yy + 4);
-      if (km) {
-        g.textAlign = 'right';
-        g.font = `700 112px ${DASH}`;
-        g.fillText(km, 976, yy + 4);
-      }
-    });
-    g.restore();
-  };
-  board('g0', 0, 0, '#0d3f86', [
-    ['Центр', '9', 0],
-    ['Аэропорт', '27', 0],
-  ]);
-  board('g1', 1024, 0, '#0b5a34', [
-    ['Северный лес', '34', 0.75],
-    ['Кольцевая', '', 0],
-  ]);
-  board('g2', 0, 340, '#0d3f86', [
-    ['Дамский проезд', '1', 0.75],
-    ['Поддавки', '16', 0],
-  ]);
-  board('g3', 1024, 340, '#0b5a34', [
-    ['Большая дорога', '64', 0],
-    ['Дебют', '3', 0.75],
-  ]);
-  const vms = (n, x, y, a, b) => {
-    reg(n, x, y, 1024, 200);
-    g.fillStyle = '#050505';
-    g.fillRect(0, 0, 1024, 200);
-    g.fillStyle = '#ff9d1e';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    fit(g, a, 960, 92, DASH);
-    g.fillText(a, 512, 56);
-    fit(g, b, 960, 92, DASH);
-    g.fillText(b, 512, 150);
-    g.fillStyle = '#050505';
-    for (let k = 0; k < 1024; k += 7) g.fillRect(k, 0, 2, 200);
-    for (let k = 0; k < 200; k += 7) g.fillRect(0, k, 1024, 2);
-    g.restore();
-  };
-  vms('v0', 0, 680, 'МОКРЫЙ АСФАЛЬТ', 'ДЕРЖИ ДИСТАНЦИЮ');
-  vms('v1', 1024, 680, 'ТУМАН  34 КМ', 'СБАВЬ СКОРОСТЬ');
-  const ads = [
-    n => {
-      g.fillStyle = '#eda013';
-      g.fillRect(0, 0, 682, 340);
-      g.fillStyle = '#141414';
-      fit(g, 'ШИНОМОНТАЖ', 620, 124, DASH);
-      g.fillText('ШИНОМОНТАЖ', 341, 110);
-      g.font = `700 150px ${DASH}`;
-      g.fillText('24 часа', 341, 246);
-    },
-    n => {
-      g.fillStyle = '#0f1b2b';
-      g.fillRect(0, 0, 682, 340);
-      g.fillStyle = '#e9e2cf';
-      fit(g, 'КЛУБ ШАШИСТОВ', 620, 108, DASH);
-      g.fillText('КЛУБ ШАШИСТОВ', 341, 96);
-      g.font = `400 56px ${DASH}`;
-      g.fillText('по четвергам, Дамская, 64', 341, 176);
-      for (let k = 0; k < 9; k++) {
-        g.fillStyle = k % 2 ? '#e9e2cf' : '#c23b22';
-        g.beginPath();
-        g.ellipse(80 + k * 65, 272, 27, 27, 0, 0, 7);
-        g.fill();
-        g.strokeStyle = '#0f1b2b';
-        g.lineWidth = 3;
-        g.beginPath();
-        g.arc(80 + k * 65, 272, 16, 0, 7);
-        g.stroke();
-      }
-    },
-    n => {
-      g.fillStyle = '#e8ebee';
-      g.fillRect(0, 0, 682, 340);
-      g.fillStyle = '#b3201b';
-      g.fillRect(0, 0, 682, 96);
-      g.fillStyle = '#fff';
-      g.font = `700 72px ${DASH}`;
-      g.fillText('НЕ ГОНИ', 341, 52);
-      g.fillStyle = '#1b2734';
-      g.font = `700 118px ${DASH}`;
-      g.fillText('Дома ждут', 341, 220);
-    },
-    n => {
-      const q = g.createLinearGradient(0, 0, 0, 340);
-      q.addColorStop(0, '#1b5fa6');
-      q.addColorStop(1, '#8cc4e8');
-      g.fillStyle = q;
-      g.fillRect(0, 0, 682, 340);
-      g.fillStyle = '#fff';
-      for (let k = 0; k < 8; k++) g.fillRect(380 + k * 36, 330 - (90 + ((k * 53) % 130)), 28, 300);
-      g.textAlign = 'left';
-      g.font = `700 92px ${DASH}`;
-      g.fillText('ЖК «Третий', 36, 84);
-      g.fillText('ряд»', 36, 168);
-      g.font = `400 50px ${DASH}`;
-      g.fillText('окна на трассу', 36, 250);
-    },
-    n => {
-      g.fillStyle = '#7d1410';
-      g.fillRect(0, 0, 682, 340);
-      g.fillStyle = '#ffd9a0';
-      g.font = `700 150px ${DASH}`;
-      g.fillText('ШАУРМА', 341, 120);
-      g.font = `400 72px ${DASH}`;
-      g.fillText('горячая до утра', 341, 246);
-    },
-    n => {
-      g.fillStyle = '#0a5f5c';
-      g.fillRect(0, 0, 682, 340);
-      g.fillStyle = '#e6fffb';
-      g.font = `700 190px ${DASH}`;
-      g.fillText('МОЙКА', 341, 150);
-      g.font = `400 72px ${DASH}`;
-      g.fillText('съезд через 400 м', 341, 276);
-    },
-  ];
-  ads.forEach((f, i) => {
-    reg('a' + i, (i % 3) * 683, 880 + Math.floor(i / 3) * 340, 682, 340);
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    f(i);
-    g.restore();
-  });
   const small = (n, i, f) => {
-    reg(n, (i % 8) * 256, 1560, 256, 256);
+    reg(n, i * 256, 0, 256, 256);
     f();
     g.restore();
   };
-  small('s110', 0, () => {
-    g.fillStyle = '#eee';
-    g.beginPath();
-    g.arc(128, 128, 124, 0, 7);
-    g.fill();
-    g.strokeStyle = '#c3161c';
-    g.lineWidth = 34;
-    g.beginPath();
-    g.arc(128, 128, 104, 0, 7);
-    g.stroke();
-    g.fillStyle = '#111';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.font = `700 112px ${DASH}`;
-    g.fillText('110', 128, 134);
-  });
-  small('cam', 1, () => {
+  small('cam', 0, () => {
     g.fillStyle = '#eee';
     g.fillRect(0, 40, 256, 176);
     g.strokeStyle = '#111';
@@ -443,21 +272,6 @@ export function signAtlas() {
     g.lineTo(212, 104);
     g.lineTo(212, 166);
     g.fill();
-  });
-  small('chev', 2, () => {
-    g.fillStyle = '#c3161c';
-    g.fillRect(0, 0, 256, 256);
-    g.fillStyle = '#eee';
-    for (let k = 0; k < 2; k++) {
-      g.beginPath();
-      g.moveTo(20 + k * 120, 20);
-      g.lineTo(80 + k * 120, 20);
-      g.lineTo(130 + k * 120, 128);
-      g.lineTo(80 + k * 120, 236);
-      g.lineTo(20 + k * 120, 236);
-      g.lineTo(70 + k * 120, 128);
-      g.fill();
-    }
   });
   // временные знаки ремонта — на жёлтом щите, как на дороге
   const shield = () => {
@@ -480,7 +294,7 @@ export function signAtlas() {
       g.lineWidth = 20;
       g.stroke();
     };
-  small('work', 3, () => {
+  small('work', 1, () => {
     shield();
     tri();
     g.fillStyle = '#101010';
@@ -515,7 +329,7 @@ export function signAtlas() {
     g.quadraticCurveTo(168, 148, 196, 192);
     g.fill();
   });
-  small('s70', 4, () => {
+  small('s70', 2, () => {
     shield();
     g.fillStyle = '#e3a800';
     g.strokeStyle = '#b8141a';
@@ -530,7 +344,7 @@ export function signAtlas() {
     g.font = `700 124px ${DASH}`;
     g.fillText('70', 128, 134);
   });
-  small('nar', 5, () => {
+  small('nar', 3, () => {
     shield();
     tri();
     g.strokeStyle = '#101010';
@@ -547,7 +361,7 @@ export function signAtlas() {
     g.lineTo(162, 196);
     g.stroke();
   });
-  reg('taxi', 1792, 1560, 256, 96);
+  reg('taxi', 0, 300, 256, 96);
   g.fillStyle = '#ffb71c';
   g.fillRect(0, 0, 256, 96);
   g.fillStyle = '#0b0b0c';
@@ -559,144 +373,6 @@ export function signAtlas() {
   g.fillText('ТАКСИ', 128, 38);
   g.strokeText('ТАКСИ', 128, 38);
   for (let k = 0; k < 16; k++) g.fillRect(k * 16, k % 2 ? 72 : 82, 16, 10);
-  g.restore();
-  // заправка: фриз навеса, витрина магазина, стела с ценами, колонка
-  reg('azs', 0, 1820, 1024, 104);
-  g.fillStyle = '#e9eceb';
-  g.fillRect(0, 0, 1024, 104);
-  g.fillStyle = '#b3121d';
-  g.fillRect(0, 62, 1024, 42);
-  g.fillStyle = '#b3121d';
-  g.textAlign = 'left';
-  g.textBaseline = 'middle';
-  g.font = `700 64px ${DASH}`;
-  for (const x of [70, 582]) {
-    g.fillText('ДАМКА', x + 74, 33);
-    g.beginPath();
-    g.ellipse(x + 34, 36, 27, 13, 0, 0, 7);
-    g.fill();
-    g.beginPath();
-    g.ellipse(x + 34, 24, 27, 13, 0, 0, 7);
-    g.fill();
-    g.strokeStyle = '#e9eceb';
-    g.lineWidth = 3;
-    g.beginPath();
-    g.ellipse(x + 34, 24, 18, 8, 0, 0, 7);
-    g.stroke();
-  }
-  g.restore();
-  reg('ban', 0, 1930, 1024, 112);
-  g.fillStyle = '#dfe4e6';
-  g.fillRect(0, 0, 1024, 112);
-  g.fillStyle = '#123a86';
-  g.fillRect(0, 0, 1024, 7);
-  g.fillRect(0, 105, 1024, 7);
-  g.textBaseline = 'middle';
-  g.textAlign = 'left';
-  fit(g, 'ДЕРЖИ ДИСТАНЦИЮ', 700, 92, DASH);
-  g.fillText('ДЕРЖИ ДИСТАНЦИЮ', 44, 59);
-  {
-    const car = x => {
-      g.beginPath();
-      g.moveTo(x, 80);
-      g.lineTo(x, 62);
-      g.lineTo(x + 14, 58);
-      g.lineTo(x + 27, 40);
-      g.lineTo(x + 60, 40);
-      g.lineTo(x + 76, 58);
-      g.lineTo(x + 92, 63);
-      g.lineTo(x + 92, 80);
-      g.fill();
-      for (const q of [20, 73]) {
-        g.beginPath();
-        g.arc(x + q, 80, 10, 0, 7);
-        g.fill();
-      }
-    };
-    g.fillStyle = '#b3121d';
-    car(770);
-    g.fillStyle = '#123a86';
-    car(914);
-    g.fillRect(872, 66, 32, 4);
-    g.beginPath();
-    g.moveTo(868, 68);
-    g.lineTo(880, 60);
-    g.lineTo(880, 76);
-    g.fill();
-    g.beginPath();
-    g.moveTo(908, 68);
-    g.lineTo(896, 60);
-    g.lineTo(896, 76);
-    g.fill();
-  }
-  g.restore();
-  reg('shop', 1024, 1820, 640, 224);
-  {
-    const r = new Rng(12);
-    g.fillStyle = '#cfc7b0';
-    g.fillRect(0, 0, 640, 224);
-    for (let y = 58; y < 200; y += 34) {
-      for (let x = 8; x < 632;) {
-        const w = 5 + r.next() * 13,
-          h = 12 + r.next() * 15,
-          q = r.next();
-        g.fillStyle = `hsl(${(q * 360) | 0} ${(30 + r.next() * 45) | 0}% ${(28 + r.next() * 34) | 0}%)`;
-        if (x < 250 || x > 366) g.fillRect(x, y + 30 - h, w, h);
-        x += w + 1;
-      }
-      g.fillStyle = '#8d8672';
-      g.fillRect(0, y + 30, 250, 4);
-      g.fillRect(366, y + 30, 274, 4);
-    }
-    g.fillStyle = '#5a4c38';
-    g.fillRect(262, 128, 94, 72);
-    g.fillStyle = '#20242b';
-    g.beginPath();
-    g.arc(308, 92, 10, 0, 7);
-    g.fill();
-    g.fillRect(293, 102, 30, 30);
-    g.fillStyle = '#fffbe8';
-    for (let x = 10; x < 640; x += 105) g.fillRect(x, 12, 80, 9);
-    g.fillStyle = '#15171a';
-    for (let x = 0; x <= 640; x += 80) g.fillRect(x - 3, 0, 6, 224);
-    g.fillRect(0, 0, 640, 5);
-    g.fillRect(0, 206, 640, 18);
-  }
-  g.restore();
-  reg('price', 1680, 1820, 180, 224);
-  g.fillStyle = '#0a0b0c';
-  g.fillRect(0, 0, 180, 224);
-  g.textBaseline = 'middle';
-  [
-    ['92', '64,18'],
-    ['95', '69,90'],
-    ['ДТ', '78,45'],
-    ['ГАЗ', '38,60'],
-  ].forEach(([n, p], i) => {
-    g.fillStyle = '#e9eceb';
-    g.textAlign = 'left';
-    fit(g, n, 52, 38, DASH);
-    g.fillText(n, 10, 30 + i * 55);
-    g.fillStyle = '#ff5a1e';
-    g.textAlign = 'right';
-    g.font = `700 44px ${DASH}`;
-    g.fillText(p, 172, 31 + i * 55);
-  });
-  g.restore();
-  reg('pump', 1880, 1820, 120, 224);
-  g.fillStyle = '#d9dcdb';
-  g.fillRect(0, 0, 120, 224);
-  g.fillStyle = '#b3121d';
-  g.fillRect(0, 0, 120, 34);
-  g.fillStyle = '#0c1512';
-  g.fillRect(14, 48, 92, 58);
-  g.fillStyle = '#8fe0b0';
-  g.font = `700 24px ${DASH}`;
-  g.textAlign = 'center';
-  g.fillText('32,10', 60, 66);
-  g.fillText('0064', 60, 92);
-  g.fillStyle = '#1a1c1e';
-  for (let i = 0; i < 4; i++) g.fillRect(16 + i * 24, 124, 14, 74);
   g.restore();
   return atlas(c, false, 16);
 }

@@ -1,4 +1,5 @@
-// Таблички вне города: буквы шпилек, предупреждающие знаки, автоматы с напитками, окна одинокого дома. Рисуем при старте.
+// Таблички: куда ведёт дорога, буквы шпилек, предупреждающие знаки, автоматы с напитками, окна одинокого дома. Рисуем
+// при старте.
 import { Rng } from '../rng.js';
 import { DASH } from '../ui/font.js';
 import { atlas, cv } from './textures.js';
@@ -7,6 +8,17 @@ const W = 2048,
   H = 1536;
 /** имя → [u0, v0, u1, v1] */
 export const PLATE = {};
+/** Как место называется на табличке: по виду участка */
+export const PLACE = {
+  grove: 'Сосны',
+  alley: 'Аллея',
+  bridge: 'Мост',
+  hw: 'КАД',
+  touge: 'Перевал',
+  avenue: 'Центр',
+  field: 'Поле',
+  tunnel: 'Тоннель',
+};
 /** Шпильки перевала подписаны буквами по порядку спуска — так считают повороты на японских перевалах */
 export const LETTERS = 'АБВГДЕЖЗ';
 
@@ -449,15 +461,6 @@ export function plateAtlas() {
     }
     text('1340 м', 440, 214, 36, '#e8e4d2');
   });
-  cell('river', 1024, 768, 512, 256, (w, h) => {
-    g.fillStyle = '#0c3f86';
-    g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#eef2f4';
-    g.lineWidth = 9;
-    g.strokeRect(9, 9, w - 18, h - 18);
-    text('БОЛЬШОЙ МОСТ', w / 2, 92, 76, '#eef2f4', 440);
-    text('864 м  ·  боковой ветер', w / 2, 178, 46, '#eef2f4', 440, 400);
-  });
   cell('farm', 1536, 512, 512, 256, (w, h) => {
     g.fillStyle = '#6b4a2b';
     g.fillRect(0, 0, w, h);
@@ -494,7 +497,27 @@ export function plateAtlas() {
         '#111',
       );
   });
-  // щиты развилки: стрела, название и картинка, по которой дорогу узнают раньше, чем прочтут
+  // таблички, которые говорят, куда ведёт дорога: чёрное поле, белое название. Чёрное фары не возвращает, поэтому ночью
+  // горят одни буквы
+  const INK = '#f1f3f3',
+    dark = (w, h) => {
+      g.fillStyle = '#050505';
+      g.fillRect(0, 0, w, h);
+    };
+  Object.values(PLACE).forEach((name, i) =>
+    cell('to' + Object.keys(PLACE)[i], (i % 4) * 512, 1024 + (i >> 2) * 128, 512, 128, (w, h) => {
+      dark(w, h);
+      let px = 104;
+      do g.font = `700 ${px--}px ${DASH}`;
+      while (g.measureText(name).width > w - 24);
+      g.fillStyle = INK;
+      g.textAlign = 'left';
+      g.textBaseline = 'middle';
+      g.fillText(name, 12, h / 2 + 5);
+      PLATE['to' + Object.keys(PLACE)[i]].wide = (g.measureText(name).width + 20) / w; // какую часть клетки заняло слово
+    }),
+  );
+  /** Стрелка: прямо, правее, левее, направо, налево — номер на четверти оборота */
   const arrow = (x, y, k, a) => {
     g.save();
     g.translate(x, y);
@@ -502,150 +525,44 @@ export function plateAtlas() {
     g.scale(k, k);
     poly(
       [
-        [-10, 58],
-        [-10, -8],
-        [-34, 14],
-        [-34, -16],
-        [0, -54],
-        [34, -16],
-        [34, 14],
-        [10, -8],
-        [10, 58],
+        [-9, 62],
+        [-9, -20],
+        [-36, 8],
+        [-36, -18],
+        [0, -58],
+        [36, -18],
+        [36, 8],
+        [9, -20],
+        [9, 62],
       ],
-      '#eef2f4',
+      INK,
     );
     g.restore();
   };
-  const ICON = {
-    touge: () => {
-      poly(
-        [
-          [0, 70],
-          [46, -8],
-          [66, 22],
-          [92, -30],
-          [150, 70],
-        ],
-        '#eef2f4',
-      );
-      line(
-        [
-          [18, 62],
-          [70, 50],
-          [48, 34],
-          [92, 26],
-        ],
-        7,
-        '#0b5a34',
-      );
-    },
-    avenue: () => {
-      for (const [x, h, w] of [
-        [4, 66, 24],
-        [32, 98, 26],
-        [62, 54, 22],
-        [88, 84, 26],
-        [118, 60, 24],
-      ]) {
-        g.fillStyle = '#eef2f4';
-        g.fillRect(x, 70 - h, w, h);
-        g.fillStyle = '#0d3f86';
-        for (let y = 76 - h; y < 60; y += 14) for (let q = 5; q < w - 5; q += 9) g.fillRect(x + q, y, 4, 7);
-      }
-    },
-    bridge: () => {
-      line(
-        [
-          [0, 48],
-          [150, 48],
-        ],
-        9,
-        '#eef2f4',
-      );
-      line(
-        [
-          [44, 70],
-          [44, -30],
-        ],
-        9,
-        '#eef2f4',
-      );
-      line(
-        [
-          [106, 70],
-          [106, -30],
-        ],
-        9,
-        '#eef2f4',
-      );
-      for (const q of [-1, 1])
-        for (let i = 1; i < 4; i++)
-          for (const x of [44, 106])
-            line(
-              [
-                [x, -26 + i * 8],
-                [x + q * i * 14, 46],
-              ],
-              3,
-              '#eef2f4',
-            );
-    },
-    field: () => {
-      line(
-        [
-          [75, 74],
-          [75, -28],
-        ],
-        7,
-        '#eef2f4',
-      );
-      for (let i = 0; i < 5; i++)
-        for (const q of [-1, 1]) {
-          g.fillStyle = '#eef2f4';
-          g.beginPath();
-          g.ellipse(75 + q * 17, -20 + i * 18, 8, 15, q * 0.6, 0, 7);
-          g.fill();
-        }
-    },
-  };
-  const NAME = {
-    touge: ['Перевал', '1340 м'],
-    avenue: ['Центр', '2 км'],
-    bridge: ['Большой мост', '864 м'],
-    field: ['Просёлок', 'напрямик'],
-  };
-  Object.keys(NAME).forEach((n, i) => {
-    for (const side of [0, 1])
-      cell('way' + side + n, i * 512, 1024 + side * 256, 512, 256, (w, h) => {
-        g.fillStyle = n === 'touge' || n === 'field' ? '#0b5a34' : '#0d3f86';
-        g.fillRect(0, 0, w, h);
-        g.strokeStyle = '#eef2f4';
-        g.lineWidth = 7;
-        g.strokeRect(9, 9, w - 18, h - 18);
-        const x = side ? w - 74 : 74;
-        arrow(x, 84, 0.95, side ? 0.72 : 0);
-        text(NAME[n][0], w / 2 + (side ? -42 : 42), 88, 92, '#eef2f4', 340);
-        g.save();
-        g.translate(side ? 44 : 318, 168);
-        g.scale(0.92, 0.92);
-        g.beginPath();
-        ICON[n]();
-        g.restore();
-        text(NAME[n][1], side ? 344 : 170, 200, 52, '#cfdcd6', 240, 400);
-      });
-  });
-  // «объезд препятствия с обеих сторон»
+  [0, 0.72, -0.72, Math.PI / 2, -Math.PI / 2].forEach((a, i) =>
+    cell('arrow' + i, i * 256, 1280, 256, 256, (w, h) => {
+      dark(w, h);
+      arrow(w / 2, h / 2, 1.7, a);
+    }),
+  );
+  // нос развилки: шевроны в обе стороны
   cell('both', 1792, 768, 256, 256, (w, h) => {
-    g.fillStyle = '#1a1c1e';
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = '#1150a8';
-    g.beginPath();
-    g.arc(w / 2, h / 2, 122, 0, 7);
-    g.fill();
-    g.strokeStyle = '#eef2f4';
-    g.lineWidth = 7;
-    g.stroke();
-    for (const q of [-1, 1]) arrow(w / 2 + q * 46, h / 2 + 8, 0.92, Math.PI + q * -0.62);
+    dark(w, h);
+    for (const q of [-1, 1])
+      for (let i = 0; i < 2; i++) {
+        const x = w / 2 + q * (22 + i * 50);
+        poly(
+          [
+            [x, 40],
+            [x + q * 30, 40],
+            [x + q * 74, h / 2],
+            [x + q * 30, h - 40],
+            [x, h - 40],
+            [x + q * 44, h / 2],
+          ],
+          INK,
+        );
+      }
   });
   return atlas(c, true, 8);
 }

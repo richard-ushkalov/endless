@@ -51,22 +51,9 @@ export function lamps(G, ds, rain, all) {
   k.spots.begin();
   const po = G.police.draw(G);
   roadside(G, li);
-  // шар дорожников и навес заправки
+  // шар дорожников
   {
-    const wl = k.works.draw(sc, li, bd),
-      gs = T.nearGas(sc + 250, 600),
-      gd = gs ? gs - sc : 1e9;
-    if (gs)
-      for (const z of [-8, 0, 8]) {
-        const d = gd + z;
-        if (d < -40) continue;
-        T.place(25.5, 5.4, d, bd);
-        li.push({ x: bd.x, y: bd.y, z: bd.z, k: 0, r: 250, g: 245, b: 225, d: Math.abs(d) + 14 });
-      }
-    if (gs) {
-      const q = 1700 * sat((640 - gd) / 120);
-      k.spots.add(T, 25, 5.1, gd, q, q * 0.97, q * 0.9, 7.7);
-    }
+    const wl = k.works.draw(sc, li, bd);
     // плафон открытой машины и поворотники, которые отвечают брелоку
     if (G.start.outside) unlocked(G);
     if (wl) k.spots.add(T, wl.x, wl.y, wl.d, wl.w * 46 * wl.c[0], wl.w * 46 * wl.c[1], wl.w * 46 * wl.c[2], 3);

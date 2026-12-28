@@ -12,7 +12,7 @@ const VOICES = 4, // столько соседних машин слышно п�
   SPEED = 343, // звука, м/с
   FAR = 70,
   POST = 11.3, // правые фонари шоссе, x
-  TALL = new Set(['pine', 'spruce', 'birch', 'arch', 'maple', 'linden', 'oak']);
+  TALL = new Set(['pine', 'spruce', 'larch', 'birch', 'arch', 'aspen', 'bare', 'maple', 'linden', 'oak', 'snag']);
 
 export class Ear {
   /** @param send сообщение синтезатору; @param mx микшер: стены и группы для проверок */

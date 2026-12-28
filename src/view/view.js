@@ -103,6 +103,7 @@ function frame(G, dt) {
   G.hw = wreck ? 0 : sat((c.dmg - 22) / 60) * sat((c.vx - 7) / 24);
   const cam = aim(G, dt, ds, all),
     { mode, cabin } = cam;
+  W.woods.look(P.cam);
   {
     const l = Math.min(1, lit + tn);
     sh.uFill.value = G.dbg ? G.dbg.fill || 0 : mode === WITNESS ? 0.55 + 0.45 * l : 0;

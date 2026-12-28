@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { CAM, DASH } from './font.js';
 import { setting } from '../game/settings.js';
-import { map } from './map.js';
+import { draw as notes } from './notes.js';
 
 setting({
   id: 'game.hud',
@@ -54,6 +54,8 @@ export class Osd {
     this.tex.minFilter = THREE.LinearFilter;
     this.tex.premultiplyAlpha = true;
     this.pop = [];
+    this.shown = 0; // счёт, который сейчас на экране
+    this.low = 0; // под ним, отсюда идут новые очки
     this.acc = 1;
     this.size(16 / 9);
   }
@@ -139,7 +141,7 @@ export class Osd {
   draw(dt, h) {
     // обновление 15 раз в секунду — как у настоящей камеры
     for (const p of this.pop) p.k += dt;
-    this.pop = this.pop.filter(p => p.k < 1.5);
+    this.pop = this.pop.filter(p => p.k < 1.7);
     this.acc += dt;
     if (this.acc < 1 / 15) return;
     this.acc = 0;
@@ -147,8 +149,8 @@ export class Osd {
     this.tex.needsUpdate = true;
     if (h.hide) return;
     this.up = h.play && h.dials && this.W < 760 ? 86 : 0; // узкий кадр: всё, что по центру внизу, встаёт над скоростью
-    if (h.map)
-      map(this.g, h.map, this.W - this.pad[1] - 92, this.pad[0] + 176); // на месте даты и REC
+    if (h.notes)
+      notes(this, h.notes(), this.W - this.pad[1], this.pad[0]); // на месте даты и REC
     else this.stamp(h);
     if (h.play) this.ride(h);
     if (h.line)
@@ -156,7 +158,7 @@ export class Osd {
         a: 'center',
         c: INK,
       });
-    this.calls();
+    if (h.play) this.calls(h);
   }
   /** Правый верхний угол: что пишет сама камера */
   stamp(h) {
@@ -190,11 +192,15 @@ export class Osd {
       H = this.H - bottom,
       g = this.g,
       beat = h.best && h.score > h.best;
-    this.text(fmt(h.score), m, top + 34, 52, { w: 700 });
+    // счёт не прыгает, а набегает: видно, как к нему прибавилось
+    this.shown =
+      h.score < this.shown ? h.score : Math.min(h.score, this.shown + Math.max(4, (h.score - this.shown) * 0.3));
+    this.text(fmt(this.shown), m, top + 34, 52, { w: 700 });
     this.text(`${km(h.dist)} км${h.best ? ` · рекорд ${fmt(h.best)}` : ''}`, m + 1, top + 60, 20, {
       c: beat ? AMBER : DIM,
     });
     if (h.chase) this.wanted(h.chase, m + 1, top + 94);
+    this.low = top + (h.chase ? 130 : 94);
     if (h.dials) {
       const w = this.text(String(Math.round(h.kmh)), m, H, 74, { w: 700 });
       this.text('км/ч', m + w + 10, H, 21, { c: DIM });
@@ -227,19 +233,23 @@ export class Osd {
       );
     }
   }
-  /** «Впритирку», «фук» и прочее, что случилось только что */
+  /** «Впритирку», «фук» и прочее, что случилось только что: строка под счётом, куда это и прибавилось */
   calls() {
     const g = this.g,
-      W = this.W;
-    let y = this.H * 0.23;
+      m = this.pad[3] + 1;
+    let y = this.low;
     for (let i = this.pop.length - 1; i >= 0; i--) {
       const p = this.pop[i],
-        a = Math.min(1, p.k * 9) * Math.min(1, (1.5 - p.k) * 3),
-        px = p.big ? 56 : 38;
-      g.globalAlpha = a * (i === this.pop.length - 1 ? 1 : 0.45);
-      this.text(p.t, W / 2, y - (1 - Math.min(1, p.k * 9)) * 9, px, { w: 700, a: 'center' });
-      if (p.sub) this.text(p.sub, W / 2, y + px * 0.68, 24, { a: 'center', c: AMBER });
-      y -= px + 30;
+        come = Math.min(1, p.k * 7),
+        gone = Math.min(1, (1.7 - p.k) * 4),
+        last = i === this.pop.length - 1,
+        plus = p.sub?.[0] === '+';
+      g.globalAlpha = come * gone * (last ? 1 : 0.5);
+      // новое встаёт снизу, старое уходит вверх, в счёт
+      const at = y + (1 - come) * 8 - (1 - gone) * 10,
+        w = this.text(plus ? p.sub : p.t, m, at, last ? 28 : 22, { w: 700, c: p.big ? AMBER : INK });
+      if (plus || p.sub) this.text((plus ? p.t : p.sub).toLowerCase(), m + w + 10, at, last ? 21 : 18, { c: DIM });
+      y += last ? 30 : 24;
     }
     g.globalAlpha = 1;
   }

@@ -2,24 +2,50 @@
 // та же крона из крупных веток, ещё дальше ночью ничего не видно.
 import * as THREE from 'three';
 import { atlas, carpet, needles, TILE } from '../../grow/leaf.js';
-import { birch, broad, bush, fern, grass, pine, spruce } from '../../grow/tree.js';
+import { BARK, birch, broad, bush, fern, grass, log, pine, snag, spruce, weed } from '../../grow/tree.js';
 import { CELL, KINDS, plants } from '../grove.js';
 import { wood, WAKES } from '../shade/wood.js';
 import { Q } from '../../draw/quality.js';
 
-const F = v => ({ value: v });
+const F = v => ({ value: v }),
+  DIR = new THREE.Vector3();
 /** Как растёт порода: (зерно, упрощённое ли) → сетка; soft — гнётся от ветра целиком; per — сколько помещается в клетке */
 export const GROW = {
-  pine: { make: (i, l) => pine(31 + i, l), per: 34 },
-  spruce: { make: (i, l) => spruce(41 + i, l), per: 22 },
-  sapling: { make: (i, l) => spruce(51 + i, l, true), per: 10, soft: 1 },
-  birch: { make: (i, l) => birch(61 + i, l), per: 20 },
+  // первые две — обычные, остальные — корабельные: ствол голый на две трети
+  pine: {
+    make: (i, l) => pine(31 + i, l, i < 2 ? { tall: [17, 22] } : { tall: [24, 29], clear: [0.62, 0.72] }),
+    per: 34,
+  },
+  spruce: {
+    make: (i, l) =>
+      spruce(
+        41 + i,
+        l,
+        false,
+        [{ tall: [12, 16] }, { tall: [17, 21], low: [2.2, 3.6] }, { tall: [22, 26], low: [4, 7] }][i],
+      ),
+    per: 34,
+  },
+  larch: { make: (i, l) => spruce(46 + i, l, false, { tall: [19, 25], low: [3, 6], kind: 'larch' }), per: 26 },
+  sapling: { make: (i, l) => spruce(51 + i, l, true), per: 12, soft: 1 },
+  birch: { make: (i, l) => birch(61 + i, l, 0, { tall: i ? [16, 21] : [12, 16] }), per: 28 },
   arch: { make: (i, l) => birch(71 + i, l, 1), per: 3 },
-  maple: { make: (i, l) => broad(81 + i, l, 'maple', { H: 13.5, crown: 4.6, clear: 0.27, reach: 1 }), per: 8 },
-  linden: { make: (i, l) => broad(91 + i, l, 'linden', { H: 15, crown: 4.3, clear: 0.27, reach: 1 }), per: 8 },
-  oak: { make: (i, l) => broad(101 + i, l, 'oak', { H: 13, crown: 5, clear: 0.24, dense: 1.15 }), per: 14 },
+  aspen: {
+    make: (i, l) => broad(85 + i, l, 'aspen', { H: 20, crown: 3.1, clear: 0.52, bark: BARK.aspen, dense: 0.8 }),
+    per: 16,
+  },
+  bare: {
+    make: (i, l) => broad(88 + i, l, 'bare', { H: 17, crown: 3.7, clear: 0.33, dense: 0.4, tip: 0.0115 }),
+    per: 14,
+  },
+  maple: { make: (i, l) => broad(81 + i, l, 'maple', { H: 16.5, crown: 4.9, clear: 0.27, reach: 1 }), per: 10 },
+  linden: { make: (i, l) => broad(91 + i, l, 'linden', { H: 18.5, crown: 4.7, clear: 0.27, reach: 1 }), per: 10 },
+  oak: { make: (i, l) => broad(101 + i, l, 'oak', { H: 14 + 4 * i, crown: 5.2, clear: 0.24, dense: 1.15 }), per: 12 },
+  snag: { make: (i, l) => snag(161 + i, l), per: 6 },
+  log: { make: (i, l) => log(171 + i, l), per: 5, soft: 1 },
   rowan: { make: (i, l) => bush(111 + i, l, 'rowan', { H: 2.1 }), per: 10, soft: 1 },
   hazel: { make: (i, l) => bush(121 + i, l, 'linden', { H: 2.3, spread: 1.3 }), per: 14, soft: 1 },
+  weed: { make: (i, l) => weed(125 + i, l), per: 18, soft: 1 },
   fern: { make: (i, l) => fern(131 + i, l), per: 24, soft: 1 },
   turf: { make: (i, l) => grass(141 + i, l), per: 90, soft: 1 },
   reed: { make: (i, l) => grass(151 + i, l, { H: 0.95, R: 0.22, count: 34, dry: 0.9 }), per: 30, soft: 1 },
@@ -28,8 +54,9 @@ export const GROW = {
 const LOD = {
   tall: [
     [-2, -1, 14, 17],
-    [14, 17, 46, 52],
-    [46, 52, 140, 156],
+    [14, 17, 40, 46],
+    [40, 46, 84, 92],
+    [84, 92, 145, 160],
   ],
   low: [
     [-2, -1, 9, 11],
@@ -39,7 +66,7 @@ const LOD = {
 const STEP = 4, // через сколько метров списки пересобираются
   AFT = 26, // сколько леса остаётся позади: его видно в зеркалах
   CAST = { tall: 62, low: 34 }, // до скольких метров растения дают тень от фар
-  SHY = ['fern', 'turf', 'reed']; // а эти тени не дают вовсе: слишком мелкие
+  SHY = ['fern', 'turf', 'reed', 'weed', 'log']; // а эти тени не дают вовсе: мелкие или лежат на земле
 
 /** Картинки листвы и ковры: рисуются один раз при запуске */
 export function foliage(aniso = 8) {
@@ -138,18 +165,14 @@ export class Woods {
     const own = { tLeaf: F(pic.leaf), tLeafN: F(pic.leafN), uWake: F(this.wake) };
     for (const [size, list] of Object.entries(LOD))
       this.mats[size] = list.map((q, i) =>
-        wood(
-          sh,
-          { ...own, uLod: F(new THREE.Vector4(...q)) },
-          size === 'low' ? { SOFT: 1 } : i === 2 ? { DIM: 1 } : {},
-        ),
+        wood(sh, { ...own, uLod: F(new THREE.Vector4(...q)) }, size === 'low' ? { SOFT: 1 } : i > 1 ? { DIM: 1 } : {}),
       );
     for (const [name, q] of Object.entries(GROW)) {
       const size = q.soft ? 'low' : 'tall';
       for (let i = 0; i < KINDS[name]; i++)
         this.sets[name + i] = LOD[size].map(([, , , end], lod) => {
           const geo = from ? share(from.sets[name + i][lod].m.geometry) : q.make(i, lod).geo(),
-            cap = Math.ceil((q.per * (end + (from ? end : AFT) + STEP)) / CELL) + 4,
+            cap = Math.ceil((q.per * 2 * (end + STEP)) / CELL) + 4,
             a = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4),
             b = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
           a.setUsage(THREE.DynamicDrawUsage);
@@ -164,10 +187,10 @@ export class Woods {
         for (let i = 0; i < KINDS[name]; i++) this.shadow(W, sh, own, name + i, size, q.per);
     }
   }
-  /** Тень от фар: самая простая сетка породы и свой список мест */
+  /** Тень от фар: простая сетка породы и свой список мест */
   shadow(W, sh, own, kind, size, per) {
     const end = CAST[size],
-      geo = share(this.sets[kind][LOD[size].length - 1].m.geometry),
+      geo = share(this.sets[kind][Math.min(2, LOD[size].length - 1)].m.geometry),
       cap = Math.ceil((per * (end + STEP * 2)) / CELL) + 4,
       [a, b] = ['iA', 'iB'].map(k => {
         const t = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
@@ -204,30 +227,51 @@ export class Woods {
     }
     this.simple = undefined;
   }
+  /** Куда смотрит камера: вперёд по дороге, назад или вбок. Растения за спиной в подробные списки не попадают */
+  look(cam) {
+    const z = cam.getWorldDirection(DIR).z,
+      way = z < -0.4 ? 1 : z > 0.4 ? -1 : 0;
+    if (way === this.way) return;
+    this.way = way;
+    if (!this.last) return;
+    this.at = NaN;
+    this.update(...this.last);
+  }
   /** Разложить растения по уровням вокруг метра s. x — где машина поперёк дороги */
   update(t, s, x, base) {
     this.thin();
+    this.last = [t, s, x, base];
     if (Math.abs(s - this.at) < STEP && Math.abs(x - this.x) < STEP && base === this.b) return;
     this.x = x;
     this.at = s;
     this.b = base;
     for (const k in this.sets) for (const q of this.sets[k]) q.n = 0;
     for (const k in this.casts) this.casts[k].n = 0;
-    const back = Math.abs(x) < 20 ? AFT : 172; // на боковую дорогу смотрим сбоку: лес нужен в обе стороны
-    for (let k = Math.floor((s - back) / CELL); k <= Math.floor((s + 172) / CELL); k++)
+    const aside = Math.abs(x) >= 20, // на боковую дорогу смотрим сбоку: лес нужен в обе стороны
+      way = aside ? 0 : this.way,
+      far = LOD.tall.at(-1)[3] + STEP,
+      fore = way < 0 ? AFT : far,
+      back = way > 0 ? AFT : far;
+    for (let k = Math.floor((s - back) / CELL); k <= Math.floor((s + fore) / CELL); k++)
       for (const e of plants(t, k).all) {
         const ds = e.s - s;
-        if (ds < -AFT && Math.abs(x) < 20) continue;
+        if (ds < -back || ds > fore) continue;
         const d = Math.hypot(ds, e.x - x),
           L = this.sets[e.kind],
-          c = this.casts?.[e.kind];
-        if (c && ds > -1 && d < c.end + STEP && c.n < c.cap) put(c, e, base, 0);
-        for (let i = 0; i < L.length; i++) {
+          c = this.casts?.[e.kind],
+          top = L.length - 1,
+          seen = !way || ds * way > -8, // остальное видно только в зеркалах
+          soft = L.length < 3;
+        if (c && ds > -1 && e.far < 2 && d < c.end + STEP && c.n < c.cap) put(c, e, base, 0);
+        for (let i = 0; i <= top; i++) {
           const q = L[i];
-          // подробная сетка — только у ближних рядов; тем, кто в глубине, хватает второй. Во второй записаны все, и
-          // ближние тоже: в зеркалах и в отражении на дороге её рисуют вместо первой, а в самом кадре шейдер их прячет
-          if (d > q.to + STEP || (d < q.from - STEP && i !== 1) || (i === 0 && e.far) || q.n >= q.cap) continue;
-          put(q, e, base, e.far && i === 1 ? 1 : 0);
+          // e.far — с какой сетки дерево начинается: подробная только у ближних рядов, в глубине хватает второй, а
+          // дальше — самой лёгкой. В неё записаны все деревья: в зеркалах и в отражении на дороге рисуют её одну, а в
+          // самом кадре ближние прячет шейдер
+          if (d > q.to + STEP || q.n >= q.cap) continue;
+          if (soft ? !seen || d < q.from - STEP : i < top && (!seen || i < e.far || e.far > 1 || d < q.from - STEP))
+            continue;
+          put(q, e, base, e.far && i === (e.far > 1 ? top : e.far) ? 1 : 0);
         }
       }
     for (const q of [...Object.values(this.sets).flat(), ...Object.values(this.casts ?? {})]) {
@@ -236,16 +280,17 @@ export class Woods {
       q.a.needsUpdate = q.b.needsUpdate = true;
     }
   }
-  /** В зеркалах и в отражении подробная сетка не нужна: вторая стоит с самого начала */
+  /** В зеркалах и в отражении хватает самой лёгкой сетки деревьев, а травы там не видно вовсе */
   plain(on) {
     if (on === this.simple) return;
     this.simple = on;
-    for (const k in this.sets) this.sets[k][0].m.layers.set(on ? 9 : 0);
-    for (const size in LOD) {
-      const u = this.mats[size][1].uniforms.uLod.value,
-        q = LOD[size][1];
-      u.x = on ? -2 : q[0] * this.k;
-      u.y = on ? -1 : q[1] * this.k;
+    for (const k in this.sets) {
+      const L = this.sets[k];
+      L.forEach((q, i) => q.m.layers.set(on && (L.length < 3 || i < L.length - 1) ? 9 : 0));
     }
+    const u = this.mats.tall.at(-1).uniforms.uLod.value,
+      q = LOD.tall.at(-1);
+    u.x = on ? -2 : q[0] * this.k;
+    u.y = on ? -1 : q[1] * this.k;
   }
 }

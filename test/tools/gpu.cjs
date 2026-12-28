@@ -88,8 +88,11 @@ run(async p => {
       lazy(kit.shade, 'draw', 'shade');
       lazy(kit.tarmac?.flow, 'step', 'flow');
       lazy(kit.lot?.flow, 'step', 'flow');
+      // слоями деревьев распоряжаются зеркала, поэтому лес гасим счётчиком копий
+      const trees = Object.values(kit.world.woods.sets)
+        .flat()
+        .map(l => [l.m.geometry, l.m.geometry.instanceCount]);
       const layers = [
-        ...Object.values(kit.world.woods?.sets ?? {}).flatMap(q => q.map(l => [l.m, 'wood'])),
         [kit.litter?.m, 'leaves'],
         ...['rain', 'skin', 'beads', 'splash'].map(n => [kit[n]?.mesh, 'drops']),
       ]
@@ -124,6 +127,7 @@ run(async p => {
         off.clear();
         l.forEach(x => off.add(x));
         for (const [m, n, mask] of layers) m.layers.mask = off.has(n) ? 0 : mask;
+        for (const [g, n] of trees) g.instanceCount = off.has('wood') ? 0 : n;
         P.fsr = !off.has('fsr');
         __present(G, 1e-6);
         sync();

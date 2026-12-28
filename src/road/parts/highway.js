@@ -1,12 +1,12 @@
-// Обстановка шоссе: фонари, отбойники, порталы с указателями, щиты, знаки, камеры, заправка, путепроводы, мачты.
+// Обстановка шоссе: фонари, отбойники, рамки с камерами и их знак, путепроводы, мачты. Рекламы, заправок и зелёных
+// указателей здесь нет намеренно: куда ведёт дорога, пишут только чёрные таблички из parts/board.js.
 import { lampShift } from '../fork.js';
 import { LAMP_P, SIDE } from '../plan.js';
 import { hash, lerp } from '../../rng.js';
 import { SIGN } from '../../draw/textures.js';
 import { Build } from '../build.js';
-import { bridgeGeo, bannerGeo, overCars } from '../bridge.js';
+import { bridgeGeo, overCars } from '../bridge.js';
 import { strip, V, TO } from '../strip.js';
-import { gas } from './gas.js';
 import { LOT } from '../lot.js';
 
 const hw = (t, s) => t.on(s).type === 'hw';
@@ -127,60 +127,7 @@ export function highway(W) {
     const s = k * 4;
     return t.int('TL', s) === SIDE.MEDIAN && !t.tunnelAt(s) && [t.val('OX', s), 0, s, 0, 1, 1, 0, 0];
   });
-  // порталы с указателями
-  const gan = (names, vms) => {
-    const b = new Build(),
-      s = [0.3, 0.31, 0.33, 1];
-    b.tube(V(-8.95, 0.8, 0), V(-8.95, 7.6, 0), 0.15, 0.13, s).tube(V(11.4, -0.2, 0), V(11.4, 7.6, 0), 0.16, 0.14, s);
-    for (const y of [6.7, 7.5]) b.box(1.2, y, 0, 20.6, 0.13, 0.13, s);
-    for (let q = 0; q < 14; q++) b.tube(V(-8.4 + q * 1.42, 6.7, 0), V(-7.7 + q * 1.42, 7.5, 0), 0.03, 0.03, s, 5);
-    names.forEach((n, i) => {
-      const w = 7.4,
-        h = vms && i === 1 ? 1.45 : 2.46,
-        x = -3.9 + i * 9.1;
-      b.box(x, 7.05, 0.16, w, h, 0.12, [0.1, 0.1, 0.11, 0], { col: [1, 1, 1, vms && i === 1 ? 9 : 3], uv: SIGN[n] });
-    });
-    return b.geo();
-  };
-  const at = (t, k, sp, seed, j) => k * sp + (hash(t.seed, seed, k) - 0.5) * sp * j;
-  [
-    [['g0', 'g1'], 0],
-    [['g2', 'v0'], 1],
-    [['g3', 'v1'], 1],
-  ].forEach(([n, vm], i) =>
-    W.pool(gan(n, vm), W.mInst, 2700, 900, 100, (t, k) => {
-      const s = (k + i / 3) * 2700 + (hash(t.seed, 31 + i, k) - 0.5) * 300;
-      return (
-        s > 300 &&
-        t.plain(s, s, 120) &&
-        !t.nearBridge(s, 45) &&
-        !t.tunnelAt(s) &&
-        !t.tunnelAt(s + 60) && [0, 0, s, 0, 1, 1, 0, 0]
-      );
-    }),
-  );
-  // щиты
-  for (let i = 0; i < 6; i++) {
-    const b = new Build(),
-      s = [0.16, 0.16, 0.17, 1];
-    b.tube(V(0, -1, -0.4), V(0, 6.2, -0.4), 0.24, 0.2, s, 10).box(0, 8.6, -0.15, 9.8, 5.1, 0.35, [0.09, 0.09, 0.1, 0], {
-      col: [1, 1, 1, 4],
-      uv: SIGN['a' + i],
-    });
-    W.pool(b.geo(), W.mInst, 2100, 900, 60, (t, k) => {
-      const s = (k + i / 6) * 2100 + (hash(t.seed, 41 + i, k) - 0.5) * 120,
-        d = t.at(s, 'town');
-      return (
-        s > 90 &&
-        hw(t, s) &&
-        d > 0.15 &&
-        !t.tunnelAt(s) &&
-        !t.nearGas(s, 46) &&
-        !t.nearBridge(s, 40) && [17.8 + hash(t.seed, 42, k * 6 + i) * 4, 0, s, 0, 1, 1, hash(k, i), 0]
-      );
-    });
-  }
-  // знаки и километровые столбики
+  // знак «фотовидеофиксация» и сама рамка
   const sg = (n, w, h) => {
     const b = new Build();
     b.tube(V(0, -0.3, -0.05), V(0, 2.9, -0.05), 0.035, 0.035, [0.35, 0.36, 0.37, 1], 6).box(
@@ -195,10 +142,6 @@ export function highway(W) {
     );
     return b.geo();
   };
-  W.pool(sg('s110', 0.95, 0.95), W.mInst, 1400, 420, 30, (t, k) => {
-    const s = at(t, k, 1400, 51, 0.4);
-    return s > 60 && t.plain(s, s, 60) && !t.tunnelAt(s) && [11.9, 0, s, 0, 1, 1, 0, 0];
-  });
   W.pool(sg('cam', 1.1, 1.1), W.mInst, 1900, 420, 30, (t, k) => t.camGate(k) && [11.9, 0, t.camSign(k), 0, 1, 1, 0, 0]);
   {
     // рамка с камерами: по корпусу и ИК-прожектору на полосу
@@ -220,15 +163,10 @@ export function highway(W) {
       return g && [0, 0, g, 0, 1, 1, 0, 0];
     });
   }
-  gas(W);
   // путепроводы
   W.pool(bridgeGeo(), W.mInst, 3100, 880, 90, (t, k) => {
     const s = t.bridge(k);
     return s && [0, 0, s, 0, 1, 1, 0, 0];
-  });
-  W.pool(bannerGeo(), W.mInst, 3100, 880, 60, (t, k) => {
-    const s = t.bridge(k);
-    return s && hash(t.seed, 62, k) < 0.6 && [0, 0, s, 0, 1, 1, 0, 0];
   });
   for (const d of [1, -1])
     W.pool(overCars(d), W.mInst, 3100, 880, 60, (t, k) => {
@@ -245,7 +183,7 @@ export function highway(W) {
     ma.tube(V(x, -1, z), V(0, 72, 0), 0.09, 0.06, [0.2, 0.2, 0.2, 1], 5);
   for (const y of [36, 72]) ma.box(0, y, 0, 0.55, 0.55, 0.55, [1, 0.1, 0.1, 8]);
   W.pool(ma.geo(), W.mInst, 1700, 860, 60, (t, k) => {
-    const s = at(t, k, 1700, 71, 0.7),
+    const s = k * 1700 + (hash(t.seed, 71, k) - 0.5) * 1190,
       side = hash(t.seed, 72, k) < 0.5 ? -1 : 1;
     if (!hw(t, s)) return null;
     return [side < 0 ? -95 - hash(t.seed, 73, k) * 90 : 75 + hash(t.seed, 73, k) * 110, 0, s, 0, 1, 1, hash(k, 5), 0];

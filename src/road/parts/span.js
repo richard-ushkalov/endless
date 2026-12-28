@@ -1,7 +1,6 @@
 // Вантовый мост: два пилона, ванты с подсветкой, парапет, плита полотна, суда на воде.
 import { SIDE } from '../plan.js';
 import { hash } from '../../rng.js';
-import { PLATE } from '../../draw/plates.js';
 import { Build } from '../build.js';
 import { strip, V, TO } from '../strip.js';
 
@@ -189,10 +188,6 @@ function tower(W) {
         );
       }
   both(c.geo(), 860, 420);
-  const sign = new Build();
-  for (const x of [-1, 1]) sign.tube(V(x, -0.6, -0.06), V(x, 3.4, -0.06), 0.06, 0.06, STEEL, 7);
-  sign.box(0, 2.7, 0, 3, 1.5, 0.05, DARK, { col: [1, 1, 1, 29], uv: PLATE.river });
-  W.decor('river', sign, 1, 300);
 }
 
 /** Сухогруз и паром на рейде: тёмный борт, рубка со светом, топовые огни */

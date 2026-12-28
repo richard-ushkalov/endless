@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { sheet, TO } from './strip.js';
 import { BLOCK } from './plan.js';
+import { LOT, lotNear } from './lot.js';
 import { dress, paint } from '../draw/street.js';
 import { Q } from '../draw/quality.js';
 import { propVS, propFS } from './shade/prop.js';
@@ -16,6 +17,7 @@ import { pass } from './parts/pass.js';
 import { field } from './parts/field.js';
 import { span } from './parts/span.js';
 import { fork } from './parts/fork.js';
+import { boards } from './parts/board.js';
 import { lot } from './parts/lot.js';
 import { Woods } from './parts/wood.js';
 
@@ -82,6 +84,7 @@ export class World {
     field(this, sh, tex);
     span(this);
     fork(this);
+    boards(this);
     forest(this, sh, tex); // дальняя стена леса; домов пока нет
     this.woods = new Woods(this, sh, tex.wood);
   }
@@ -155,7 +158,7 @@ export class World {
       1,
     );
   }
-  /** Асфальт площадки у дороги: заправки или стартовой. Рядом всегда не больше одной */
+  /** Асфальт стартовой площадки */
   apron(sh) {
     const g = new THREE.BufferGeometry(),
       at = [],
@@ -175,7 +178,7 @@ export class World {
       g,
       new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
-        uniforms: { ...sh, ...this.road, ...this.lotTop, uYard: F(new THREE.Vector4()) },
+        uniforms: { ...sh, ...this.road, ...this.lotTop, uYard: F(new THREE.Vector3()) },
         vertexShader: roadVS,
         fragmentShader: roadFS,
         defines: { YARD: 1, ...Q.defs },
@@ -295,9 +298,8 @@ export class World {
       P.m.geometry.instanceCount = 2;
       P.a.needsUpdate = P.b.needsUpdate = true;
     }
-    const y = track.yard(s + 380, 700);
-    this.yard.visible = !!y;
-    if (y) this.yard.material.uniforms.uYard.value.set(y.gas ? 0 : 1, y.s0 - s, y.s1 - s, s);
+    this.yard.visible = lotNear(s + 380, 700);
+    if (this.yard.visible) this.yard.material.uniforms.uYard.value.set(LOT.in[0] - s, LOT.out[1] - s, s);
     this.crossings(track, s);
   }
   /** Перекрёстки и витрины ближайшего проспекта */

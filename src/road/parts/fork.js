@@ -103,13 +103,4 @@ export function fork(W) {
   };
   W.decor('gantry', gantry(-8.95, 11.4), 1, 900, 60);
   W.decor('gantry2', gantry(-8.95, 21.6), 1, 900, 60);
-  for (const side of [0, 1])
-    for (const name of ['touge', 'avenue', 'bridge', 'field']) {
-      const b = new Build().box(0, 7.55, 0.16, 6.6, 3.3, 0.12, [0.1, 0.1, 0.11, 0], {
-        col: [1, 1, 1, 29],
-        uv: PLATE['way' + side + name],
-      });
-      for (const x of [-2.2, 0, 2.2]) b.box(x, 5.86, 0.62, 0.5, 0.05, 0.12, [0.9, 0.95, 1, 25]);
-      W.decor('way' + side + name, b, 2, 900, 60);
-    }
 }

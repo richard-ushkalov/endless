@@ -63,10 +63,10 @@ out vec2 vOpp; // встречное ли полотно; близость шп�
 out vec4 vA,vB,vL,vE,vR,vQ,vF;
 #ifdef YARD
 ${RIM}
-uniform vec4 uYard; // стартовая ли это площадка; её начало и конец, метров от машины; на каком метре машина
+uniform vec3 uYard; // начало и конец площадки, метров от машины; на каком метре машина
 void main(){
-  float d=mix(uYard.y,uYard.z,position.z);
-  vec3 p=vec3(uYard.x>.5?mix(${LOT.left.toFixed(1)}-2.8,rimAt(d+uYard.w)+2.6,position.x):mix(14.2,47.,position.x),0.,-d);
+  float d=mix(uYard.x,uYard.y,position.z);
+  vec3 p=vec3(mix(${LOT.left.toFixed(1)}-2.8,rimAt(d+uYard.z)+2.6,position.x),0.,-d);
   vP=p;
   vOpp=vec2(0.);
   vA=rd(d,3);
@@ -168,7 +168,7 @@ float bx(vec2 d,vec2 h,float s){
 }
 float ln(float d,float h,float f){ return smoothstep(h+f,h-f,abs(d)); }
 #ifdef YARD
-uniform vec4 uYard;
+uniform vec3 uYard;
 ${RIM}
 #endif
 void main(){
@@ -193,12 +193,11 @@ void main(){
   asphalt(vec2(X,mod(uS,400.)-p.z),nB.r*.6+nA.g*.4);
   float near=exp(-dist*.05),crk=0.;
   vec3 alb;
-  Top t=BARE;
-  if(uYard.x>.5)t=top(p.x,D);
+  Top t=top(p.x,D);
   vec2 G=t.slope;
-  if(uYard.x>.5){
+  {
     // стартовая площадка: старый асфальт кусками, полосы машиномест, пятна масла; s здесь — метры от начала трассы
-    s=D+uYard.w;
+    s=D+uYard.z;
     float a=.064+(nA.r-.5)*.022+(nB.r-.5)*.026;
     a*=mix(.84,1.08,hash2(floor((q+.35*(nB.rg-.5))/vec2(4.1,17.))+7.))*t.tone; // клали полосами в разные годы
     alb=vec3(a,a*.985,a*.96)*mix(vec3(1.),aC,.9);
@@ -215,13 +214,6 @@ void main(){
     alb=mix(alb,vec3(.060,.052,.040)*(.5+nA.r),smoothstep(1.3,.0,ed+.8*(nA.g-.5))*.6);
     alb=mix(alb,mix(vec3(.115,.045,.012),vec3(.13,.085,.02),nD.a),lf*near*.85);
     road=smoothstep(rimAt(s)+aa,rimAt(s)-aa,p.x)*max(step(${f(LOT.left)},p.x),1.-step(${f(LOT.isle[0])},s)*step(s,${f(LOT.isle[1])}));
-  } else{
-    // заправка: бетонные плиты
-    vec4 g3=texture(tNoise,q/16.);
-    alb=vec3(.115,.112,.104)*(.62+.55*g3.g+.25*nD.r)*(1.
-      -.5*smoothstep(.012,.0,min(abs(fract(p.x/4.)-.5),abs(fract(s/4.)-.5))-.004));
-    pud=smoothstep(.50,.62,g3.g)*.8*wet;
-    road=1.;
   }
   s=uS-p.z;
   alb*=mix(1.,.56,wet*(1.-mark*.5));
@@ -371,7 +363,7 @@ void main(){
 #endif
   float stone=kd==3?0.:1.,fill=0.; // на грунтовке камня нет
 #ifdef YARD
-  bool layered=uYard.x>.5;
+  const bool layered=true;
 #else
   bool layered=kd!=3&&!opp;
 #endif

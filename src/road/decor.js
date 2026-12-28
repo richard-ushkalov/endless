@@ -107,12 +107,7 @@ function field(road, q, put) {
   }
 }
 
-/** Мост */
-function bridge(road, q, put) {
-  put({ kind: 'river', x: road.sideR(q.s0 - 30) + 1.6, y: 0, s: q.s0 - 30, a: -0.15, k: 0 });
-}
-
-/** Развилка: два щита над дорогой, дальше ещё два — каждый над своими рядами, потом остров и труба */
+/** Развилка: две таблички над дорогой, дальше ещё две — каждая над своими рядами, потом остров и труба */
 function fork(road, q, put) {
   const F = q.nose,
     at = (kind, x, s, more) => put({ kind, x, y: 0, s, a: 0, k: 0, ...more });
@@ -139,13 +134,25 @@ function pipe(s0, x, put) {
   for (let s = 0; s < FORK.tube; s += 20) put({ kind: 'tube', x, y: 0, s: s0 + s, a: 0, k: 0 });
 }
 
+/** За 130 м до нового места — табличка с его названием. У развилки они свои, над дорогой */
+function soon(road, q, put) {
+  const s = q.s1 - 130;
+  road.section(q.s1 + 1);
+  const next = road.sections[road.sections.indexOf(q) + 1].type;
+  if (next === q.type || next === 'fork' || next === 'ramp' || road.tunnelAt(s) || road.nearBridge(s, 30)) return;
+  const x = road.sideR(s) + (q.shape.deep ? 0.3 : 0.75);
+  put({ kind: 'soon' + next, x, y: road.ground(x + 1, s), s, a: -0.12, k: 0 });
+}
+
 /** Шоссе: с его первого участка всё начинается, там стоянка */
 function hw(road, q, put) {
   if (q.i === 0) furnish(put);
+  soon(road, q, put);
 }
 
 /** Лесная дорога: белые столбики с отражателем через 48 метров по обеим сторонам */
 function lane(road, q, put) {
+  soon(road, q, put);
   for (let k = Math.ceil((q.s0 - 11) / 48); k * 48 + 11 < q.s1; k++) {
     const s = k * 48 + 11;
     if (road.join && Math.abs(s - road.join.s) < 12) continue;
@@ -156,7 +163,7 @@ function lane(road, q, put) {
   }
 }
 
-const MAKE = { hw, touge, field, bridge, fork, ramp, grove: lane, alley: lane };
+const MAKE = { hw, touge, field, bridge: soon, fork, ramp, grove: lane, alley: lane };
 
 /** Предметы участка q, один раз на участок: их клетки по 32 м раздаёт road.decor() */
 export function decor(road, q) {

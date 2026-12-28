@@ -1,13 +1,15 @@
 // Шейдер живых растений: кора, листва, хвоя и трава на настоящей сетке. Ветер гнёт ствол, качает ветки и дрожит листом,
 // проехавшая машина прижимает траву и низкие ветки. Свет тот же, что у всего мира, но на точку экрана считаются только
-// свои фары: у них резкая граница и тени. Остальное складывают вершины. DIM — дальний лес: по вершинам и свои фары тоже.
+// свои фары на коре: у них резкая граница и тени. Остальное складывают вершины. DIM — дальний лес: по вершинам всё.
 import * as THREE from 'three';
 import { FRAG, GATHER, GATHERED, LIGHT, STAND, VEIL, VERT } from '../../draw/glsl.js';
+import { ROWS } from '../../grow/leaf.js';
 
 export const WAKES = 6;
 const OUT = way => /* glsl */ `
 ${way} vec3 vP,vN,vO,vU;
 ${way} vec3 vC,vD,vAm; // средняя лампа и рассеянный свет
+${way} vec3 vOwn; // свои фары — для листвы и травы: веточка меньше полуметра, на ней хватает и вершин
 ${way} vec4 vFog;
 ${way} float vAo;
 flat ${way} vec2 vI; // видимость и случайное
@@ -19,11 +21,14 @@ void shine(){
   vec4 A=rd(-vP.z,3),B=rd(-vP.z,4);
   A.w=0.;
   gather(vP,vW,A.z,B.x,vC,vD);
+  vOwn=vec3(0.);
 #ifdef DIM
   vec3 own=beamE(vW);
   float k=dot(vC,vec3(.3,.6,.1)),q=dot(own,vec3(.3,.6,.1));
   vD=(vD*k+normalize(vH)*q)/max(k+q,1e-6);
   vC+=own;
+#else
+  if(vU.z>9.5)vOwn=beamE(vW);
 #endif
   vAm=ambient(normalize(vN),A,B)*1.3;
   vFog=veil(vP,length(vV),A,B);
@@ -162,7 +167,7 @@ void main(){
     cov=mix(cov,sat(t.a*1.25+(dz-.5)*.4),smoothstep(1.6,3.4,lod));
     if(cov<.06)discard;
     alb=t.rgb/max(t.a,.25);
-    bool needle=kind==14||kind==15;
+    bool needle=kind==14||kind==15||kind==18;
 #ifndef DIM
     // каждый лист на веточке повёрнут по-своему: наклон лежит в карте нормалей
     vec3 m=texture(tLeafN,vU.xy).rgb/max(t.a,.25);
@@ -175,7 +180,7 @@ void main(){
     n=normalize(n+(T*e.x+B*e.y)*q*(ux.x*uy.y-ux.y*uy.x<0.?-1.:1.));
     alb*=.55+.45*m.z;
 #endif
-    alb*=needle?vec3(.55,.62,.55):vec3(.66,.64,.60);
+    alb*=needle?vec3(.62,.60,.50):vec3(.66,.64,.60);
     trans=needle?.15:.7;
     gloss=needle?.15:.5;
   } else{
@@ -205,11 +210,18 @@ void main(){
         top=mix(vec3(.150,.105,.076),vec3(.330,.150,.062),up)*(.65+.6*b.g);
         hgt=mix(hgt,.6+.4*b.r,up*.6);
       } else if(kind==3){
-        deep=vec3(.024,.017,.013);
-        top=vec3(.085,.062,.046)*(.7+.5*b.g);
+        // ель: серо-бурая чешуя с пятнами лишайника
+        deep=vec3(.040,.030,.024);
+        top=mix(vec3(.150,.122,.098),vec3(.175,.185,.150),smoothstep(.52,.70,c.g))*(.7+.5*b.g);
+      } else if(kind==4){
+        // осина: гладкая оливковая кора с тёмными ромбами, у земли — грубая и чёрная
+        float low=smoothstep(3.2,.4,vP.y+1.6*c.g),dia=smoothstep(.60,.74,barkAt(q,n,vec2(2.1,2.6)).r);
+        deep=mix(vec3(.105,.112,.070),vec3(.024,.020,.016),low);
+        top=mix(vec3(.200,.205,.135)*(1.-.75*dia),vec3(.100,.086,.068),low)*(.75+.4*b.g);
+        hgt=mix(.6-.4*dia,hgt,low);
       } else{
-        deep=vec3(.026,.021,.017);
-        top=vec3(.125,.108,.088)*(.6+.7*b.g);
+        deep=vec3(.030,.025,.020);
+        top=vec3(.160,.140,.116)*(.6+.7*b.g);
       }
       alb=mix(deep,top,rid);
       // мох у корней и с одной стороны
@@ -230,7 +242,8 @@ void main(){
 #ifdef DIM
   c=alb*E/PI;
 #else
-  vec3 bd=normalize(vH),hb=beamE(vW);
+  vec3 bd=normalize(vH),hb=vOwn;
+  if(kind<10)hb=beamE(vW); // а на коре граница света и тени видны
   float nl=dot(n,bd),lit=trans>0.?max(nl,0.)*.82+.18+max(-nl,0.)*trans*.6:max(nl,0.),wet=ao*max(uWet*.9,gloss*.35);
   c=alb*(E+hb*lit*mix(ao,1.,.15))/PI;
   c+=(hb*.045*pow(max(dot(n,normalize(bd+v)),0.),22.)+vC*.02*pow(max(dot(n,normalize(vD+v)),0.),12.))*wet;
@@ -279,7 +292,7 @@ void main(){
   vN=n;
   vO=p;
   float row=floor(iA.w/8.),col=iA.w-row*8.;
-  vU=vec3((col+uv.x)/8.,1.-(4.+row+1.-uv.y)/8.,20.);
+  vU=vec3((col+uv.x)/8.,1.-(${ROWS * 2 - 4}.+row+1.-uv.y)/${ROWS * 2}.,29.);
   vAo=1.;
   vI=vec2(1.,fract(iA.w*.37));
   gl_Position=stand(vP);

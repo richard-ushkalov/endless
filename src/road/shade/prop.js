@@ -1,4 +1,4 @@
-// Шейдер придорожных предметов: отбойники, фонари, знаки, порталы, заправка. Вид поверхности задаёт номер в цвете вершины.
+// Шейдер придорожных предметов: отбойники, фонари, знаки, порталы. Вид поверхности задаёт номер в цвете вершины.
 import { VERT, STAND, FRAG } from '../../draw/glsl.js';
 import { ANCHOR } from './road.js';
 import { SIGNAL } from '../signal.js';
@@ -168,18 +168,6 @@ void main(){
     alb=t*.3;
     rough=.3;
   } // светящийся короб такси
-  else if(k==16){
-    vec2 q=vec2(vP.x/3.1,s/3.4),f=abs(fract(q)-.5);
-    float pn=smoothstep(.30,.27,f.x)*smoothstep(.17,.14,f.y);
-    em=vC.rgb*mix(.55,17.,mix(pn,.17,sat(dist/160.-.5)));
-    alb=vec3(.6);
-  } // подшивка навеса: световые панели
-  else if(k==17){
-    vec3 t=texture(tSign,vUv).rgb;
-    em=t*t*mix(1.5,3.2,step(vUv.y,.985)*step(.49,vUv.x));
-    alb=t*.1;
-    rough=.2;
-  } // светящиеся витрина и фриз
   else if(k==20){
     vec3 t=texture(tSign,vUv).rgb;
     alb=t*t*.62*(.86+.14*sin(vP.x*3.1+vP.y*2.));
@@ -307,9 +295,9 @@ void main(){
   } else if(k==29){ // табличка со стеклошариками
     vec3 t=texture(tPlate,vUv).rgb;
     alb=t*.6;
-    retro=2.6;
+    retro=2.6*vC.r;
     rc=t;
-    rough=.4;
+    rough=.7;
   } else if(k==30){ // светится изнутри: автомат, бумажный фонарь, окно
     vec3 t=texture(tPlate,vUv).rgb;
     em=t*vC.r;
