@@ -254,13 +254,17 @@ module.exports = {
       G.police.at = 1e9;
       const side = Math.sign(psi),
         log = [];
-      c.start(side, 6500, v);
-      c.reset(side, 6500, psi, v);
+      let at = 0;
+      while (T.on(at).type !== 'field') at = T.on(at).s1 + 1;
+      at += 307;
+      c.start(side, at, v);
+      c.reset(side, at, psi, v);
       let gap = 0,
         rise = 0,
         spin = 0,
         slow = 99,
-        kind = '';
+        kind = '',
+        end = '';
       for (let i = 0; i < 60 * 12 && G.state === 'run'; i++) {
         const F = T.from,
           home = F && c.x > T.val('BL', c.s) && c.x < T.val('BR', c.s),
@@ -279,6 +283,8 @@ module.exports = {
           G.update(1 / 120, inp);
         } else G.update(1 / 60, inp);
         slow = Math.min(slow, Math.hypot(c.v.x, c.v.z));
+        // после удара время замедляется, а кадры здесь разной длины: сверяем последний миг до него
+        if (G.state === 'run') end = [T.way, c.x, c.s, G.past, G.score].join();
         if (G.turned === n) continue;
         const b = T.spot(c.x, c.s, {});
         gap = Math.max(gap, Math.abs(Math.hypot(b.x - a.x, b.z - a.z) - Math.hypot(c.v.x, c.v.z) / 60));
@@ -289,7 +295,7 @@ module.exports = {
         );
         log.push(T.on(c.s).type);
       }
-      return { gap, rise, spin, slow, kind, log, end: [G.state, T.way, c.x, c.s, G.past, G.score].join() };
+      return { gap, rise, spin, slow, kind, log, end };
     };
     for (const [psi, v, back] of [
       [0.35, 18],

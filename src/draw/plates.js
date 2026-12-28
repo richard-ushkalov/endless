@@ -18,6 +18,7 @@ export const PLACE = {
   avenue: 'Центр',
   field: 'Поле',
   tunnel: 'Тоннель',
+  knot: 'Развязка',
 };
 /** Шпильки перевала подписаны буквами по порядку спуска — так считают повороты на японских перевалах */
 export const LETTERS = 'АБВГДЕЖЗ';
@@ -505,7 +506,8 @@ export function plateAtlas() {
       g.fillRect(0, 0, w, h);
     };
   Object.values(PLACE).forEach((name, i) =>
-    cell('to' + Object.keys(PLACE)[i], (i % 4) * 512, 1024 + (i >> 2) * 128, 512, 128, (w, h) => {
+    // восемь названий в два ряда, остальные — справа от стрелок
+    cell('to' + Object.keys(PLACE)[i], i < 8 ? (i % 4) * 512 : 1536, 1024 + (i >> 2) * 128, 512, 128, (w, h) => {
       dark(w, h);
       let px = 104;
       do g.font = `700 ${px--}px ${DASH}`;

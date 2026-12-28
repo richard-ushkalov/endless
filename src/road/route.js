@@ -3,9 +3,11 @@ import { Rng, hash, noise1, sat, smooth } from '../rng.js';
 import { BLOCK, MOOD, SHAPE } from './plan.js';
 import { FORK, part } from './fork.js';
 import { FIGURES, figure } from './figure.js';
+import { knot, walk } from './pieces.js';
 
 const PLAIN = ['led', 'half', 'forest', 'mist', 'city'];
-const SPECIAL = ['grove', 'alley', 'bridge', 'field']; // touge и avenue живы: впиши их сюда, и они снова попадутся на трассе
+// touge и avenue живы: впиши их сюда, и они снова попадутся на трассе. Развязок вдвое больше: каждая — своя фигура
+const SPECIAL = ['grove', 'knot', 'alley', 'bridge', 'knot', 'field'];
 const LONG = { avenue: [820, 1240], bridge: [700, 920], field: [900, 1300], grove: [1500, 2300], alley: [700, 1100] };
 
 /**
@@ -65,17 +67,20 @@ function corners(seed) {
  */
 function build(type, mood, s0, seed, i, list, from, after) {
   const own = (hash(seed, 7001, i) * 1e9) | 0,
-    q = { type, mood, s0, i, seed: own, shape: SHAPE[type === 'fork' ? 'hw' : type], amb: MOOD[mood] };
+    q = { type, mood, s0, i, seed: own, shape: SHAPE[type === 'fork' ? 'hw' : type], amb: MOOD[mood] ?? mood };
+  if (list) {
+    const f = (q.fig = list.near ? list : figure(list)); // у второго круга фигура та же, что у первого
+    q.s1 = s0 + f.len;
+    // развязка на трассе у стыков продолжает изгиб и уклон шоссе. Дорога от руки не продолжает ничего: она должна совпадать
+    // с линией на плане, а шоссе за её концом выходит из неё само, см. route()
+    const join = s => (list.join ? 2 - smooth(0, 90, s - s0) - smooth(0, 90, q.s1 - s) : 0);
+    q.k = s => f.k(s - s0) + bend(s, seed) * join(s);
+    q.g = s => f.g(s - s0) + hill(s, seed) * join(s);
+    return q;
+  }
   if (type === 'hw') {
     q.k = s => bend(s, seed) * smooth(150, 700, s);
     q.g = s => hill(s, seed) * smooth(100, 600, s);
-    return q;
-  }
-  if (list) {
-    const f = (q.fig = figure(list));
-    q.s1 = s0 + f.len;
-    q.k = s => f.k(s - s0);
-    q.g = s => f.g(s - s0);
     return q;
   }
   if (type === 'fork') {
@@ -168,9 +173,16 @@ export function* route(seed, only = null, way = '', from = null) {
     bag = [],
     prev = 'city',
     last = '',
-    was = '';
+    was = '',
+    flat = -1e9; // за своей дорогой ещё полкилометра ровно: земля вокруг неё плоская и не должна лечь поверх подъёма
+  const level = (o, a) => {
+    const { k, g } = o;
+    o.k = t => k(t) * smooth(a, a + 90, t);
+    o.g = t => g(t) * smooth(a + 260, a + 560, t);
+  };
   const put = (type, mood, len, list, from) => {
     const q = build(type, mood, s, seed, i++, list, from, was);
+    if (s < flat + 560) for (const o of [q, q.side]) if (o) level(o, flat);
     if (len) q.s1 = s + len;
     s = q.s1;
     was = type;
@@ -212,12 +224,16 @@ export function* route(seed, only = null, way = '', from = null) {
     prev = from.mood;
     if (from.type !== 'hw') yield* plains(99);
   } else if (only?.list) {
+    if (only.base !== undefined) s = only.base * 512;
     const q = put(only.shape || 'knot', only.mood || 'line', 0, only.list);
-    q.fig.lift = only.lift || 0;
+    q.fig.lift ||= only.lift || 0;
     yield q;
-    only = 'hw';
+    // кольцо: круг за кругом, каждый — такой же участок
+    while (q.fig.closed) yield Object.assign(put(q.type, q.mood, 0, q.fig), { seed: q.seed });
+    flat = q.s1;
+    only = only.then === 'fork' ? null : 'hw'; // дальше — развилка и обычная трасса или одно шоссе
   }
-  if (!from) {
+  if (!from && s < 0) {
     const q = put('hw', only === 'over' ? 'half' : 'city', 1024 + 1150 + Math.round(hash(seed, 1) * 350));
     if (only === 'over') q.k = q.g = () => 0;
     yield q;
@@ -247,7 +263,10 @@ export function* route(seed, only = null, way = '', from = null) {
         last = right ? b : a;
         bag.unshift(right ? a : b);
       } else last = draw(last);
-      yield put(last, last);
+      if (last === 'knot') {
+        const h = j => hash(seed, 7400 + j, i);
+        yield put('knot', h(8) < 0.6 ? 'warm' : 'knot', 0, { P: [[0, 0, 0], ...walk(knot(h))], join: true }); // prettier-ignore
+      } else yield put(last, last);
     }
     yield* plains(n);
   }

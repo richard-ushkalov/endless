@@ -6,6 +6,7 @@ import { AIR } from './plan.js';
 import { Road } from './road.js';
 
 export const RN = 1280; // сколько метров дороги видят шейдеры
+const TAIL = 176; // на столько метров назад тянутся полосы, см. LINES в strip.js
 const BACK = 200; // из них позади. Развернулся и едешь обратно — впереди и позади меняются местами
 const ROW = {
   P: 0, // место оси; w — курс относительно машины
@@ -40,6 +41,8 @@ const near = (data, w, h, format) => {
 export class Track extends Road {
   constructor(seed, only) {
     super(seed, only);
+    this.stop = 1e9; // дальше этого метра дорогу не показывать
+    this.clearAir = false; // без дымки: с высоты плана сквозь неё ничего не видно
     this.data = new Float32Array(RN * ROWS * 4);
     this.tex = near(this.data, RN, ROWS, THREE.RGBAFormat);
     this.relData = new Float32Array(LAND * NB * 4);
@@ -48,6 +51,7 @@ export class Track extends Road {
     this.back = BACK;
     this.up = new THREE.Vector3(0, 1, 0); // настоящий верх в осях машины
     this.tun = [1e6, 1e6];
+    this.lap = 1e9; // длина кольца, по которому едем
     this.first = null;
   }
   reset(seed) {
@@ -59,6 +63,11 @@ export class Track extends Road {
   swap(t) {
     for (const k of STATE) [this[k], t[k]] = [t[k], this[k]];
     for (const q of [this, t]) q.first = q.r0 = null;
+  }
+  /** Та же самая дорога, что t, только окно своё */
+  share(t) {
+    if (this.sections !== t.sections) this.first = this.r0 = null;
+    for (const k of STATE) this[k] = t[k];
   }
   /** Куда смотрит длинный конец окна: 1 — вперёд по дороге, −1 — назад */
   face(f) {
@@ -78,6 +87,8 @@ export class Track extends Road {
     this.ahead(s + 1130);
     this.rd.x = back + f;
     this.rd.z = ((s % 16) + 16) % 16;
+    const { fig } = this.on(s);
+    this.lap = fig?.closed ? fig.len : 1e9;
     if (this.first !== i0) {
       this.fixed(i0);
       this.first = i0;
@@ -87,6 +98,32 @@ export class Track extends Road {
     this.tex.needsUpdate = true;
     const t = this.seenTunnel(s);
     this.tun = t ? [t[0] - s, t[1] - s] : [1e6, 1e6];
+  }
+  /** Сколько метров вперёд рисовать полосы. Кольцо короче окна легло бы само на себя, поэтому виден ровно один круг.
+   *  На плане мастерской дорога кончается там, где кончилась линия */
+  get end() {
+    return Math.min(this.lap < 1e9 ? this.lap - TAIL - this.rd.z : 1e6, this.stop - this.s);
+  }
+  /** То же для предметов: от какого метра и до какого */
+  round(s) {
+    const own = this.only?.base !== undefined;
+    if (!own && this.lap === 1e9) return undefined;
+    return [Math.max(this.lap < 1e9 ? s - TAIL - this.rd.z : -1e9, own ? this.base * PAGE : -1e9), s + this.end - 0.01];
+  }
+  /** Рамка, в которой рисуется кадр на метре s: переносит точку из неё в мир, где лежит вся трасса */
+  pose(s, m) {
+    const h = this.val('H', s),
+      g = this.val('G', s),
+      c = 1 / Math.hypot(1, g),
+      n = g * c,
+      ch = Math.cos(h),
+      sh = Math.sin(h);
+    return m.set(
+      ...[ch, -n * sh, -sh * c, this.val('X', s)],
+      ...[0, c, -n, this.val('Y', s)],
+      ...[sh, n * ch, ch * c, this.val('Z', s)],
+      ...[0, 0, 0, 1],
+    );
   }
   /** Строки, которые не зависят от машины: пересчитываются раз в метр */
   fixed(i0) {
@@ -192,7 +229,7 @@ export class Track extends Road {
       col = i => {
         const lamp = d[a + i * 4 + 2],
           led = d[o + i * 4],
-          fg = d[o + i * 4 + 1],
+          fg = this.clearAir ? 1e-7 : d[o + i * 4 + 1],
           town = d[o + i * 4 + 2],
           L = lamp * AIR.lamp * (1 + fg * 60);
         for (let k = 0; k < 3; k++) c[k] = lerp(AIR.dark[k], AIR.town[k], town) + lerp(SOD[k], LED[k], led) * L;

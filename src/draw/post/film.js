@@ -8,6 +8,20 @@ import { grain } from './grain.js';
 import { setting } from '../../game/settings.js';
 
 setting({
+  id: 'gfx.light',
+  label: 'Яркость',
+  hint: 'Ночь по фотографиям — 100 %. Прибавь, если экран тёмный или в комнате светло',
+  kind: 'range',
+  min: 60,
+  max: 220,
+  step: 10,
+  unit: '%',
+  def: 100,
+  on: (v, { kit }) => {
+    kit.pipe.light = v / 100;
+  },
+});
+setting({
   id: 'gfx.grain',
   label: 'Зерно',
   hint: 'Как на чувствительной плёнке',

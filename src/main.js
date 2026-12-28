@@ -17,6 +17,7 @@ import { Ui } from './ui/ui.js';
 import { Clip } from './ui/clip.js';
 import { Audio } from './sound/audio.js';
 import { cues } from './sound/cues.js';
+import { editor } from './editor/index.js';
 import { record } from './sound/tape.js';
 import { beyond, lotNear } from './road/lot.js';
 import { sat } from './rng.js';
@@ -94,12 +95,13 @@ function missing() {
     pause = () => {
       if (G.state !== 'run') return;
       G.state = 'pause';
-      ui.pause();
+      ui.pause(G.own);
     },
     resume = () => {
       if (G.state !== 'pause') return;
       arm();
       G.state = 'run';
+      G.ease = 0;
       ui.hide();
     },
     skip = () => G.start.skip(G),
@@ -111,7 +113,25 @@ function missing() {
         /* внутри чужой страницы нельзя */
       }
     };
+  let sum = null; // чем кончился последний заезд
+  const ed = editor({
+    ...{ G, kit, ui, store, keys, canvas },
+    go: {
+      calm: () => ui.hide(),
+      /** Вернуться туда, откуда улетели. За рулём время разгоняется за секунду, чтобы успеть взяться за руль */
+      back: (from, fresh) => {
+        if (from === 'menu' && fresh) return menu();
+        G.state = from;
+        if (from === 'menu') ui.menu(G.code);
+        else if (from === 'pause') ui.pause(G.own);
+        else if (from === 'run') G.ease = 0;
+        else if (G.over) ui.over(sum);
+      },
+    },
+  });
   Object.assign(ui.on, {
+    shop: ed.shop,
+    home: ed.home,
     go,
     again,
     menu,
@@ -125,7 +145,10 @@ function missing() {
       again();
     },
   });
-  G.on('over', r => setTimeout(() => G.over && ui.over(r), 250));
+  G.on('over', r => {
+    sum = r;
+    setTimeout(() => G.over && !G.fly && ui.over(r), 250);
+  });
 
   // ---------- клавиши
   const shift = way => {
@@ -169,13 +192,16 @@ function missing() {
     HURRY = new Set(['Enter', 'NumpadEnter', 'Space', 'Escape', 'KeyR', 'PadStart']);
   inp.on.key = (c, e) => {
     if (ui.cur) c = c === 'PadStart' ? (ui.cur === 'pause' ? 'KeyP' : 'Enter') : (PAD[c] ?? c);
-    if (ui.key(c)) return e?.preventDefault?.();
+    if (ed.key(c, e) || ui.key(c)) return e?.preventDefault?.();
     if (G.state === 'start' && HURRY.has(c)) return skip();
     if (c === 'PadStart') c = 'KeyP';
     if (c === 'PadB') c = 'KeyH';
     (KEYS[c] ?? keys.down[c])?.(e);
   };
-  inp.on.up = c => keys.up[c]?.();
+  inp.on.up = c => {
+    ed.up(c);
+    keys.up[c]?.();
+  };
   inp.on.pad = () => snd.start(); // кнопка геймпада для браузера тоже жест, но события у неё нет
   inp.on.blur = pause;
   inp.on.deaf = () => ui.toast('датчик наклона молчит: рулим касаниями', 3000);
@@ -238,6 +264,7 @@ function missing() {
     G.touch = inp.hands;
     phone.awake(G.state === 'run' || G.state === 'start');
     G.update(dt, calm(inp.read()));
+    ed.step(dt);
     present(G, dt);
     if (ui.tag) ui.track(onDoor(G), kit.pipe);
     G.osd.draw(dt, hud());
@@ -266,6 +293,7 @@ function missing() {
     Object.assign(window, { __clip: () => clip.toggle(), __rec: () => clip.rec, __set: set, __inp: inp, __Q: pace });
     Object.assign(window, { __G: G, __kit: kit, __present: present, __hud: hud, __store: store, __ui: ui, __snd: snd });
     window.__go = go;
+    window.__ed = ed;
     window.__tape = sec => record(snd, sec); // звук в память, кадр в кадр
     window.__knot = (g, at) => knot(kit, g, at); // проба развязки, см. road/second.js
     window.__hop = hop;

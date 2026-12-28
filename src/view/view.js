@@ -22,6 +22,8 @@ import { self } from './walk.js';
 
 const dq = new THREE.Quaternion(),
   iq = new THREE.Quaternion(),
+  far = new THREE.Matrix4(),
+  at = new THREE.Vector3(),
   INNER = (1 << PART.CABIN) | (1 << PART.ARMS),
   MIRRORS = (1 << PART.MIRL) | (1 << PART.MIRR),
   EDGE = 3.6; // во сколько раз на полном ходу длиннее штрих у самого края кадра
@@ -45,13 +47,21 @@ function frame(G, dt) {
     W = k.world,
     P = k.pipe,
     cp = k.cockpit,
-    sc = c.s,
-    ds = G.state === 'pause' ? 0 : (G.dtS ?? dt),
-    t = G.t,
+    fly = G.fly, // камера летает сама по себе, см. editor/flight.js
+    bare = !!fly?.bare, // на дороге никого: ни заезда, ни своей машины
+    sc = (G.at = fly ? fly.find(T) : c.s), // метр дороги, вокруг которого собран кадр
+    face = fly ? fly.face : G.face,
+    ds = G.state === 'pause' ? (bare ? dt : 0) : (G.dtS ?? dt),
+    t = bare ? fly.t : G.t,
     wreck = !!c.wreck,
     vs = c.vS;
-  T.face(G.face);
+  W.ownX = fly ? fly.x : c.x;
+  T.face(face);
+  T.clearAir = !!fly?.wide;
   T.update(sc);
+  sh.uSpan.value.set(-1e6, T.end);
+  W.span = T.round(sc);
+  k.side.update(W.ownX, sc, face, fly?.wide); // раньше своего мира: на развязке часть дороги рисует он
   sh.uS.value = ((sc % 4096) + 4096) % 4096;
   sh.uTime.value = t % 3600;
   flicker(sh.tLamp.value, sh.uTime.value);
@@ -61,51 +71,52 @@ function frame(G, dt) {
   const deck = T.unlit(sc);
   sh.uDeck.value.set(deck ? deck.s0 - sc : 1e6, deck ? deck.s1 - sc : 1e6);
   sh.uXoff.value = T.xoff;
-  sh.uFace.value = G.face;
-  W.ownX = c.x;
-  sh.uMe.value.set(c.x, 0);
+  sh.uFace.value = face;
+  sh.uMe.value.set(W.ownX, 0);
   sh.uJoin.value.set(T.join ? T.join.s - sc : 0, T.join ? (T.join.main ? 1 : 2) : 0);
-  W.update(T, sc, G.face);
-  k.side.update(c.x, sc, G.face);
+  W.update(T, sc, face);
   gusts(G, sc);
   sh.uWet.value = T.val('WET', sc);
   k.pipe.wet = Math.max(sh.uWet.value, T.val('WET', sc - 40), T.val('WET', sc + 220)); // мокро ли хоть где-то на виду
   k.net.update(T, sc);
-  k.tarmac.update(sc, G.face, G.cut);
-  if (lotNear(sc, 200)) k.lot.update(sc, G.face, G.cut);
+  k.tarmac.update(sc, face, G.cut);
+  if (lotNear(sc, 200)) k.lot.update(sc, face, G.cut);
   else if (k.lot.done) k.lot.free(); // уехали со старта: его полотно больше не нужно
   const lit = T.lampNear(0),
     tn = T.tunNear(0),
     led = T.ledNear(0),
     fog = T.fogNear(0);
-  T.windAt(sc, t, vs, G.wind);
+  T.windAt(sc, t, fly ? 0 : vs, G.wind);
   sh.uAir.value.set(G.wind.x, G.wind.z, G.wind.gust, G.rain);
   bridge(G, ds, sc);
   const rain = G.rain * (1 - tn) * (1 - G.und);
-  hero(G, sc, t, wreck, ds);
-  tr.draw(sc, ds);
+  if (!bare) hero(G, sc, t, wreck, ds);
+  if (!bare) tr.draw(sc, ds);
   for (const v of k.views) if (v.mesh.visible) T.frame(-v.mesh.matrix.elements[14], v.u.uFr.value);
-  G.parts.draw(sc);
+  if (!bare) G.parts.draw(sc);
   if (ds > 0) G.sc = Math.max(0, G.sc - ds);
-  const all = tr.all.filter(o => o.state !== 'off').sort((p, q) => Math.abs(p.s - sc) - Math.abs(q.s - sc));
-  shadows(G, all, sc);
-  pools(G, ds, all, rain);
+  const all = bare ? [] : tr.all.filter(o => o.state !== 'off').sort((p, q) => Math.abs(p.s - sc) - Math.abs(q.s - sc));
+  if (bare) W.road.uCarN.value = 0;
+  else shadows(G, all, sc);
+  pools(G, ds, all, rain, bare);
   k.taxi.draw(all, sc);
 
   const cut = G.cut;
   cp.car.copy(G.hero.mesh.matrix);
+  if (sc !== c.s) cp.car.premultiply(G.hero.u.uFr.value);
   G.hw = wreck ? 0 : sat((c.dmg - 22) / 60) * sat((c.vx - 7) / 24);
-  const cam = aim(G, dt, ds, all),
+  const cam = fly ? fly.aim(G, T) : aim(G, dt, ds, all),
     { mode, cabin } = cam;
+  if (bare) torch(G, fly.wide ? 0 : fly.lamp);
   W.woods.look(P.cam);
   W.crop.touch(G);
   if (k.side.on) k.side.W.woods.look(P.cam);
   {
     const l = Math.min(1, lit + tn);
-    sh.uFill.value = G.dbg ? G.dbg.fill || 0 : mode === WITNESS ? 0.55 + 0.45 * l : 0;
+    sh.uFill.value = fly ? 0 : G.dbg ? G.dbg.fill || 0 : mode === WITNESS ? 0.55 + 0.45 * l : 0;
     G.wit = mode === WITNESS ? sat(1 - l * 1.4) : 0;
   } // в темноте место аварии светит фарами остановившийся свидетель
-  const om = spin(G, ds, cam.still ? 0 : T.curv(sc) * vs);
+  const om = spin(G, fly ? 0 : ds, cam.still ? 0 : T.curv(sc) * vs);
   G.vel.set(cam.still ? 0 : c.v.x, 0, cam.still ? 0 : c.v.z);
   if (mode === WALK && !G.dbg) G.vel.add(G.walkV);
   const po = lamps(G, ds, rain, all);
@@ -114,17 +125,19 @@ function frame(G, dt) {
   k.crowd.begin();
   drivers(G, all, ds, cam);
   if (mode === WALK && !G.dbg) self(G);
-  spray(G, ds, all, 1 - tn, 0.5);
-  G.tracks.draw(G, ds);
-  G.trample.draw(G, ds);
-  G.exhaust.draw(G, ds, all, !cabin);
-  flats(G, ds, all);
-  G.clutter.draw(G, ds);
+  if (!bare) {
+    spray(G, ds, all, 1 - tn, 0.5);
+    G.tracks.draw(G, ds);
+    G.exhaust.draw(G, ds, all, !cabin);
+    flats(G, ds, all);
+    G.clutter.draw(G, ds);
+  }
+  G.trample.draw(G, bare ? 0 : ds);
   k.shafts.begin((0.1 + 0.34 * rain + 28 * fog) * (1 - 0.6 * tn), 0.9 * rain * (1 - tn));
   k.shafts.end();
   k.fx.update(ds, sc, G.vel);
-  k.contact.update(G, ds, rain, { all: mode !== CABIN && mode !== HOOD, dead: G.start.power === 0 });
-  k.skin.draw(!G.hideBeads, cabin);
+  k.contact.update(G, ds, rain, { all: mode !== CABIN && mode !== HOOD, dead: G.start.power === 0, bare });
+  k.skin.draw(!G.hideBeads && !bare, cabin);
   leaves(G, ds);
   k.litter.draw(G, ds);
   if (cabin) near(G, all, Math.min(1, lit + tn));
@@ -133,25 +146,26 @@ function frame(G, dt) {
   // салон
   G.lampA.set(0, 0, lit, tn);
   G.lampB.set(led, fog, 0, 0);
-  cp.update(Math.min(ds, 0.05), {
-    car: c,
-    wreck,
-    head: G.head,
-    jolt: G.jolt,
-    rpm: wreck ? 0 : c.rpm,
-    kmh: Math.abs(vs) * 3.6,
-    rain: k.contact.wet,
-    wipers: k.wipers,
-    bag: G.bag,
-    on: G.start.power,
-    sweep: G.start.sweep,
-    push: G.start.push,
-    dome: G.start.dome,
-    lampA: G.lampA,
-    lampB: G.lampB,
-  });
-  G.jolt.set(0, 0, 0);
-  if ((G.scrT = (G.scrT || 0) - dt) <= 0) {
+  if (!fly)
+    cp.update(Math.min(ds, 0.05), {
+      car: c,
+      wreck,
+      head: G.head,
+      jolt: G.jolt,
+      rpm: wreck ? 0 : c.rpm,
+      kmh: Math.abs(vs) * 3.6,
+      rain: k.contact.wet,
+      wipers: k.wipers,
+      bag: G.bag,
+      on: G.start.power,
+      sweep: G.start.sweep,
+      push: G.start.push,
+      dome: G.start.dome,
+      lampA: G.lampA,
+      lampB: G.lampB,
+    });
+  if (!fly) G.jolt.set(0, 0, 0);
+  if (!fly && (G.scrT = (G.scrT || 0) - dt) <= 0) {
     G.scrT = 0.1;
     const d = new Date(),
       g = c.driver.gear;
@@ -189,24 +203,25 @@ function frame(G, dt) {
   u.uBloom.value = 0.085 * gleam;
   u.uVeil.value = 0.012 * gleam;
   P.opt.u.uOpt.value.set(0.05 * gleam, 0.002 * gleam, 0.004 * gleam, 9);
-  P.opt.u.uWipe.value.w = 0.004 * gleam;
+  P.streaks.u.uGain.value = fly?.wide ? 0 : 0.0026 * gleam;
   u.uLens.value = gleam * (cabin || mode === WALK ? 0.035 : 0.075);
   u.uCA.value = 0.0022 + 0.004 * Math.min(1, S);
   u.uA.value = cam.bend;
   const hid = G.hidden;
-  for (const m of G.mods) m.draw?.(G, ds, cam);
+  if (!bare) for (const m of G.mods) m.draw?.(G, ds, cam);
   k.crowd.end();
   P.render({
     eye: G.eye,
     quat: G.q,
     fov: cam.fov,
+    far: cam.far,
     cabin,
-    outside: G.dbg ? !G.dbg.cabin : mode !== CABIN && mode !== HOOD,
+    outside: fly || (G.dbg ? !G.dbg.cabin : mode !== CABIN && mode !== HOOD),
     car: cp.car,
     vel: G.vel,
     omega: om,
     tau: P.shutter * (G.ts || 1) * (ds > 0 ? 1 : 0),
-    edge: EDGE * sat((Math.abs(vs) - 12) / 34),
+    edge: fly ? 0 : EDGE * sat((Math.abs(vs) - 12) / 34),
     dt: Math.max(dt, 0.001),
     hero: G.hero,
     near: G.view === HOOD ? 0.07 : mode === WALK ? 0.1 : cabin ? 0.16 : 0.22,
@@ -306,9 +321,13 @@ function hero(G, sc, t, wreck, ds) {
     fx = u.uFwdX.value,
     fz = u.uFwdZ.value,
     M = H.mesh.matrix.elements;
+  // камера улетела от машины: лампы стоят там, где дорога уже повернула
+  const off = c.s - sc,
+    turn = off ? G.kit.track.row(off, 0, 3) : 0,
+    FR = off ? G.kit.track.frame(off, far) : null;
   // у модели две точки, где стоят лампы: из них и светит. Разбитая гаснет вместе со своей половиной дороги
   const power = (e[4] < 0.5 ? 0.1 : 1) * Math.max(G.lamps, hi, 0.001),
-    B = sh.uBeam.value.set(0, 0, 0, Math.atan2(fx, -fz)),
+    B = sh.uBeam.value.set(0, 0, 0, Math.atan2(fx, -fz) + turn),
     Z = -H.L / 2 + 0.1;
   sh.uHead.value.forEach((v, i) => {
     const x = (i ? 1 : -1) * H.half,
@@ -319,12 +338,31 @@ function hero(G, sc, t, wreck, ds) {
       M[2] * x + M[6] * y + M[10] * Z + M[14],
       power * (1 - (i ? br.y : br.x)),
     );
+    if (FR) {
+      at.set(v.x, v.y, v.z).applyMatrix4(FR);
+      v.set(at.x, at.y, at.z, Math.abs(off) < 600 ? v.w : 0);
+    }
     B.x += v.x / 2;
     B.y += v.y / 2;
     B.z += v.z / 2;
   });
   sh.uBeamI.value.set(power, hi, -0.004 - Math.asin(clamp(e[7], -1, 1)) * 0.8, (1 - br.x) * (1 - br.y));
   G.eyeY = damp(G.eyeY, hoodTop(G), 6, 1 / 60);
+}
+/** Полёт над своей дорогой: фары едут вместе с камерой, будто она на капоте. Без них в лесу ничего не видно */
+function torch(G, on) {
+  const { uHead, uBeam, uBeamI } = G.kit.shared,
+    { eye } = G;
+  at.set(0, 0, -1).applyQuaternion(G.q);
+  const yaw = Math.atan2(at.x, -at.z),
+    s = Math.sin(yaw),
+    c = Math.cos(yaw);
+  uHead.value.forEach((v, i) => {
+    const x = i ? 0.62 : -0.62;
+    v.set(eye.x + c * x + s * 1.9, eye.y - 0.7, eye.z + s * x - c * 1.9, on ? 1 : 0);
+  });
+  uBeam.value.set(eye.x + s * 1.9, eye.y - 0.7, eye.z - c * 1.9, yaw);
+  uBeamI.value.set(on ? 1 : 0, on > 1 ? 1 : 0, -0.004, 1);
 }
 /** Дальний включается сам, когда вокруг темно, впереди никого не слепит и воздух чист: в тумане он бьёт в глаза самому водителю */
 function distant(G, ds) {

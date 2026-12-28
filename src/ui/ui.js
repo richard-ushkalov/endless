@@ -27,6 +27,8 @@ const KEYS = [
   ['R', 'сразу заново'],
   FRAMED ? null : ['V', 'записать клип'],
   ['U', 'убрать надписи'],
+  ['G', 'полёт: время стоит, камера летает'],
+  ['Tab', 'мастерская: нарисовать свою дорогу и проехать по ней'],
 ].filter(Boolean);
 const FINGERS = tilt =>
   [
@@ -112,12 +114,14 @@ export class Ui {
         },
         { t: 'управление', a: 'keys', go: () => this.keys(here) },
         { t: 'настройки', a: 'set', go: () => this.settings(here) },
+        TOUCH ? null : { t: 'мастерская', key: 'Tab', a: 'shop', go: () => this.on.shop() },
       ],
     });
     this.tag = new Tag(node);
   }
-  pause() {
-    const here = () => this.pause(),
+  /** own — едут по дороге из мастерской: из паузы возвращаются в неё, а не на стоянку */
+  pause(own = false) {
+    const here = () => this.pause(own),
       on = this.on;
     this.page('pause', {
       label: 'Пауза',
@@ -129,20 +133,25 @@ export class Ui {
         TOUCH ? { id: 'cam.view', t: 'камера' } : null, // клавиши C у телефона нет
         { t: 'управление', a: 'keys', go: () => this.keys(here) },
         { t: 'настройки', a: 'set', go: () => this.settings(here) },
-        { t: 'на стоянку', a: 'menu', go: () => on.menu() },
+        TOUCH ? null : { t: 'мастерская', key: 'Tab', a: 'shop', go: () => on.shop() },
+        own
+          ? { t: 'назад в игру', a: 'home', go: () => on.home() }
+          : { t: 'на стоянку', a: 'menu', go: () => on.menu() },
       ],
     });
   }
   over(r) {
     const on = this.on,
       best = this.store.best?.score || 0,
-      made = r.record
-        ? r.prev
-          ? `новый рекорд, было ${fmt(r.prev)}`
-          : 'первый рекорд'
-        : best
-          ? `рекорд ${fmt(best)}`
-          : '',
+      made = r.own
+        ? 'своя дорога, рекорд не считается'
+        : r.record
+          ? r.prev
+            ? `новый рекорд, было ${fmt(r.prev)}`
+            : 'первый рекорд'
+          : best
+            ? `рекорд ${fmt(best)}`
+            : '',
       facts = [
         ['дистанция', `${km(r.dist)} км за ${clock(r.time)}`],
         ['обогнал', r.taken],
@@ -153,12 +162,18 @@ export class Ui {
     this.page('over', {
       label: 'Итоги',
       top: `${r.bust ? '<h2>ОСТАНОВИЛИ</h2>' : ''}<div class="sc">${fmt(r.score)}</div><p class="${r.record ? 'rec' : ''}">${made}</p>${dl(facts)}`,
-      back: () => on.menu(),
-      rows: [
-        { t: 'ещё раз', key: 'Enter', a: 'again', go: () => on.again() },
-        { t: 'другая трасса', a: 'road2', go: () => on.road2() },
-        { t: 'на стоянку', key: 'Esc', a: 'menu', go: () => on.menu() },
-      ],
+      back: () => (r.own ? on.shop() : on.menu()),
+      rows: r.own
+        ? [
+            { t: 'ещё раз', key: 'Enter', a: 'again', go: () => on.again() },
+            { t: 'мастерская', key: 'Esc', a: 'shop', go: () => on.shop() },
+            { t: 'назад в игру', a: 'home', go: () => on.home() },
+          ]
+        : [
+            { t: 'ещё раз', key: 'Enter', a: 'again', go: () => on.again() },
+            { t: 'другая трасса', a: 'road2', go: () => on.road2() },
+            { t: 'на стоянку', key: 'Esc', a: 'menu', go: () => on.menu() },
+          ],
     });
   }
   keys(back) {

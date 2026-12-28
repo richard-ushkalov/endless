@@ -30,7 +30,7 @@ export class Exhaust {
       }
     }
     for (const o of all) {
-      const d = o.s - c.s;
+      const d = o.s - G.at;
       if (d > 55 || d < -14 || o.dir < 0 || (o.state !== 'drive' && o.state !== 'cross')) continue;
       const v = o.v,
         push = sat(((o.a ?? 0) - 0.15) / 1.2);
@@ -76,7 +76,7 @@ export class Exhaust {
           kind: 6,
           x: p.x,
           y: p.y + 0.01 * q,
-          z: p.z - G.car.s,
+          z: p.z - G.at,
           vx: v.x + e[8] * 2.4,
           vy: 0.2,
           vz: v.z + e[10] * 2.4,
@@ -102,7 +102,7 @@ export class Exhaust {
         kind,
         x: p.x,
         y: p.y,
-        z: p.z - G.car.s,
+        z: p.z - G.at,
         vx: v.x * 0.5 + (R() - 0.5) * 0.3,
         vy: kind ? 1.5 + R() : 0.12 + 0.2 * R(),
         vz: v.z * 0.6 + back,

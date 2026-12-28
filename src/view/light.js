@@ -18,6 +18,7 @@ const tall = o => o.type === 'suv' || o.type === 'van',
 
 /** Уличные фонари дороги T от a до b метров впереди машины */
 function row(T, sh, sc, li, bd, a, b) {
+  b = Math.min(b, sh.uSpan.value.y); // дальше эту дорогу рисует второе окно
   for (let j = Math.floor((sc + a) / LAMP_P); j * LAMP_P < sc + b; j++)
     for (let f = 0; f < 2; f++) {
       const d = (j + f / 2) * LAMP_P - sc,
@@ -43,7 +44,7 @@ export function lamps(G, ds, rain, all) {
   const k = G.kit,
     T = k.track,
     tr = G.tr,
-    sc = G.car.s,
+    sc = G.at,
     sh = k.shared,
     li = k.pipe.lights,
     bd = G.bd;
@@ -51,16 +52,18 @@ export function lamps(G, ds, rain, all) {
   row(T, sh, sc, li, bd, -LAMP_P, 11 * LAMP_P);
   // на второй дороге развилки: ближе BARE её фонари уже посчитаны вместе с нашими
   if (k.side.on) {
-    const F = k.side.sh.uSpan.value;
-    row(k.side.T, k.side.sh, sc, li, bd, Math.max(F.x + BARE, -2 * LAMP_P), Math.min(F.y, 14 * LAMP_P));
+    const F = k.side.sh.uSpan.value,
+      near = k.side.nose === null ? 0 : BARE;
+    row(k.side.T, k.side.sh, k.side.at, li, bd, Math.max(F.x + near, -4 * LAMP_P), Math.min(F.y, 14 * LAMP_P));
   }
   const S1 = sh.uShot.value;
   S1.w = 0;
   k.spots.begin();
-  const po = G.police.draw(G);
+  const bare = !!G.fly?.bare,
+    po = bare ? null : G.police.draw(G);
   roadside(G, li);
   // шар дорожников
-  {
+  if (!bare) {
     const wl = k.works.draw(sc, li, bd);
     // плафон открытой машины и поворотники, которые отвечают брелоку
     if (G.start.outside) unlocked(G);
@@ -112,7 +115,7 @@ function storm(G, ds, rain, po) {
   G.shotT = Math.max(0, (G.shotT || 0) - ds);
   const sq = 0.36 - G.shotT,
     sI = G.shotT > 0 ? Math.exp(-sq * 40) + (sq > 0.13 ? 0.85 * Math.exp(-(sq - 0.13) * 34) : 0) : 0,
-    sD = G.camS - G.car.s,
+    sD = G.camS - G.at,
     pn = po && Math.abs(po.d) < 45,
     blue = pn && po.r + po.b > 0;
   if (sI > 0.01) {
@@ -136,7 +139,7 @@ function storm(G, ds, rain, po) {
     S2.set(0.84, 0.92, 1, 9);
   }
   if (pn && G.wit > 0) sh.uFill.value *= 0.5;
-  sh.uFlash.value = lt + 0.05 * sI;
+  sh.uFlash.value = G.fly?.wide ? G.fly.fill : lt + 0.05 * sI; // на плане дорогу без фонарей освещает ровная зарница
   if (lt > 0.03 && !G.thn) {
     G.thn = true;
     G.emit('thunder', near);
@@ -197,7 +200,7 @@ export function near(G, all, lit) {
 export function glints(G, all, po, cabin) {
   const f = G.kit.flare,
     tr = G.tr,
-    sc = G.car.s;
+    sc = G.at;
   f.begin();
   if (cabin) {
     for (const o of all) {

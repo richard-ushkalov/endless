@@ -89,7 +89,7 @@ export class Path {
   start(seed, only = this.only, way = '', from = null) {
     this.seed = seed;
     this.from = from;
-    this.base = from ? from.base : FIRST; // первая страница
+    this.base = from ? from.base : (only?.base ?? FIRST); // первая страница
     this.only = only; // 'hw' — одно шоссе, для проверок
     this.way = way; // куда свернули на развилках
     this.cut = null; // последняя развилка, на которой ушли направо: позади неё ось и номера рядов чужие
@@ -141,12 +141,18 @@ export class Path {
     for (const [n, p] of main.pages) if (n <= this.last) this.pages.set(n, p);
     return this;
   }
+  /** С какого метра начинают: обычно с нулевого, а на своей дороге — с её начала. На кольце — со второго круга, чтобы и
+   *  позади уже была дорога */
+  get home() {
+    const { fig, s0 } = this.sections[0];
+    return this.only?.base === undefined ? 0 : s0 + 40 + (fig?.closed ? fig.len : 0);
+  }
   /** Отрезок целиком лежит на шоссе, и до стыков с другими участками не ближе m метров */
   plain(a, b, m = 0) {
     if (this.from && a - m < this.from.until + 60) return false; // здесь выезжают из поля
     for (let i = this.section(a - m); i < this.sections.length; i++) {
       const q = this.sections[i];
-      if (q.type !== 'hw') return false;
+      if (q.type !== 'hw' || q.fig) return false;
       if (q.s1 > b + m) return true;
       this.section(b + m);
     }
@@ -178,6 +184,7 @@ export class Path {
     if (prev) [h, x, y, z] = prev.end;
     else if (this.from) [h, x, y, z] = this.from.pose;
     else if (this.origin) [h, x, y, z] = this.origin;
+    else if (this.sections[0].fig) [h, x, y, z] = this.sections[0].fig.pose;
     const nose = this.cut?.s ?? -1e9;
     for (let j = 0; j <= PAGE; j++) {
       const s = p.s0 + j,
@@ -606,7 +613,8 @@ export class Path {
       city = this.val('CITY', s),
       opp = ox > BL - 40,
       part = this.beside(s);
-    const S0 = { grove: q.type === 'grove' || q.type === 'alley' };
+    const S0 = { grove: q.type === 'grove' || q.type === 'alley' },
+      high = q.fig ? q.fig.high(Math.min(Math.round(s - q.s0), q.fig.len)) : 0; // м от земли до полотна
     for (let side = 0; side < 2; side++) {
       const c = side ? cr : cl,
         e = side ? BR : opp ? ox - 19.6 : BL,
@@ -655,7 +663,7 @@ export class Path {
         }
         if (q.fig) {
           // высокая часть стоит на опорах, низкая — на насыпи; земля вокруг ровная
-          const up = Math.max(0, py - this.val('Y', q.s0) + (q.fig.lift || 0)),
+          const up = Math.max(0, high),
             slope = -0.2 - Math.max(0, w - 0.6) / 1.5;
           y = up > 3.2 ? -up - 0.9 + 0.2 * rough : Math.max(-up - 0.9 + 0.2 * rough * smooth(3, 12, w), slope);
         }
@@ -683,7 +691,7 @@ export class Path {
         if (city > 0) y = lerp(y, kerb, city);
         if (wtr > 0) y = lerp(y, -16 - (py - this.val('Y', q.s0)), smooth(0.05, 0.6, wtr) * smooth(0, 1, w));
         if (side) y = lerp(y, -0.07, smooth(-2.5, 0, this.inYard(x, s))); // под площадкой земля ровная
-        D[i] = q.fig && py - this.val('Y', q.s0) > 3.2 ? x + sg * 2.3 : x;
+        D[i] = high > 3.2 ? x + sg * 2.3 : x;
         D[i + 1] = y;
       }
     }
@@ -708,6 +716,8 @@ export class Path {
   /** Ближе r метров к точке — уже земля другой дороги. Здесь ничего не растёт и не стоит */
   avoid(x, s, r) {
     if (this.rye(x > 0 ? 1 : -1, s) > 0.3) return true; // здесь поле
+    const { fig, s0 } = this.on(s);
+    if (fig && !fig.free(Math.round(s - s0), x, r / 2 + Math.max(this.val('AR', s), -this.val('AL', s)))) return true;
     const p = this.beside(s);
     return !!p && x > 0 !== p.side && Math.abs(x) > this.room(p.side ? -1 : 1, s) - r;
   }

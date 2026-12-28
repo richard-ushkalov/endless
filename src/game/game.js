@@ -34,6 +34,7 @@ const SOAK = 4e-4;
 const V = () => new THREE.Vector3(),
   H = 1 / 120,
   ARMS = 16,
+  EASE = 0.9, // с: столько времени игра даёт взяться за руль после паузы
   NOTHING = { steer: 0, thr: 0, brk: 0, hb: 0 };
 
 export class Game {
@@ -133,8 +134,10 @@ export class Game {
     this.seed = seed;
     k.track.reset(seed);
     this.code = seedToText(seed);
+    const home = k.track.home;
     if (lot) c.park(LOT.own.x, LOT.own.s);
-    else c.start(k.track.laneX(1, 0), 0, 27);
+    else c.start(k.track.laneX(1, home), home, 27);
+    this.at = c.s;
     this.tr.reset(seed);
     this.tr.fill(c, true);
     this.tr.stop = false;
@@ -167,13 +170,14 @@ export class Game {
       free: false, // сцепление выжато и ещё не схватило
       dead: 0,
       ts: 1,
+      ease: 1, // после паузы время разгоняется с нуля до единицы
       shake: 0,
       imp: 0,
       crashT: 0,
       over: false,
       busted: false,
       turned: 0, // сколько раз свернул на перекрёстке
-      past: 0, // метров проехано до последнего поворота: на новой дороге счёт s свой
+      past: -home, // метров проехано до последнего поворота: на новой дороге счёт s свой
       cut: true,
       bag: -1,
       flashT: 0,
@@ -214,7 +218,7 @@ export class Game {
       way = b?.way || '',
       here = this.kit.track.way.padEnd(way.length, '0').slice(0, way.length);
     // после развилок рекорд мог остаться на другой дороге
-    if (!b || b.seed !== this.seed || b.dist < 400 || way !== here) return;
+    if (this.own || !b || b.seed !== this.seed || b.dist < 400 || way !== here) return;
     const parked = { v: 0, state: 'parked', dir: 1, lane: 9, tl: 9, min: 9, seen: true };
     t.setType(g, 'hero', 1);
     Object.assign(g, parked, {
@@ -260,6 +264,10 @@ export class Game {
     if (this.state === 'crash') {
       this.crashT += dt;
       this.ts = this.busted ? 1 : t < 0.16 ? 0.55 : t < 1.5 ? 0.3 : Math.min(1, this.ts + dt * 0.55);
+    }
+    if (this.ease < 1) {
+      this.ease = Math.min(1, this.ease + dt / EASE);
+      dt *= 0.12 + 0.88 * this.ease ** 2;
     }
     dt *= this.ts;
     this.dtS = dt;
@@ -548,6 +556,8 @@ export class Game {
         bust: this.busted,
       };
     r.record = r.score > (prev?.score || 0); // разбился ещё на стоянке — это не рекорд
+    r.own = this.own; // по своей дороге ездят для себя: рекорд она не меняет
+    if (r.own) r.record = false;
     if (r.record) {
       r.prev = prev?.score || 0;
       st.save({
@@ -560,7 +570,7 @@ export class Game {
         when: Date.now(),
       });
     }
-    st.count();
+    if (!r.own) st.count();
     this.emit('over', r);
   }
   /** Что спрятано у своей машины: оторванное, а снаружи — подушки до аварии и руки после */

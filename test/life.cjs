@@ -2,7 +2,7 @@
 const run = require('./run.cjs'),
   fs = require('fs'),
   what = process.argv[2],
-  S = { ...require('./scenes/road.cjs'), ...require('./scenes/police.cjs') };
+  S = { ...require('./scenes/road.cjs'), ...require('./scenes/police.cjs'), ...require('./scenes/shop.cjs') };
 if (!S[what]) {
   console.log('есть сценарии: ' + Object.keys(S).join(', '));
   process.exit(1);

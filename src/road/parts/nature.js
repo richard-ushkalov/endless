@@ -114,8 +114,6 @@ export function forest(W, sh, tex) {
       const x = 15.5 + row * (hd > -44 ? 8.5 : 5.2) + h(2) * 6,
         X = right ? x + t.val('BR', s) - 10.2 : far - x - 18.2; // 10,2 м — край обычного шоссе
       if (right && t.inYard(X, s) > -2.5) return null;
-      const F = t.on(s);
-      if (F.fig && !F.fig.free(Math.round(s - F.s0), X, 13)) return null;
       if (t.avoid?.(X, s, 13)) return null;
       const gy = hd > -44 ? HILL(x - 11.4, hd) - 1.2 * sst(0, 9, x - 11.4) * (1 - sst(-44, -20, hd) * 0.75) - 0.35 : 0;
       return [X, gy > 0.2 ? gy : t.ground(X, s) - 0.25, s, o.i, o.w * z, o.h * z, h(6), h(5)];
@@ -165,8 +163,6 @@ export function forest(W, sh, tex) {
         // слева за своей стеной сначала встречное полотно
         const ox = t.val('OX', s);
         if (side < 0 && ox > t.val('BL', s) - 40) x += t.val('BL', s) - ox + 19.8;
-        const F = t.on(s);
-        if (F.fig && !F.fig.free(Math.round(s - F.s0), side * x, 11)) return null;
         if (t.avoid?.(side * x, s, 10)) return null;
       }
       return [side * x, t.ground(side * x, s) - 0.06, s, o.i, o.w * z, o.h * z, h(6), h(5)];

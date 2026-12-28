@@ -107,7 +107,7 @@ export class Bars {
     m.matrixWorld.copy(m.matrix);
     m.material = on ? this.kit.world.mObj : this.kit.world.mOff;
     if (!on) return;
-    const d = o.s - G.car.s;
+    const d = o.s - G.at;
     if (Math.abs(d) > 560) return;
     const T = this.kit.track,
       li = this.kit.pipe.lights,

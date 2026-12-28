@@ -30,7 +30,7 @@ export class Tracks {
     this.cars = new WeakMap();
   }
   draw(G, ds) {
-    const sc = G.car.s,
+    const sc = G.at,
       dry = 1 - G.rain * (1 - this.kit.track.tunNear(0)) * (1 - G.und);
     this.now += ds;
     if (ds > 0) {

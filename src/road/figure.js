@@ -1,8 +1,10 @@
-// Фигура дороги: список кусков превращается в кривизну и уклон на каждый метр. Здесь же дорога узнаёт сама себя:
-// где над ней проходит другой её виток, где она сама идёт над чем-то и на какой высоте над землёй.
+// Фигура дороги: список кусков или линия от руки превращается в кривизну и уклон на каждый метр. Здесь же дорога узнаёт сама
+// себя: где над ней проходит другой её виток, где она сама идёт над чем-то и на какой высоте над землёй.
 import { smooth } from '../rng.js';
+import { ride, trace } from './line.js';
 
-const RAD = Math.PI / 180;
+const RAD = Math.PI / 180,
+  LEAST = 60; // м: короче участка не бывает
 /** Кусок: len — прямая; R, deg, dir — поворот; rise — на сколько метров поднимается */
 export const FIGURES = {
   // петля клеверного листа: 270 градусов вправо и поперёк самой себя
@@ -27,7 +29,13 @@ export const FIGURES = {
   ],
 };
 
+/** list — куски или { P — точки, closed — кольцо }. Из негодной линии выходит короткая прямая */
 export function figure(list) {
+  if (list.P) {
+    const L = trace(list.P, list.closed) ?? trace([[0, 0, 0], [0, -LEAST, 0]]), // prettier-ignore
+      { k, g } = ride(L);
+    return { ...self(L.len, k, g, [L.H[0], L.x, L.y, L.z], L.closed), len: L.len, k, g, closed: L.closed, lift: L.y };
+  }
   const parts = [];
   let s = 0;
   for (const e of list) {
@@ -60,8 +68,8 @@ export function figure(list) {
     };
   return { len, k, g, ...self(len, k, g) };
 }
-/** Проехать фигуру один раз и посмотреть, что над чем проходит. База — уровень земли в начале */
-function self(len, k, g) {
+/** Проехать фигуру один раз и посмотреть, что над чем проходит. pose — курс и место её начала */
+function self(len, k, g, pose = [0, 0, 0, 0], closed = false) {
   const X = new Float64Array(len + 1),
     Y = new Float64Array(len + 1),
     Z = new Float64Array(len + 1),
@@ -70,7 +78,8 @@ function self(len, k, g) {
     below = new Float32Array(len + 1).fill(1e3), // м до дороги под нами
     cells = new Map(),
     C = 16;
-  let h = 0;
+  let h = pose[0];
+  [H[0], X[0], Y[0], Z[0]] = pose;
   for (let i = 0; i < len; i++) {
     const hm = h + k(i + 0.5) / 2;
     X[i + 1] = X[i] + Math.sin(hm);
@@ -97,13 +106,43 @@ function self(len, k, g) {
       if (d > 3) roof[i] = Math.min(roof[i], d);
       if (d < -3) below[i] = Math.min(below[i], -d);
     });
-  /** Место в x метрах сбоку от метра i не занято другим витком: до него не ближе r */
-  const free = (i, x, r) => {
+  /** Место в x метрах сбоку от метра i не занято другим витком: до его оси не ближе r. Мешают только те, что не ниже lo и не
+   *  выше hi относительно своего полотна */
+  const free = (i, x, r, lo = -1e9, hi = 1e9) => {
     let ok = true;
     near(X[i] + Math.cos(H[i]) * x, Z[i] + Math.sin(H[i]) * x, r, j => {
-      if (Math.abs(j - i) > 24) ok = false;
+      const d = Math.abs(j - i),
+        up = Y[j] - Y[i];
+      if (d > 24 && (!closed || len - d > 24) && up > lo && up < hi) ok = false;
     });
     return ok;
   };
-  return { X, Y, Z, H, roof, below, near, free };
+  /** Другой виток рядом с метром i: такое место дальше back позади или дальше fore впереди, где дорога подходит ближе
+   *  всего, но не дальше r метров. m — его метр, dir — идёт ли он в ту же сторону. null — рядом такого нет */
+  const again = (i, back, fore, r) => {
+    const q = Math.min(Math.max(i, 0), len),
+      far = j => Math.hypot(X[j] - X[q], Z[j] - Z[q]),
+      a = closed ? q + fore : 0,
+      b = closed ? q + len - back : len,
+      at = j => (closed ? j % len : j);
+    let best = null;
+    for (let j = a + 4, l0 = far(at(a)), l = far(at(j)); j < b; j += 4) {
+      const l1 = far(at(Math.min(j + 4, b)));
+      if (l < r && l <= l0 && l < l1 && (closed || j < q - back || j > q + fore)) {
+        r = l;
+        best = { m: j, dir: Math.cos(H[at(j)] - H[q]) < 0 ? -1 : 1 };
+      }
+      l0 = l;
+      l = l1;
+    }
+    return best;
+  };
+  return {
+    ...{ X, Y, Z, H, roof, below, near, free, again, pose },
+    lift: 0, // на какой высоте над землёй начинается
+    /** Сколько метров от земли до полотна на метре i. Высота своя, без уклона шоссе на стыках: там земля идёт за дорогой */
+    high(i) {
+      return Y[i] - Y[0] + this.lift;
+    },
+  };
 }

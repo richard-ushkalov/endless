@@ -140,7 +140,7 @@ export class Clutter {
   }
 
   draw(G, ds) {
-    const sc = G.car.s;
+    const sc = G.at;
     for (const f of this.fly) {
       if (!f.b) continue;
       const p = f.b.p,

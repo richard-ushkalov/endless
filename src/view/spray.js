@@ -10,7 +10,7 @@ const a = new THREE.Vector3(),
 export function spray(G, ds, all, dry, near) {
   const k = G.kit,
     c = G.car,
-    sc = c.s;
+    sc = G.at;
   if (ds <= 0) return;
   let mist = 0;
   for (const o of all) {

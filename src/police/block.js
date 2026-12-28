@@ -233,7 +233,7 @@ export class Block {
     W.put(this.mFlare, Z ? Z.flares.map(f => [f.x, 0, f.s]) : []);
     if (!Z) return;
     const T = this.kit.track,
-      sc = G.car.s,
+      sc = G.at,
       li = this.kit.pipe.lights,
       ds = G.state === 'pause' ? 0 : G.dtS || 0;
     Z.flares.forEach((f, i) => {

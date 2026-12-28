@@ -88,7 +88,7 @@ export const LEAFY = {
 };
 
 /** Вдоль каких дорог лес стоит за отбойником */
-export const WIDE = { hw: 1, fork: 1, ramp: 1 };
+export const WIDE = { hw: 1, fork: 1, ramp: 1, knot: 1 };
 const choose = (list, r) => {
   for (const [n, w] of list) if ((r -= w) < 0) return n;
   return list[0][0];

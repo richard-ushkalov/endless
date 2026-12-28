@@ -6,11 +6,11 @@ import { beyond, lotNear } from '../road/lot.js';
 
 const mod = (a, b) => ((a % b) + b) % b;
 
-export function pools(G, ds, all, rain) {
+export function pools(G, ds, all, rain, bare) {
   const k = G.kit,
     T = k.track,
     c = G.car,
-    sc = c.s,
+    sc = G.at,
     lot = lotNear(sc) && beyond(c.x),
     top = lot ? k.lot : k.tarmac,
     F = (k.flow = top.flow),
@@ -19,7 +19,7 @@ export function pools(G, ds, all, rain) {
   k.lot.pool.value.set(on && lot ? 1 : 0, mod(sc / RING, 1));
   if (!on) return;
   F.begin(top.from);
-  if (!c.wreck || c.v.lengthSq() > 1)
+  if (!bare && (!c.wreck || c.v.lengthSq() > 1))
     F.wheels(
       c,
       c.wheels.map(w => [c.p.x + w.rx, -(c.p.z + w.rz), w.load > 0 ? 1 : 0]),

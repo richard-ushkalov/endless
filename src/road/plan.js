@@ -206,6 +206,7 @@ export const MOOD = {
   fork: { lamp: 1, led: 1, fog: 1 / 620, town: 0.3, wood: 0.45 },
   ramp: { lamp: 1, led: 1, fog: 1 / 620, town: 0.2, wood: 0.8 },
   knot: { lamp: 1, led: 1, fog: 1 / 700, town: 0.35, wood: 0.55 },
+  warm: { lamp: 1, led: 0, fog: 1 / 640, town: 0.35, wood: 0.7 }, // та же развязка под старыми жёлтыми лампами
   line: { lamp: 1, led: 1, fog: 1 / 700, town: 0.35, wood: 0 },
 };
 

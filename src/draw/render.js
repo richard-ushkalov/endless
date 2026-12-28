@@ -9,11 +9,14 @@ import { Inner } from './post/inner.js';
 import { downPass, upPass } from './post/bloom.js';
 import { LEVELS, farPass, glossPass, thinPass } from './post/gloss.js';
 import { opticsPass } from './post/optics.js';
+import { Streaks } from './post/streak.js';
 import { smearPass } from './post/smear.js';
 import { GRID, expoPass, meterPass } from './post/expo.js';
 import { filmPass } from './post/film.js';
 import { easuPass } from './post/fsr.js';
 import { Q, fresh } from './quality.js';
+
+const FAR = 1400; // м: дальше ночью ничего не видно
 
 export class Pipeline {
   constructor(renderer, kit) {
@@ -27,7 +30,7 @@ export class Pipeline {
     this.q = new THREE.Mesh(g, null);
     this.q.frustumCulled = false;
     this.qs.add(this.q);
-    this.cam = new THREE.PerspectiveCamera(71.5, 16 / 9, 0.06, 1400);
+    this.cam = new THREE.PerspectiveCamera(71.5, 16 / 9, 0.06, FAR);
     this.cam.layers.enable(1);
     this.cam.layers.enable(3);
     this.rcam = new THREE.PerspectiveCamera(71.5, 16 / 9, 0.06, 900);
@@ -72,6 +75,7 @@ export class Pipeline {
     this.up = upPass();
     this.gloss = { far: farPass(), thin: thinPass(), sum: glossPass(kit.shared) };
     this.opt = opticsPass();
+    this.streaks = new Streaks();
     this.smear = smearPass();
     this.meter = meterPass();
     this.expo = expoPass();
@@ -94,7 +98,8 @@ export class Pipeline {
     this.cabScene = new THREE.Scene();
     this.cabScene.add(this.bg);
     this.frame = 0;
-    this.key = [0.021, 0.019]; // какой яркости держать дорогу: из салона и снаружи
+    this.key = [0.0145, 0.013]; // какой яркости держать дорогу: из салона и снаружи. Сверено с ночными фотографиями
+    this.light = 1; // настройка «яркость»
     this.lights = [];
     this.w = 0;
     this._v = new THREE.Vector3();
@@ -188,7 +193,7 @@ export class Pipeline {
       c.updateProjectionMatrix();
     }
     this.fin.u.uAsp.value = asp;
-    this.opt.u.uAsp.value = asp;
+    this.opt.u.uAsp.value = this.streaks.u.uAsp.value = asp;
     this.smear.u.uAsp.value = asp;
     this.fin.u.uRes.value.set(w, h);
   }
@@ -480,15 +485,18 @@ export class Pipeline {
     // картинки, которые меняются на ходу, грузим до проходов: посреди прохода загрузка рвёт его надвое,
     // а на тайловых видеокартах это лишняя запись и чтение всего кадра
     for (const t of [k.track.tex, k.track.rel, k.shared.tTramp.value, k.crowd.tex]) if (t) r.initTexture(t);
+    if (k.side.on) for (const t of [k.side.T.tex, k.side.T.rel]) r.initTexture(t);
     for (const v of k.views) if (v.metal) r.initTexture(v.metal.tex);
     const F = this.frame;
     W.road.tRefl.value = null;
     k.shade.draw(r, k.hero ?? f.hero);
     // чем дальше ближняя граница, тем точнее глубина вдали: щит в полукилометре не мерцает своей обратной стороной
     for (const c of [this.cam, this.rcam, this.ccam]) {
-      const near = c === this.ccam ? c.near : f.near;
-      if (c.fov !== f.fov || c.near !== near) {
+      const near = c === this.ccam ? c.near : f.near,
+        far = c === this.cam ? (f.far ?? FAR) : c.far;
+      if (c.fov !== f.fov || c.near !== near || c.far !== far) {
         c.fov = f.fov;
+        c.far = far;
         c.near = near;
         c.updateProjectionMatrix();
       }
@@ -611,7 +619,7 @@ export class Pipeline {
       m.t.value = this.scn.texture;
       m.tP.value = this.ex[0].texture;
       m.uCut.value = f.cut ? 1 : 0;
-      m.uKey.value = e.uKey.value = f.cabin ? this.key[0] : this.key[1];
+      m.uKey.value = e.uKey.value = (f.cabin ? this.key[0] : this.key[1]) * this.light ** 1.25; // 1/uNight
       this.pass(this.meter, this.met);
       e.t.value = this.met.texture;
       e.tP.value = this.ex[0].texture;
@@ -625,6 +633,13 @@ export class Pipeline {
       o.tF.value = B[3].texture;
       o.tExp.value = this.ex[0].texture;
       this.pass(this.opt, this.glo);
+      const q = this.streaks.u;
+      if (q.uGain.value && this.streaks.gather(this.cam, this.lights, k.shared)) {
+        q.tB.value = B[2].texture;
+        q.tExp.value = this.ex[0].texture;
+        r.setRenderTarget(src);
+        r.render(this.streaks.scene, this.cam);
+      }
     }
     const u = this.fin.u;
     u.uTime.value = f.time % 1000;

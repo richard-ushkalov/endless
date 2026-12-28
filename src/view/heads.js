@@ -11,8 +11,8 @@ const m = new THREE.Matrix4(),
 
 export function heads(G, all) {
   const { shared: sh, shade } = G.kit,
-    sc = G.car.s,
-    x0 = G.car.x,
+    sc = G.at,
+    x0 = G.fly ? 0 : G.car.x,
     list = [];
   for (const o of all) {
     const v = o.view;

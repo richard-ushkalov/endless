@@ -73,7 +73,7 @@ function seated(G, view, C, d, dist, ds, { wheel, ax, ay, yaw = null, hit = 0, k
 
 /** Все, кого видно за стёклами */
 export function drivers(G, all, ds, cam) {
-  const sc = G.car.s,
+  const sc = G.at,
     out = cam.mode === WITNESS,
     H = G.hero;
   if (out && H.mesh.visible) {

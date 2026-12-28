@@ -26,6 +26,7 @@ const F = v => ({ value: v });
 export class World {
   constructor(scene, shared, tex, lite = false) {
     this.scene = scene;
+    this.own = new Set(); // всё, что этот мир поставил на сцену
     this.pools = [];
     this.lotTop = tex.lot; // полотно стартовой площадки: своё, отдельное от дороги
     this.casters = new THREE.Scene(); // кто загораживает свет фар
@@ -67,8 +68,9 @@ export class World {
     this.sheet(sh, lite);
     this.yard = this.apron(sh);
     if (lite === 'fork') {
-      // вторая дорога развилки: всё, что стоит у шоссе, и такой же лес
+      // вторая дорога: всё, что стоит у шоссе и под эстакадой, и такой же лес
       highway(this);
+      span(this);
       land(this, sh);
       forest(this, sh, tex);
       this.woods = new Woods(this, sh, tex.wood, tex.woods);
@@ -111,6 +113,7 @@ export class World {
     o.renderOrder = order;
     o.layers.set(layer);
     this.scene.add(o);
+    this.own.add(o);
     return o;
   }
   heaven(shared) {

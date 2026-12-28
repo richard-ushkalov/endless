@@ -159,7 +159,8 @@ vec3 bead=vec3(1.,.97,.88); // каким светом краска возвра
 // краска, нарисованная кистью
 void inked(Top t,float grit,float keep,float as,inout vec3 alb,inout float mark){
   if(t.paint.a<.02)return;
-  float e=mix(.10,.5,sat(as*4.+t.far*.3)),k=smoothstep(.5-e,.5+e,t.paint.a+(grit-.5)*.10)*keep;
+  // с верхушек камней краска сходит первой, во впадинах держится
+  float e=mix(.10,.5,sat(as*4.+t.far*.3)),k=smoothstep(.5-e,.5+e,t.paint.a+(grit-.5)*.10+(.5-aH)*.5*sat(4.*t.paint.a*(1.-t.paint.a)))*keep;
   vec3 c=t.paint.rgb/t.paint.a;
   alb=mix(alb,c,k*.92);
   float glass=k*smoothstep(.1,.3,c.r); // шариков нет в чёрной замазке и в земле

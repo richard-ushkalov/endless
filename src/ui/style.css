@@ -342,6 +342,106 @@ dd {
   transform: translateX(-50%);
 }
 
+/* мастерская: план во весь экран, меню — строки поверх него */
+.plan {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: crosshair;
+}
+.shop {
+  width: auto;
+  max-width: 320px;
+  gap: 8px;
+  overflow: hidden auto;
+  pointer-events: none;
+  background: none;
+}
+.shop .ls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 12px;
+  max-width: 300px;
+  pointer-events: auto;
+}
+.shop .ls > * {
+  grid-column: span 2;
+}
+.shop .ls > [data-a^='bit'] {
+  grid-column: span 1;
+}
+.shop .r {
+  padding: 2px 0;
+  font-size: 19px;
+  font-weight: 500;
+}
+.shop .r::before {
+  left: -14px;
+  top: calc(2px + 0.6em);
+  width: 7px;
+  height: 7px;
+}
+.shop .r b {
+  color: var(--amber);
+}
+.shop h3 {
+  margin: 8px 0 0;
+}
+/* слова под планом, а не в колонке: от их длины строки меню не должны прыгать под мышью */
+.shop .facts,
+.shop .hint {
+  position: fixed;
+  left: calc(var(--l) + 320px);
+  right: 220px;
+  max-width: none;
+  margin: 0;
+  min-height: 0;
+  font: 500 14px/1.45 var(--cam);
+}
+.shop .facts {
+  bottom: calc(var(--b) + 3.2em);
+}
+.shop .hint {
+  bottom: var(--b);
+  height: 2.9em;
+  color: var(--dim);
+}
+.shot {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* полёт: строки в углу, посередине — точка прицела */
+.fly {
+  position: absolute;
+  left: var(--l);
+  bottom: var(--b);
+  font: 500 14px/1.5 var(--cam);
+}
+.fly p {
+  max-width: none;
+}
+.fly p + p {
+  color: var(--dim);
+}
+.fly::before {
+  content: '';
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+
 .load {
   position: absolute;
   left: var(--l);

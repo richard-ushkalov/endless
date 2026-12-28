@@ -119,7 +119,7 @@ function lane(road, q, put) {
   }
 }
 
-const MAKE = { hw, touge, field: soon, bridge: soon, fork, grove: lane, alley: lane };
+const MAKE = { hw, touge, field: soon, bridge: soon, knot: soon, fork, grove: lane, alley: lane };
 
 /** Предметы участка q, один раз на участок: их клетки по 32 м раздаёт road.decor() */
 export function decor(road, q) {

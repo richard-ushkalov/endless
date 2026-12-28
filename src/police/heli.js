@@ -294,7 +294,7 @@ export class Heli {
     const on = this.on;
     this.hull.visible = this.rotor.visible = this.tail.visible = on;
     if (!on) return;
-    const sc = G.car.s,
+    const sc = G.at,
       T = this.kit.track,
       d = this.p.z - sc,
       m = this.hull.matrix;

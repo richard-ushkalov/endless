@@ -4,7 +4,7 @@ import { sat } from '../rng.js';
 export function flats(G, ds, all) {
   if (ds <= 0) return;
   one(G, G.car, ds, 1);
-  for (const o of all) if (o.state === 'loose' && Math.abs(o.s - G.car.s) < 120) one(G, o.body, ds, 0);
+  for (const o of all) if (o.state === 'loose' && Math.abs(o.s - G.at) < 120) one(G, o.body, ds, 0);
 }
 function one(G, b, ds, mine) {
   const fx = G.kit.fx,

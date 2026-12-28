@@ -104,7 +104,7 @@ export class Contact {
       { hull, beads, panes, wipers, splash } = k,
       air = k.shared.uAir.value,
       T = k.track,
-      sc = c.s,
+      sc = G.at,
       dt = Math.min(ds, 0.05);
     body(c, M);
     if (!this.known) this.old.copy(M);
@@ -112,7 +112,7 @@ export class Contact {
     now.copy(M).invert();
     this.old.copy(M);
     this.known = true;
-    const still = G.cut || ds <= 0;
+    const still = G.cut || ds <= 0 || view.bare;
     this.metal(G);
     this.side.fill(0);
     this.dirt = T.int('KIND', sc) === KIND.DIRT ? 0.9 : 0.34; // с грунта летит грязь, с шоссе — серая вода
@@ -126,7 +126,7 @@ export class Contact {
     };
     splash.update(ds, {
       zero: sc,
-      car: { x: c.x, s: sc },
+      car: { x: c.x, s: c.s },
       vel: G.vel,
       wind: air,
       land: (x, s, m) => k.flow.drop(x, s, m),
@@ -139,7 +139,7 @@ export class Contact {
     // щётки, капли и дождь считаются и на паузе: кадр всё равно рисуется
     k.rain.update(ds, {
       cam: { x: o.x, s: sc - o.z },
-      car: { x: c.x, s: sc },
+      car: { x: c.x, s: c.s },
       face: G.face,
       wind: air,
       vel: G.vel,
@@ -165,6 +165,7 @@ export class Contact {
       land,
     });
 
+    if (view.bare) return; // своей машины на дороге нет, только погода
     // брызги на лобовом и пыль от чужих колёс подгоняют щётки не хуже дождя
     this.load = Math.max(damp(this.load, 0, 1.1, dt), Math.min(1.2, this.load + this.side[1] * 0.5));
     this.wet = rain + this.mist + this.load;

@@ -27,7 +27,7 @@ export class Trample {
     const T = G.kit.track,
       c = G.car,
       sc = c.s;
-    this.shift(T.spot(c.x, sc, at));
+    this.shift(T.spot(G.fly ? 0 : c.x, G.at, at));
     if (ds > 0 && this.near(T, sc)) {
       this.press(G, c, ds);
       for (const o of G.tr.all)

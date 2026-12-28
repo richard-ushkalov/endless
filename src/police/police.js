@@ -237,7 +237,7 @@ export class Police {
     const lanes = T.lanes(s),
       l = lanes[lanes.length - 1];
     if (
-      !['hw', 'bridge', 'avenue', 'touge'].includes(T.on(s).type) ||
+      !['hw', 'bridge', 'avenue', 'touge', 'knot'].includes(T.on(s).type) ||
       T.tunnelAt(s) ||
       this.tr.block ||
       !this.tr.free(s, l, 14)

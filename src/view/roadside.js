@@ -34,7 +34,7 @@ const FORE = 460,
 export function roadside(G, li) {
   const k = G.kit,
     T = k.track,
-    sc = G.car.s,
+    sc = G.at,
     [a, b] = G.face > 0 ? [sc - AFT, sc + FORE] : [sc - FORE, sc + AFT],
     bd = G.bd;
   for (let j = Math.floor(a / 32); j <= b / 32; j++)

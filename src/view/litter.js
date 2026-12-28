@@ -151,7 +151,7 @@ export class Litter {
   }
   draw(G, ds) {
     const T = G.kit.track,
-      sc = G.car.s,
+      sc = G.at,
       k0 = Math.floor(sc / CELL),
       wind = G.wind,
       wake = this.w.woods.wake,

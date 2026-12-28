@@ -71,7 +71,7 @@ export class Street {
 
   draw(G, ds) {
     const T = G.kit.track,
-      s = G.car.s;
+      s = G.at;
     this.wet = sat(G.rain * 1.4);
     // проспект: кварталы и перекрёстки, которые скоро будут видны
     const a = Math.floor((s - BEHIND) / BLOCK) - 1,

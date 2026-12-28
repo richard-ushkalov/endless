@@ -63,7 +63,12 @@ export function paintRoad(T) {
     }
     run(x, s0, s1, w, paint);
   };
-  /** Полосы одного полотна: line(i, s) — где i-я граница рядов, kind(i, s) — 0 нет, 1 пунктир, 2 двойная жёлтая */
+  /** Осевая лесной дороги, у каждого участка своя: 1 — пунктир, 2 — двойная жёлтая, 3 — сплошная белая */
+  const axis = s => {
+    const h = hash(T.seed, 640, Math.round(T.on(s).s0));
+    return h < 0.36 ? 3 : h < 0.7 ? 1 : 2;
+  };
+  /** Полосы одного полотна: line(i, s) — где i-я граница рядов, kind(i, s) — 0 нет, 1 пунктир, 2 граница со встречным */
   const lanes = (n, line, kind, city, old) => {
     const per = city ? 8 : 16,
       w = city || old ? 0.13 : 0.17;
@@ -71,8 +76,10 @@ export function paintRoad(T) {
       const mid = per * (k + 0.5),
         c = coat(T.seed, mid, old);
       for (let i = 1; i < n; i++) {
-        const what = kind(i, mid),
-          x = s => line(i, s);
+        let what = kind(i, mid);
+        const x = s => line(i, s);
+        if (what === 2 && old) what = axis(mid);
+        if (what === 3) layers(x, k * per, (k + 1) * per, w, c, c.white);
         if (what === 1) {
           const whole = city && nearCross(mid) < 34;
           layers(
