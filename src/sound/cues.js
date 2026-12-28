@@ -31,7 +31,10 @@ export function cues(G, snd, inp) {
       beep(1240, 0.09, 0.12);
     },
     lights: () => hear('relayOn', 0.8, -0.2),
-    crank: () => (snd.engine.crank = true),
+    crank: () => {
+      snd.engine.crank = true;
+      hear('solenoid', 1, 0.1);
+    },
     fire: () => (snd.engine.crank = false),
     // камера на груди: один писк — запись пошла, три — кончилась
     start: () => beep(2090, 0.07),
@@ -94,10 +97,8 @@ export function cues(G, snd, inp) {
       hear('cone', 1);
       inp.rumble(0.2, 0.5, 90);
     },
-    // чужие машины: g — зазор в метрах, rel — разница скоростей
+    // чужие машины: g — зазор в метрах. Сам удар воздуха считает ear.js, здесь только обиженный гудок
     pass: (sd, rel, big, g) => {
-      const k = sat(1.25 - g / 3) * clamp(rel / 26, 0.25, 1.4);
-      away('gust', k, sd * 0.75, { big, dt: (big ? 14 : 5) / Math.max(6, rel) });
       if (g < 0.8 && R() < 0.42)
         setTimeout(() => honk({ big }, 0.3, { pan: sd * 0.6, dur: 0.35 + R() * 0.6, dop: 0.94, dop2: 0.88 }), 160);
     },

@@ -1,15 +1,17 @@
 // Микшер: звуковой контекст, шины и «микрофон камеры», через который слышно всё.
 //
 //   внутри салона: события (bus), постоянный фон (bed, тише) ─┐
-//   снаружи: события (out), фон (far) → стёкла (cab) ─────────┼→ микрофон камеры → громкость (mst) → колонки
+//   снаружи: события (out), фон (far) → стёкла (cab) ─────────┼→ салон (room.js) → микрофон камеры → громкость (mst) → колонки
 //               │   └→ эхо тоннеля и моста (rv) ──────────────┤
 //               └→ отражение от стены слева и справа (wall) ──┘
 //
+// Мотор и выпуск входят в салон из своих мест: через щит и через пол. С капота и на улице салона нет, звук идёт напрямую.
 // Фон лежит ниже порога сжатия, иначе микрофон выравнивает всё подряд и удар не громче дороги.
 import { clamp } from '../rng.js';
+import { room, SPOT } from './room.js';
 
-const BED = 0.27, // насколько фон тише событий
-  SOUND = 343; // м/с
+export const BED = 0.27; // насколько фон тише событий
+const SOUND = 343; // м/с
 
 /** Чем отвечает бетонная труба на щелчок */
 function hall(ctx) {
@@ -75,8 +77,15 @@ export class Mixer {
       this.mst,
       c.destination,
     );
+    this.rooms = [];
+    this.hall = this.into(1.7, SPOT.left, SPOT.right); // стёкла и стойки
+    this.nose = this.into(1.45, SPOT.nose);
+    this.tail = this.into(1.45, SPOT.tail);
+    this.ins = this.G(1.3); // щелчки внутри салона: сам звук и тихий ответ стен
+    this.ins.connect(this.bus);
+    this.chain(this.ins, this.G(0.45), this.hall);
     this.cab = this.F('lowpass', 2600, 0.5);
-    this.cab.connect(this.bus);
+    this.cab.connect(this.hall);
     const echo = c.createConvolver();
     echo.buffer = hall(c);
     this.rv = this.G(0);
@@ -85,7 +94,7 @@ export class Mixer {
     this.out.connect(this.cab);
     this.out.connect(this.rv);
     this.bed = this.G(BED);
-    this.bed.connect(this.bus);
+    this.bed.connect(this.hall);
     this.far = this.G(BED);
     this.far.connect(this.out);
     // свой шум уходит к бетону у обочины и приходит назад: рядом с отбойником он ближе и громче
@@ -96,6 +105,23 @@ export class Mixer {
       this.chain(this.own, d, g, this.P(side * 0.85), this.cab);
       return { d: d.delayTime, g: g.gain };
     });
+  }
+  /** Вход для звука, который попадает в салон из этих мест; k — насколько там громче, чем снаружи */
+  into(k, ...spots) {
+    const a = this.G(1),
+      wet = this.G(k),
+      dry = this.G(0);
+    this.chain(a, wet, room(this.ctx, ...spots), this.bus);
+    this.chain(a, dry, this.bus);
+    this.rooms.push([wet.gain, dry.gain, k]);
+    return a;
+  }
+  /** Насколько мы внутри: 1 — в закрытом салоне, 0 — на улице или на капоте */
+  inside(k) {
+    for (const [wet, dry, full] of this.rooms) {
+      this.set(wet, k * full, 0.05);
+      this.set(dry, 1 - k, 0.05);
+    }
   }
   /** Стена в dist метрах сбоку: чем ближе, тем раньше и громче возвращается звук. side: 0 — слева, 1 — справа */
   wall(side, dist, k = 1) {

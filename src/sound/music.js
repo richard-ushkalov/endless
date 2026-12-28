@@ -14,7 +14,7 @@ setting({
   max: 100,
   step: 5,
   unit: '%',
-  def: 70,
+  def: 50,
   on: (v, { snd }) => (snd.music.tune = v / 100),
 });
 

@@ -1,6 +1,6 @@
 // Открывает dist/dev.html в headless Chromium и отдаёт страницу сценарию. Нужен всем тестам в браузере.
 // o.still: игра не рисует сама ни одного кадра, сценарий шагает физику вызовом G.update.
-// o.known: ошибки, которые сценарий вызывает нарочно.
+// o.known: ошибки, которые сценарий вызывает нарочно. o.init: код, который выполнится до игры.
 const launch = require('./browser.cjs');
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -12,6 +12,7 @@ module.exports = async function (fn, o = {}) {
     ...(o.ctx || {}),
   });
   if (o.still) await ctx.addInitScript(() => (window.__manual = true));
+  if (o.init) await ctx.addInitScript(o.init);
   const p = await ctx.newPage();
   if (launch.soft) p.setDefaultTimeout(300000); // процессор рисует кадр секундами
   const errs = [];

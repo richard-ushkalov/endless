@@ -12,7 +12,12 @@ const VOICES = 4, // столько соседних машин слышно п�
   SPEED = 343, // звука, м/с
   FAR = 70,
   POST = 11.3, // правые фонари шоссе, x
+  BLAST = 5.5, // дальше этого зазора чужая машина воздухом не бьёт, м
   TALL = new Set(['pine', 'spruce', 'larch', 'birch', 'arch', 'aspen', 'bare', 'maple', 'linden', 'oak', 'snag']);
+
+/** Насколько слышно скользит колесо: у предела сцепления оно поёт, сорванное орёт, разгруженное молчит */
+const cry = w =>
+  Math.sqrt(sat(w.load / 5200)) * (0.4 * smooth(0.72, 1.15, w.rho ?? 0) + 0.6 * sat(((w.rho ?? 0) - 1.15) / 2.5));
 
 export class Ear {
   /** @param send сообщение синтезатору; @param mx микшер: стены и группы для проверок */
@@ -22,6 +27,7 @@ export class Ear {
     this.set = Array(VOICES).fill(null); // какая машина на каком голосе
     this.was = Array(VOICES).fill(0);
     this.wheels = [];
+    this.met = new WeakMap(); // соседняя машина → где она была в прошлом кадре: впереди или уже сзади
     this.at = null; // где было ухо в прошлом кадре
     this.blade = null;
     this.chat = 0; // сколько ещё бормочет рация
@@ -75,8 +81,9 @@ export class Ear {
         straw: wreck ? 0 : (c.straw ?? 0),
         rain,
         under: q.under,
-        slip: wreck ? sat(wreck.scr / 12) : sat(c.slip * 5),
-        dry: 1 - sat(kit.shared.uWet.value),
+        ...this.tyres(c, W, wreck),
+        ...this.air(G, c, v, wreck),
+        dry: 1 - sat(kit.shared.uWet.value * (1 - 0.9 * tunnel)),
         strip: wreck ? 0 : G.rum || 0,
         scrape: G.sc > 0 ? 0.8 : 0,
         steam: wreck ? sat(1.3 - wreck.v.length() / 14) : 0,
@@ -99,6 +106,7 @@ export class Ear {
     });
     if (quiet) return;
     if (!wreck) this.joints(kit.flood.wear, at, W, v, q.dt);
+    this.blasts(G, q);
     this.trunks(T, eye, v);
     this.at = { x: eye.x, s: eye.s };
     // стены: бетон, отбойник, скала — и борт машины рядом
@@ -116,6 +124,59 @@ export class Ear {
     mx.wall(1, dr, open);
   }
 
+  /** Что делают колёса и тормоза */
+  tyres(c, W, wreck) {
+    if (wreck) {
+      const k = 0.7 * sat(wreck.scr / 12);
+      return { sk0: k, sk1: k, sk2: k, sk3: k, slide: 12, bite: 0, pad: 0, abs: 0 };
+    }
+    const n = W.length || 1,
+      sum = f => W.reduce((a, w) => a + f(w), 0) / n;
+    return {
+      sk0: W[0] ? cry(W[0]) : 0,
+      sk1: W[1] ? cry(W[1]) : 0,
+      sk2: W[2] ? cry(W[2]) : 0,
+      sk3: W[3] ? cry(W[3]) : 0,
+      slide: W.reduce((a, w) => Math.max(a, (w.rho ?? 0) > 0.7 ? (w.slide ?? 0) : 0), 0),
+      bite: sum(w => smooth(0.2, 0.9, w.rho ?? 0)),
+      pad: Math.max(c.ctl.brake ?? 0, 0.5 * (c.ctl.hand ?? 0)),
+      abs: sum(w => (w.abs ? 1 : 0)),
+    };
+  }
+  /** Откуда бьёт воздух: ветер и занос дают шум с одной стороны, машина впереди — порывы */
+  air(G, c, v, wreck) {
+    if (wreck || v < 4) return { side: 0, wake: 0 };
+    let wake = 0;
+    for (const o of G.tr.movers) {
+      if (o.state === 'off' || o.s < c.s) continue;
+      const gap = o.s - c.s - (o.L + c.L) / 2,
+        reach = o.big ? 36 : 18;
+      if (gap < reach && gap > 0)
+        wake = Math.max(wake, (o.big ? 1 : 0.4) * (1 - gap / reach) * sat(1.4 - Math.abs(o.x - c.x) / 1.7));
+    }
+    return { side: clamp((3 * (c.vy ?? 0) - 1.4 * G.wind.x) / Math.max(v, 12), -1, 1), wake: wake * sat(v / 24) };
+  }
+  /** Чужая машина прошла мимо: удар воздуха. Он тем сильнее, чем быстрее разошлись и чем ближе; встречные бьют втрое */
+  blasts(G, q) {
+    const { eye } = q,
+      mine = q.view === 'walk' ? 0 : (G.car.vS ?? 0);
+    for (const o of G.tr.movers) {
+      if (o.state === 'off') continue;
+      const ds = o.s - eye.s,
+        was = this.met.get(o);
+      this.met.set(o, ds);
+      if (was === undefined || was * ds > 0 || Math.abs(was - ds) > 6) continue;
+      const gap = Math.abs(o.x - eye.x) - o.W / 2 - 0.5,
+        rel = Math.abs(mine - o.v * (o.dir || 1));
+      if (gap > BLAST || rel < 6) continue;
+      const k = (rel / 42) ** 1.6 * (1.15 / (0.75 + Math.max(0, gap))) * (o.big ? 1.5 : 1);
+      if (k > 0.04)
+        this.strike('gust', Math.min(1.5, k), clamp((o.x - eye.x) * 0.4, -0.85, 0.85), BUS.OUT, {
+          big: o.big,
+          dt: o.L / rel,
+        });
+    }
+  }
   /** Щётка: как быстро она идёт по стеклу; в крайних точках стучит */
   wipe(G, q) {
     if (!q.cab || q.pause) return ((this.blade = null), 0);

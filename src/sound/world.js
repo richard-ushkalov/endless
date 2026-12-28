@@ -1,7 +1,7 @@
 // Все звуки, кроме мотора и музыки, считаются здесь на ходу. Записей в игре нет: ветер — это шум, который срывается с
-// зеркал и стоек, шорох шин — камешки под протектором, дождь — отдельные удары капель по одной и той же железной крыше,
-// чужая машина — вспышки в её цилиндрах и её шины. Поэтому каждый звук сам меняется от скорости, воды и расстояния и
-// ни разу не повторяется. Ничего не знает о браузере: живёт и в AudioWorklet, и в Node. Разовые звуки — в strikes.js.
+// зеркал и стоек, шорох шин — камешки под протектором, визг — резина, которая липнет и срывается, тормоза — колодка по
+// дырчатому диску, дождь — отдельные удары капель по одной и той же железной крыше, чужая машина — вспышки в её цилиндрах
+// и её шины. Поэтому каждый звук сам меняется от скорости, воды и расстояния и ни разу не повторяется. Ничего не знает о браузере: живёт и в AudioWorklet, и в Node. Разовые звуки — в strikes.js.
 import { Body, Svf, TAU, TONE, Voice, wave } from './dsp.js';
 import { STRIKES } from './strikes.js';
 
@@ -27,8 +27,18 @@ const QUIET = {
   straw: 0, // рожь хлещет по кузову
   rain: 0,
   under: 0, // под мостом
-  slip: 0, // юз
+  // насколько скользит каждое колесо: переднее левое, переднее правое, задние; 1 — в полном юзе под полным весом
+  sk0: 0,
+  sk1: 0,
+  sk2: 0,
+  sk3: 0,
+  slide: 0, // с какой скоростью резина едет по асфальту, м/с
+  bite: 0, // шины упёрлись: держат, но уже на пределе
   dry: 1,
+  pad: 0, // колодки прижаты к дискам
+  abs: 0, // тормоза сами отпускают и прижимают колесо
+  side: 0, // воздух бьёт сбоку: −1 слева, 1 справа
+  wake: 0, // впереди машина: её след треплет кузов
   strip: 0, // шумовая полоса у края
   scrape: 0, // кузов по отбойнику
   steam: 0,
@@ -53,13 +63,32 @@ class Car {
     this.to = { g: 0, pan: 0, dop: 1, v: 0, rpm: 0, big: 0, air: 6000, wet: 0 };
     this.now = { ...this.to };
     this.ph = Math.random();
-    this.kick = 1;
+    this.kick = this.pace = 1;
     this.far = this.sigh = 0;
     this.hiss = new Svf(sr);
+    this.cut = new Svf(sr);
     this.roar = new Svf(sr);
     this.clat = new Svf(sr, 900, 0.7);
   }
 }
+
+/** Колесо в юзе. Протектор липнет к асфальту и срывается около тысячи раз в секунду: на записях это полоса в 200 Гц
+ *  вокруг основного тона и вторая, на октаву выше, вдесятеро слабее */
+class Skid {
+  constructor(sr, k) {
+    this.k = k;
+    this.ph = k / 4;
+    this.j = this.e = 0;
+    this.one = new Svf(sr);
+    this.two = new Svf(sr);
+    this.wet = new Svf(sr);
+    this.g = this.h = this.f = 0;
+    this.heat = 0; // резина разогрелась: первый взвизг выше, дальше тон сползает
+    this.l = k & 1 ? 0.35 : 1; // левое слышно слева
+    this.r = k & 1 ? 1 : 0.35;
+  }
+}
+const HOLES = 17.9; // отверстий диска проходит под колодкой на каждый метр пути
 
 export class World {
   constructor(sr, seed = 11) {
@@ -68,7 +97,7 @@ export class World {
     this.to = { ...QUIET };
     this.now = { ...QUIET };
     this.f = {}; // фильтры по именам
-    for (const n of 'windLow windL windR hissL hissR whistle tyreL tyreR cavL cavR low wetL wetR poolL poolR litL litR strawL strawR skid sq1 sq2 scrape rub flat leafL leafR pineL pineR heli slap'.split(
+    for (const n of 'windLow windL windR hissL hissR whistle tyreL tyreR cavL cavR low wetL wetR poolL poolR litL litR strawL strawR pad creak cry abs scrape rub flat leafL leafR pineL pineR heli slap'.split(
       ' ',
     ))
       this.f[n] = new Svf(sr);
@@ -116,15 +145,34 @@ export class World {
     ]);
     this.voices = Array.from({ length: VOICES }, () => new Voice(sr));
     this.cars = Array.from({ length: 4 }, () => new Car(sr));
+    this.skids = [0, 1, 2, 3].map(k => new Skid(sr, k));
+    this.stop = { on: 0, cry: 0, f: 2500 }; // это торможение: свистнут ли колодки под конец и на какой ноте
     this.queue = []; // удары капель, которые игра насчитала за кадр
     this.gust = { a: 0, b: 0, c: 0, d: 0, l: 0, r: 0 }; // медленные случайные величины: порывы
     this.ph = {}; // фазы тонов
-    for (const n of ['sq', 'strip', 'back', 'mesh', 'neon', 'heli', 'tail', 'flat', 'cafe', 'cop', 'wipe', 'h1', 'h2'])
+    for (const n of [
+      'disc',
+      'creak',
+      'cry',
+      'abs',
+      'pump',
+      'strip',
+      'back',
+      'mesh',
+      'neon',
+      'heli',
+      'tail',
+      'flat',
+      'cafe',
+      'cop',
+      'wipe',
+      'h1',
+      'h2',
+    ])
       this.ph[n] = 0;
     this.who = { cafe: { t: 0, g: 0, to: 0, f: 130, who: 130 }, cop: { t: 0, g: 0, to: 0, f: 118, who: 118 } };
     this.bub = Array.from({ length: 10 }, () => ({ t: 9, f: 0, ph: 0, g: 0, d: 0.02, l: 0, r: 0 }));
-    this.p1 = this.p2 = this.p3 = this.br = this.drop = this.bumpy = this.jump = 0;
-    this.jump = 1;
+    this.p1 = this.p2 = this.p3 = this.br = this.drop = this.bumpy = this.beat = 0;
   }
   rnd() {
     let s = this.seed;
@@ -203,9 +251,9 @@ export class World {
     f.litR.set((2700 + 40 * v) * ts, 0.7);
     f.strawL.set((1500 + 45 * v) * (1 + 0.2 * g.a) * ts, 0.6);
     f.strawR.set((1750 + 45 * v) * (1 + 0.2 * g.c) * ts, 0.6);
-    f.skid.set(1150 * ts, 1.6);
-    f.sq1.set(1080 * ts, 3.4);
-    f.sq2.set(2250 * ts, 4);
+    f.pad.set((330 + 15 * v) * ts, 0.6);
+    f.creak.set(230 * ts, 5);
+    f.abs.set(310 * ts, 2.5);
     f.scrape.set((620 + 500 * now.scrape) * ts, 1.4);
     f.rub.set(165 + 90 * now.wipe, 1.6);
     f.leafL.set(3300 + 900 * g.l, 0.5);
@@ -223,13 +271,15 @@ export class World {
       at = has('tyre'),
       ar = has('rain'),
       an = has('near'),
+      ab = has('brake'),
       roll = v1 ** 1.25,
       blow = v1 ** 2.6, // шум ветра растёт быстрее всего остального
       gWindLow = aw * blow * (inside ? 0.62 : 0.4) * (1 + 0.35 * g.a),
       gWind = aw * blow * (inside ? 0.52 : 0.8),
       gHiss = aw * v1 ** 3 * (inside ? 0.2 : 0.42),
       gWhis = aw * v1 ** 4 * 0.05 * cab * Math.max(0, g.c + 0.2),
-      gTyre = at * roll * (0.3 + 0.32 * now.grit),
+      grip = 1 + 0.9 * now.bite, // нагруженная шина трётся о зерно сильнее
+      gTyre = at * roll * (0.3 + 0.32 * now.grit) * grip,
       gCav = at * roll * 0.13,
       gLow = at * roll * (0.35 + 0.65 * now.grit) * 1.5,
       gWet = at * now.film * v1 ** 1.35 * 0.55,
@@ -238,9 +288,16 @@ export class World {
       pR = now.poolR ** 1.5 * wade,
       gLit = at * now.litter * sat(v / 9) * 0.5,
       gStraw = at * now.straw * sat(v / 14) ** 1.3 * 0.75,
-      slide = at * now.slip,
-      gSkid = slide * 0.5,
-      gSq = slide > 0.18 ? sat((slide - 0.18) / 0.5) * sat(v / 7) * (0.05 + 0.3 * now.dry) : 0,
+      // колодки: шорох по диску, гул отверстий, скрип перед самой остановкой, тонкий свист
+      press = ab * sat(now.pad) ** 0.7,
+      gPad = press * sat(v / 2.5) * (0.06 + 0.14 * v1),
+      gDisc = press * sat(v / 5) * (0.011 + 0.025 * v1),
+      gCreak = press * sat(v / 0.25) * sat(1 - v / 2) * 0.09,
+      gCry = press * this.stop.cry * sat(v / 0.5) * sat(1.2 - v / 6) * 0.022,
+      gAbs = ab * now.abs * sat(v / 2.5),
+      // воздух бьёт сбоку: у этой стойки шумит сильнее, за кузовом тише
+      airL = 1 + 0.8 * Math.max(0, -now.side) - 0.35 * Math.max(0, now.side),
+      airR = 1 + 0.8 * Math.max(0, now.side) - 0.35 * Math.max(0, -now.side),
       gStrip = at * now.strip * sat(v / 12) * 0.5,
       gScr = at * now.scrape * 0.7,
       gSteam = A * now.steam * 0.12,
@@ -264,10 +321,28 @@ export class World {
       gHeli = A * now.heli,
       gCop = A * now.radio * 0.2,
       gStuck = A * now.stuck * 0.1;
-    this.jump += (0.9 + 0.2 * this.rnd() - this.jump) * 0.3; // резина липнет и срывается: визг дрожит
-    const squeal = ((610 + 210 * now.slip + 3 * v) * this.jump * ts) / sr,
-      [bL, bR, oL, oR, eL, eR, fL, fR] = out,
-      active = this.voices.filter(v => v.on);
+    // нажали на тормоз — решаем, засвистят ли колодки в этот раз: мокрые и холодные свистят чаще
+    if (now.pad > 0.12 && !this.stop.on)
+      this.stop = { on: 1, cry: this.rnd() < 0.2 + 0.25 * now.film ? 1 : 0, f: 2100 + 1100 * this.rnd() };
+    if (now.pad < 0.05) this.stop.on = 0;
+    let screech = false;
+    for (const w of this.skids) {
+      const a = at * now['sk' + w.k] * sat(v / 3 + now.slide / 4);
+      w.heat += ((a > 0.1 ? 1 : 0) - w.heat) * (1 - Math.exp((-n / sr) * (a > 0.1 ? 2.2 : 5)));
+      w.f = ((1310 - 310 * w.heat + 13 * Math.min(18, now.slide)) * (1 + 0.045 * (w.k - 1.5)) * ts) / sr;
+      w.g = a * now.dry ** 2 * sat((a - 0.12) / 0.35) * 0.5; // на мокром резина не липнет и только шипит
+      w.h = a * (0.3 + 0.45 * now.film);
+      if (a < 1e-3) continue;
+      screech = true;
+      w.one.set(w.f * sr, 5);
+      w.two.set(w.f * sr * 2.08, 5);
+      w.wet.set((900 + 1500 * now.film) * ts, 0.7);
+    }
+    const [bL, bR, oL, oR, eL, eR, fL, fR] = out,
+      active = this.voices.filter(v => v.on),
+      kj = 1 - Math.exp((-TAU * 130) / sr),
+      ke = 1 - Math.exp((-TAU * 45) / sr),
+      kb = 1 - Math.exp((-TAU * 7) / sr);
 
     for (let i = 0; i < n; i++) {
       const n1 = this.rnd() * 2 - 1,
@@ -285,11 +360,13 @@ export class World {
         x = 0,
         y = 0; // улица
 
-      // ---------- ветер: гул срывов, шелест у стоек, шипение уплотнителя
+      // ---------- ветер: гул срывов, шелест у стоек, шипение уплотнителя. В следе чужой машины он хлопает
       if (blow > 1e-4) {
-        const low = f.windLow.band(pink) * gWindLow,
-          a = f.windL.band(pink * 1.4 + n2 * 0.2) * gWind + f.hissL.band(n1) * gHiss,
-          b = f.windR.band(pink * 0.5 + n3 * 0.5) * gWind + f.hissR.band(n2) * gHiss;
+        this.beat += (n3 * 6 - this.beat) * kb;
+        const flap = Math.max(0.15, 1 + 1.5 * now.wake * this.beat),
+          low = f.windLow.band(pink) * gWindLow * (1 + 1.4 * now.wake) * flap,
+          a = (f.windL.band(pink * 1.4 + n2 * 0.2) * gWind + f.hissL.band(n1) * gHiss) * airL * flap,
+          b = (f.windR.band(pink * 0.5 + n3 * 0.5) * gWind + f.hissR.band(n2) * gHiss) * airR * flap;
         l += low + a + 0.3 * b + (gWhis > 1e-4 ? f.whistle.band(n3) * gWhis : 0);
         r += low + b + 0.3 * a;
       }
@@ -362,25 +439,58 @@ export class World {
           l += s;
           r += s;
         }
-        // юз: мокрый шипит, сухой срывается в визг
-        if (gSkid > 1e-4) {
-          const s = f.skid.band(n1) * gSkid;
-          x += s;
-          y += s * 0.9;
-          if (gSq > 1e-4) {
-            ph.sq = (ph.sq + squeal * (1 + 0.012 * n2)) % 1;
-            const p = ph.sq < 0.72 ? ph.sq / 0.72 : (1 - ph.sq) / 0.28, // резина тянется и срывается
-              q = (p * 2 - 1) * (1 + 0.25 * n3),
-              z = (f.sq1.band(q) + 0.5 * f.sq2.band(q) + 0.2 * q) * gSq;
-            x += z;
-            y += z;
-          }
-        }
         if (gScr > 1e-4) {
           const s = f.scrape.band(n1 * (this.rnd() < 0.5 ? 1.6 : 0.3)) * gScr;
           l += s * 0.6;
           r += s;
         }
+      }
+      // ---------- юз: у каждого колеса свой голос
+      let grab = 1;
+      if (gAbs > 1e-3) {
+        // блок ABS отпускает и снова прижимает колесо тринадцать раз в секунду: клапан стучит, насос жужжит, шина чирикает
+        const was = ph.abs;
+        ph.abs = (ph.abs + 13 * (1 + 0.2 * g.a) * dt * ts) % 1;
+        ph.pump = (ph.pump + 118 * dt * ts) % 1;
+        const knock = ph.abs < was ? 110 : 0,
+          s = f.abs.band(knock + (ph.pump < 0.4 ? 0.5 : -0.33) + n2 * 0.25) * gAbs * 0.42;
+        l += s;
+        r += s * 0.8;
+        grab = 1 - 0.75 * gAbs * Math.exp(-ph.abs * 5);
+      }
+      if (screech)
+        for (const w of this.skids) {
+          if (w.g + w.h < 1e-4) continue;
+          const z = this.rnd() * 2 - 1;
+          w.j += (z - w.j) * kj;
+          w.e += (Math.abs(z) - 0.5 - w.e) * ke;
+          w.ph += w.f * (1 + 1.5 * w.j);
+          if (w.ph >= 1) w.ph -= 1;
+          const p = w.ph < 0.76 ? w.ph / 0.76 : (1 - w.ph) / 0.24, // тянется медленно, срывается быстро
+            q = p * 2 - 1,
+            s = ((w.one.band(q) + 0.55 * w.two.band(q) + 0.1 * z) * w.g * (1 + 9 * w.e) + w.wet.band(z) * w.h) * grab;
+          x += s * w.l;
+          y += s * w.r;
+        }
+      // ---------- тормоза: колодка шуршит, отверстия диска гудят, и тон падает вместе со скоростью
+      if (press > 1e-3 && v > 0.05) {
+        ph.disc = (ph.disc + v * HOLES * dt * ts) % 1;
+        const a = ph.disc * TAU,
+          rub = f.pad.band(pink * 0.8 + n1 * 0.5) * gPad,
+          hum = (Math.sin(a) + 0.45 * Math.sin(2 * a + 0.7) + 0.2 * Math.sin(3 * a)) * gDisc * (1 + 0.5 * n3);
+        let s = rub + hum;
+        if (gCreak > 1e-4) {
+          ph.creak = (ph.creak + (150 + 60 * v) * (1 + 0.3 * n2) * dt * ts) % 1;
+          s += f.creak.band(ph.creak < 0.7 ? ph.creak / 0.7 - 0.5 : 0.5 - (ph.creak - 0.7) / 0.3) * gCreak * 3;
+        }
+        if (gCry > 1e-5) {
+          ph.cry = (ph.cry + this.stop.f * (1 + 0.004 * v) * dt * ts) % 1;
+          s += (Math.sin(ph.cry * TAU) + 0.3 * Math.sin(2 * ph.cry * TAU)) * gCry;
+        }
+        l += s;
+        r += s * 0.9;
+        x += s * 0.8;
+        y += s * 0.8;
       }
       if (gSteam > 1e-4) {
         const s = f.steam.hi(n2) * gSteam;
@@ -484,24 +594,27 @@ export class World {
         if (!(i & 31)) {
           for (const k in a) q[k] += (a[k] - q[k]) * 0.045;
           const fast = sat(q.v / 40);
-          c.hiss.set((700 + 1000 * fast + 600 * q.wet) * q.dop, 0.45);
+          c.hiss.set((780 + 420 * fast + 250 * q.wet) * q.dop, 0.55); // у настоящих шин горб около килогерца
+          c.cut.set((1150 + 800 * fast + 2300 * q.wet) * q.dop, 0.7); // выше спад, на мокром — брызги
           c.roar.set((big ? 420 : 330) * q.dop * (1 + 0.6 * fast), 0.8);
-          c.kt = (0.05 + 0.65 * fast) * fast * (1 + 0.55 * q.wet) * (big ? 1.5 : 1);
+          c.kt = (0.12 + 1.5 * fast) * fast * (1 + 0.55 * q.wet) * (big ? 1.5 : 1);
           c.kf = 1 - Math.exp((-TAU * q.air) / sr);
           c.pl = Math.cos(((q.pan + 1) * Math.PI) / 4);
           c.pr = Math.sin(((q.pan + 1) * Math.PI) / 4);
-          c.idle = big ? 0.95 : 0.34 + 0.2 * fast;
+          c.idle = big ? 0.95 - 0.35 * fast : 0.34 - 0.12 * fast; // на ходу шины громче мотора, у фуры — вровень
         }
-        c.ph += ((q.rpm / 60) * (big ? 3 : 2) * q.dop * ts) / sr;
+        c.ph += ((q.rpm / 60) * (big ? 3 : 2) * q.dop * ts * c.pace) / sr;
         if (c.ph >= 1) {
           c.ph -= 1;
-          c.kick = 1 + 0.25 * (this.rnd() - 0.5) * (big ? 1.6 : 1);
+          // вспышки разные и по силе, и по времени: ровный ряд звучал бы гудком
+          c.kick = 1 + 0.7 * (this.rnd() - 0.5) * (big ? 1.4 : 1);
+          c.pace = 1 + 0.2 * (this.rnd() - 0.5);
         }
         // вспышка в цилиндре: крутой фронт и спад; дизель при этом ещё и стучит
         const p = (c.ph < 0.12 ? c.ph / 0.12 : Math.exp(-(c.ph - 0.12) * (big ? 4 : 3))) * c.kick - 0.38;
         let s = c.roar.lo(p) * c.idle;
         if (big) s = s * 0.8 + c.clat.lo(n2) * (0.2 + Math.max(0, p)) * 2.2;
-        s += c.hiss.band(n3) * c.kt;
+        s += c.cut.lo(c.hiss.band(n3)) * c.kt * 1.6;
         c.far += (s - c.far) * c.kf;
         const z = c.far * q.g * an;
         x += z * c.pl;

@@ -53,7 +53,7 @@ export class Audio {
     bed.connect(mx.bed);
     far.connect(mx.far);
     far.connect(mx.own);
-    ev.connect(mx.bus);
+    ev.connect(mx.ins);
     ev.connect(mx.rv);
     out.connect(mx.out);
     await this.engine.load();
@@ -113,6 +113,7 @@ export class Audio {
     };
     // за стеклом глухо; дверь открыта — слышно улицу
     const ajar = cab ? sat(G.start.door * 1.6) : 0;
+    mx.inside(cab ? 1 - 0.6 * ajar : 0);
     mx.set(mx.cab.frequency, cab ? 2600 + 7000 * ajar : view === 'walk' ? 12000 : 8000, 0.08);
     mx.set(mx.lp.frequency, (ts < 0.9 ? 1100 + 5000 * ts : 11000) * (1 - 0.7 * this.duck), 0.08); // замедление слышно, как под водой
     mx.set(mx.rv.gain, 0.05 + Math.max(tunnel * 1.3, under * 0.42), under ? 0.03 : 0.2);

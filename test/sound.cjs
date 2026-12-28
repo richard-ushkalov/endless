@@ -1,11 +1,12 @@
-// Звук в игре: синтезаторы в потоке звука, тишина до первого нажатия, громкость музыки от скорости. node test/sound.cjs
+// Звук в игре: синтезаторы в потоке звука, тишина до первого нажатия, громкость музыки от скорости, запасной путь там,
+// где потока звука нет. node test/sound.cjs
 const run = require('./run.cjs');
 let bad = 0;
 const ok = (n, c, x = '') => {
   if (!c) bad++;
   console.log(c ? '  да ' : ' НЕТ ', n, x);
 };
-run(
+const main = run(
   async p => {
     const net = [];
     p.on('request', r => /^https?:/.test(r.url()) && net.push(r.url()));
@@ -61,10 +62,48 @@ run(
       r.level.map(v => v.toFixed(2)).join(' → '),
     );
     ok('это слышно на выходе', r.loud[2] > r.loud[0] + 4, r.loud.map(v => v.toFixed(0)).join(' → ') + ' дБ');
-    ok('на экране торпедо столбики громкости', r.vol > 6, r.vol);
+    ok('на экране торпедо столбики громкости', r.vol > 4, r.vol);
     ok('в сеть игра не ходит', !net.length, net.join(' '));
-    console.log(bad ? `НЕ ПРОШЛО: ${bad}` : 'всё прошло');
-    if (bad) process.exitCode = 1;
   },
   { w: 320, h: 180, still: true },
 );
+// встроенный просмотр не считается защищённой страницей: AudioWorklet там нет
+const spare = run(
+  async p => {
+    const r = await p.evaluate(async () => {
+      const S = __snd,
+        wait = ms => new Promise(done => setTimeout(done, ms));
+      S.start();
+      for (let i = 0; i < 400 && !S.full; i++) await wait(50);
+      __G.reset(34034);
+      __G.begin();
+      const an = S.ctx.createAnalyser(),
+        b = new Float32Array((an.fftSize = 2048));
+      S.mx.mst.connect(an);
+      let e = 0,
+        n = 0;
+      for (; n < 30; n++) {
+        S.update(0.05, __G);
+        await wait(50);
+        an.getFloatTimeDomainData(b);
+        e += b.reduce((a, x) => a + x * x, 0) / b.length;
+      }
+      return { kinds: [S.world.kind, S.engine.m.kind, S.music.m.kind], loud: 10 * Math.log10(e / n + 1e-12) };
+    });
+    ok(
+      'без AudioWorklet звук считает отдельный поток',
+      r.kinds.every(k => k === 'worker') && r.loud > -40,
+      `${r.kinds.join(' ')}, ${r.loud.toFixed(0)} дБ`,
+    );
+  },
+  {
+    w: 320,
+    h: 180,
+    still: true,
+    init: "Object.defineProperty(BaseAudioContext.prototype, 'audioWorklet', { get() { return undefined; } })",
+  },
+);
+Promise.all([main, spare]).then(() => {
+  console.log(bad ? `НЕ ПРОШЛО: ${bad}` : 'всё прошло');
+  if (bad) process.exitCode = 1;
+});

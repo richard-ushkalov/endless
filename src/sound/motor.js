@@ -15,6 +15,7 @@ const TWO = Math.PI * 2,
   GAMMA = 1.32,
   VALVE = 430, // пропускная способность открытых клапанов, л/с
   Z1 = 0.0023, // волновое сопротивление приёмной трубы, бар на л/с
+  FULL = 160, // поток, при котором струя через клапан уже ревёт, л/с
   STEEP = 0.8; // гребень волны бежит быстрее подошвы: под нагрузкой фронт обостряется, и звук становится злее
 
 /** Линия задержки: волна в трубе в одну сторону */
@@ -51,6 +52,10 @@ export const TONE = {
   sport: 0.5, // сколько звука глушитель пропускает мимо ваты
   roar: 0.000022, // рёв впуска
   suck: 0.011, // шипение воздуха во впуске
+  rasp: 1.1, // хрип: газ рвётся через щель клапана, и шумит каждая вспышка
+  odd: 0.085, // разброс вспышек на полном газу; без него мотор звучит органом, а не железом
+  idle: 0.2, // и на холостых, где смесь горит как придётся
+  jerk: 0.011, // насколько сильная вспышка подталкивает вал
 };
 
 const LOUD = [0.62, 0.5],
@@ -73,6 +78,9 @@ export class Motor {
       draw: 1 + 0.3 * (this.rnd() - 0.5),
       far: n * 0.00021 * 0.0083, // дальние от дросселя цилиндры слышны позже: 0,2 мс на цилиндр, в долях цикла на оборот
       knock: 1 + 0.7 * (this.rnd() - 0.5),
+      mood: 0, // цилиндр несколько циклов подряд горит чуть богаче или беднее соседей
+      odd: 1,
+      gulp: 1, // сколько воздуха досталось в этот раз
       out: P(run[k]),
       back: P(run[k]),
       flow: 0,
@@ -94,6 +102,7 @@ export class Motor {
       'n1',
       'n2',
       'n3',
+      'n4',
       'plen',
       'mouth',
       'air',
@@ -106,12 +115,15 @@ export class Motor {
     ])
       this.f[k] = 0;
     this.k = {
-      turb: pole(1500, sr),
+      wheel: pole(1500, sr),
       cat: pole(3400, sr),
       wool: pole(1150, sr),
       end: pole(4200, sr),
       lo: pole(420, sr),
       hi: pole(6200, sr),
+      turb: pole(800, sr),
+      hum: pole(90, sr),
+      jerk: pole(5, sr),
       plen: pole(700, sr),
       tq: pole(150, sr),
       ctl: pole(26, sr),
@@ -126,12 +138,14 @@ export class Motor {
     this.to = { rpm: 0, load: 0, boost: 0, cut: 0, dead: 0, open: 0, on: 0, crank: 0 };
     this.now = { ...this.to };
     this.last = 0;
+    this.spin = 0; // насколько раскручен стартёр
+    this.pace = 0; // вал то забегает, то отстаёт: доля оборотов
     this.spool = 0;
     this.pop = { t: 1, k: 0, q: 0 };
     this.due = 0; // хлопок, заказанный игрой
     this.bov = { t: 9, k: 0 };
     this.heat = 0; // сколько несгоревшего топлива догорает в выпуске
-    this.ph = { whine: 0, wis: 0, mesh: 0, mo: 0, flut: 0 };
+    this.ph = { whine: 0, wis: 0, mesh: 0, arm: 0, mo: 0, flut: 0 };
     this.res = [0, 0, 0, 0];
     this.env = [1e-3, 1e-3];
     this.mean = 0;
@@ -144,6 +158,10 @@ export class Motor {
   }
   set(o) {
     Object.assign(this.to, o);
+  }
+  /** Случайное с колоколом вокруг нуля, разброс 1 */
+  bell() {
+    return (this.rnd() + this.rnd() + this.rnd() - 1.5) * 2;
   }
   /** Хлопок в выпуске: сила 0…1 */
   bang(k) {
@@ -173,7 +191,8 @@ export class Motor {
         load = now.load,
         white = this.rnd() * 2 - 1;
       // стартёр крутит рывками: каждое сжатие притормаживает вал
-      const turn = now.rpm * (crank ? 1 - 0.2 * Math.cos(this.a * 6 * TWO) : 1),
+      this.pace -= this.pace * k.jerk;
+      const turn = now.rpm * (crank ? 1 - 0.2 * Math.cos(this.a * 6 * TWO) : 1 + this.pace),
         da = (turn / 120) * dt;
       this.a += da;
       if (this.a >= 1) this.a -= 1;
@@ -190,6 +209,10 @@ export class Motor {
       }
       this.last += (load - this.last) * (load > this.last ? k.ctl : k.memo); // педаль помнится треть секунды
 
+      f.n3 += (white - f.n3) * k.turb;
+      f.n4 += (f.n3 - f.n4) * k.hum;
+      const turb = f.n3 - f.n4;
+
       // ---------- цилиндры
       let suction = 0,
         tick = 0,
@@ -202,9 +225,14 @@ export class Motor {
           // клапан пошёл: в цилиндре то, что осталось от вспышки, или разрежение, если её не было
           const dead = to.dead > 0 && c.at < to.dead,
             lit = fire && !dead && !(crank && this.rnd() < 0.7);
-          c.p =
-            (lit ? 3.5 * map * c.gain * (1 + (0.05 + 0.13 * (1 - load)) * (this.rnd() - 0.5) * 2) : 1.06 * map) + 0.02;
-          c.power = lit ? map : 0;
+          // одинаковых вспышек не бывает: от цикла к циклу давление гуляет, и тем сильнее, чем меньше газа
+          const odd = TONE.odd + (TONE.idle - TONE.odd) * (1 - load) ** 2;
+          c.mood += (this.bell() - c.mood) * 0.2;
+          c.odd = Math.max(0.3, 1 + odd * (0.8 * this.bell() + 1.8 * c.mood));
+          c.gulp = 1 + 0.09 * this.bell();
+          c.p = (lit ? 3.5 * map * c.gain * c.odd : 1.06 * map) + 0.02;
+          c.power = lit ? map * c.odd : 0;
+          this.pace += lit ? TONE.jerk * (c.odd - 1) * (1 + 1.5 * (1 - load)) : 0;
           if (on && !lit && (to.cut || dead) && this.rnd() < 0.3)
             this.due = Math.max(this.due, 0.35 + 0.4 * this.rnd());
         }
@@ -231,13 +259,13 @@ export class Motor {
           c.p = pc - (GAMMA * q * dt) / V;
         }
         c.flow = q;
-        c.out.put(b * 0.94 + Z1 * q);
+        c.out.put(b * 0.94 + Z1 * q * (1 + Math.min(1.2, Math.abs(q) / FULL) * TONE.rasp * turb));
         c.was = x;
         // впуск: поршень тянет воздух, клапан его отмеряет
         const xi = x - c.far * rpm;
         if (xi > IVO && xi < IVC) {
           const u = Math.sin((Math.PI * (xi - IVO)) / (IVC - IVO));
-          suction += u * u * Math.max(-0.2, Math.sin((xi - 0.5) * 2 * TWO)) * map * c.draw;
+          suction += u * u * Math.max(-0.2, Math.sin((xi - 0.5) * 2 * TWO)) * map * c.draw * c.gulp;
         }
         // толчок вспышки по блоку
         if (x < 0.12) push += c.power * c.knock * Math.sin((x / 0.12) * Math.PI);
@@ -251,7 +279,7 @@ export class Motor {
           pj = (2 * (sum[s] + 1.3 * t.b)) / 4.3;
         for (const c of cyl) if (c.side === s) c.back.put((pj - c.fw) * 0.95);
         const w = pj - t.b;
-        t.lp += (w - t.lp) * k.turb;
+        t.lp += (w - t.lp) * k.wheel;
         t.b = 0.42 * w;
         t.pipe.put(0.7 * t.lp + 0.3 * w);
         into += t.pipe.get(STEEP) * t.k;
@@ -264,12 +292,13 @@ export class Motor {
       if (this.due > 0) {
         pop.t = 0;
         pop.k = this.due;
-        pop.q = 0.0006 + 0.0011 * this.rnd();
+        pop.q = 0.003 + 0.004 * this.rnd();
         this.due = 0;
       }
-      if (pop.t < 0.06) {
+      if (pop.t < 0.09) {
+        // удар в пару миллисекунд, за ним рвётся струя
         const e = pop.t < pop.q ? Math.sin((pop.t / pop.q) * Math.PI) : 0;
-        into += pop.k * (0.34 * e + 0.13 * white * Math.exp(-pop.t * 150));
+        into += pop.k * (0.55 * e + 0.36 * white * Math.exp(-pop.t * 62));
         pop.t += dt;
       }
 
@@ -324,7 +353,7 @@ export class Motor {
       f.plen += (suction - f.plen) * k.plen;
       const i2 = duct[1].get();
       const draught = Math.max(0, f.plen);
-      duct[0].put(f.plen * (0.1 + 0.9 * load) * (1 + 0.5 * wind) + 0.5 * i2);
+      duct[0].put(f.plen * (0.1 + 0.9 * load) * (1 + 0.5 * wind + 2.2 * turb) + 0.5 * i2);
       const i1 = duct[0].get();
       f.mouth += (i1 - f.mouth) * k.end;
       duct[1].put(-0.8 * f.mouth);
@@ -358,14 +387,23 @@ export class Motor {
       ph.whine = (ph.whine + (rpm / 60) * 21 * dt) % 1;
       ph.mo = (ph.mo + (rpm / 60) * 36.5 * dt) % 1;
       const gear = (Math.sin(ph.whine * TWO) + 0.5 * Math.sin(ph.mo * TWO)) * 0.0035 * Math.min(1, rpm / 3000);
-      // стартёр: зуб шестерни по венцу маховика и щётки
+      // стартёр: зуб шестерни по венцу маховика, шестерни его редуктора и щётки. На каждом сжатии он тужится и воет ниже,
+      // а когда мотор подхватил, выходит из венца и сам сбегает вниз
       let start = 0;
-      if (crank) {
-        ph.mesh = (ph.mesh + (rpm / 60) * 132 * dt) % 1;
-        const s = Math.sin(ph.mesh * TWO);
+      this.spin += ((crank ? 1 : 0) - this.spin) * dt * (crank ? 15 : 11);
+      if (this.spin > 0.02) {
+        const at = ((crank ? rpm : 240) * this.spin) / 60;
+        ph.mesh = (ph.mesh + at * 132 * dt) % 1;
+        ph.arm = (ph.arm + at * 311 * dt) % 1;
+        const a = ph.mesh * TWO,
+          heave = crank ? 0.6 + 0.4 * Math.cos(this.a * 6 * TWO + 0.6) : 0.35;
         start =
-          ((s + 0.6 * s * s * s + 0.35 * Math.sin(ph.mesh * TWO * 3)) * 0.05 + wind * 0.07) *
-          (0.55 + 0.45 * Math.cos(this.a * 6 * TWO + 0.6));
+          ((0.25 * Math.sin(a) + 0.7 * Math.sin(2 * a + 1) + 0.6 * Math.sin(3 * a + 2) + 0.5 * Math.sin(ph.arm * TWO)) *
+            0.05 *
+            (1 + 2.5 * turb) +
+            (turb * 0.16 + wind * 0.018)) *
+          heave *
+          this.spin;
       }
       const block = (res[0] + 0.7 * res[2]) * (0.35 + 0.65 * Math.min(1, rpm / 4000)) + (f.tq - f.tq2) * 0.16;
       bay[i] = this.even(
